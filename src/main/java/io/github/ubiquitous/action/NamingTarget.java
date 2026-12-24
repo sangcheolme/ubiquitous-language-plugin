@@ -2,6 +2,7 @@ package io.github.ubiquitous.action;
 
 import io.github.ubiquitous.Texts;
 import com.intellij.codeInsight.TargetElementUtil;
+import com.intellij.lang.Language;
 import com.intellij.lang.LanguageNamesValidation;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Editor;
@@ -28,17 +29,21 @@ final class NamingTarget {
 
     private final Project project;
     private final PsiFile file;
+    private final Language language;
     private final @Nullable SmartPsiElementPointer<PsiElement> element;
-    private final RangeMarker range;
+    private final @Nullable RangeMarker range;
+    private final @Nullable RecentSuggestions.Place place;
     private final NamingRequest request;
 
-    private NamingTarget(Project project, PsiFile file, @Nullable PsiElement element, RangeMarker range,
+    private NamingTarget(Project project, PsiFile file, @Nullable PsiElement element, @Nullable RangeMarker range,
                          NamingRequest request) {
         this.project = project;
         this.file = file;
+        this.language = (element == null ? file : element).getLanguage();
         this.element = element == null ? null
                 : SmartPointerManager.getInstance(project).createSmartPsiElementPointer(element);
         this.range = range;
+        this.place = element instanceof PsiNamedElement named ? RecentSuggestions.Place.of(named) : null;
         this.request = request;
     }
 
@@ -56,17 +61,26 @@ final class NamingTarget {
         int end = editor.getSelectionModel().getSelectionEnd();
         RangeMarker range = editor.getDocument().createRangeMarker(start, end);
 
+        return new NamingTarget(project, file, element, range, request(file, element, start, intent));
+    }
+
+    /** IDE의 Rename이 이름을 직접 바꾸므로 적용할 자리는 두지 않는다. */
+    static NamingTarget ofRename(PsiNamedElement element) {
+        PsiFile file = element.getContainingFile();
+        return new NamingTarget(element.getProject(), file, element, null, request(file, element, 0, ""));
+    }
+
+    private static NamingRequest request(PsiFile file, @Nullable PsiElement element, int start, String intent) {
         // 참조 위에서 실행해도 선언부의 코드를 근거로 삼는다
         PsiFile contextFile = element == null || element.getContainingFile() == null ? file : element.getContainingFile();
         int offset = element == null || element.getContainingFile() == null ? start : element.getTextOffset();
         String text = contextFile.getText();
         String code = text.substring(Math.max(0, offset - CONTEXT_CHARS), Math.min(text.length(), offset + CONTEXT_CHARS));
 
-        NamingRequest request = new NamingRequest(
+        return new NamingRequest(
                 element == null ? "" : UsageViewUtil.getType(element),
                 element == null ? "" : ((PsiNamedElement) element).getName(),
                 intent, contextFile.getLanguage().getDisplayName(), contextFile.getName(), code, focus(text, offset, element));
-        return new NamingTarget(project, file, element, range, request);
     }
 
     /** 대상 앞의 세 줄부터 뒤의 다섯 줄까지. 긴 문서 주석이 앞에 있으면 그 주석도 넣는다. */
@@ -89,15 +103,12 @@ final class NamingTarget {
 
     /** 다음 Rename 때 다시 보여 줄 수 있도록 추천을 남긴다. */
     void remember(List<String> names) {
-        if (element != null && element.getElement() instanceof PsiNamedElement named) {
-            RecentSuggestions.getInstance(project).remember(named, request.currentName(), names);
-        }
+        if (place != null) RecentSuggestions.getInstance(project).remember(place, request.currentName(), names);
     }
 
     boolean accepts(String name) {
-        PsiElement target = element == null ? file : element.getElement();
-        return target != null
-                && LanguageNamesValidation.isIdentifier(target.getLanguage(), name, project);
+        // Rename 중에는 요소가 무효일 수 있다. 대상이 남아 있는지는 적용할 때 확인한다
+        return LanguageNamesValidation.isIdentifier(language, name, project);
     }
 
     /** EDT에서 호출한다. 대상이 사라졌으면 false를 돌려준다. */
@@ -111,7 +122,7 @@ final class NamingTarget {
             if (substituted != null) new RenameProcessor(project, substituted, name, false, false).run();
             return true;
         }
-        if (!range.isValid()) return false;
+        if (range == null || !range.isValid()) return false;
         WriteCommandAction.runWriteCommandAction(project, Texts.get("command.insert"), null,
                 () -> range.getDocument().replaceString(range.getStartOffset(), range.getEndOffset(), name), file);
         return true;

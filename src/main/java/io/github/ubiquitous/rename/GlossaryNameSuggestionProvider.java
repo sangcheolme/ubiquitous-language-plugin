@@ -32,7 +32,8 @@ public final class GlossaryNameSuggestionProvider implements NameSuggestionProvi
         }
         // IDE도 같은 이름을 제안했다면 IDE의 제안으로 둔다
         origins.keySet().removeAll(result);
-        recent.offer(element, origins);
+        // 이미 받아 둔 추천이 있으면 다시 요청하지 않는다
+        recent.offer(origins, origins.containsValue(RenameMarks.ai()) ? null : RenameRecommender.prepare(element));
         if (origins.isEmpty()) {
             // 후보가 하나도 없으면 목록이 열리지 않아 AI 추천을 보여 줄 곳이 없다
             if (result.isEmpty() && element instanceof PsiNamedElement named && named.getName() != null

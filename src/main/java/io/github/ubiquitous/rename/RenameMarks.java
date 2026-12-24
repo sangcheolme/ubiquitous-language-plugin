@@ -8,9 +8,7 @@ import com.intellij.codeInsight.lookup.LookupManagerListener;
 import com.intellij.codeInsight.lookup.impl.LookupCellRenderer;
 import com.intellij.codeInsight.lookup.impl.LookupImpl;
 import com.intellij.openapi.util.IconLoader;
-import com.intellij.psi.PsiElement;
 import com.intellij.refactoring.rename.inplace.InplaceRefactoring;
-import io.github.ubiquitous.action.RenameRecommender;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -32,11 +30,9 @@ public final class RenameMarks implements LookupManagerListener {
         if (!(newLookup instanceof LookupImpl lookup)
                 || lookup.getEditor().getUserData(InplaceRefactoring.INPLACE_RENAMER) == null) return;
         RecentSuggestions.Offer offer = RecentSuggestions.getInstance(lookup.getProject()).offered();
-        PsiElement element = offer == null ? null : offer.element().getElement();
-        if (element == null) return;
+        if (offer == null) return;
         lookup.addPresentationCustomizer(new Marker(offer.origins()));
-        // 이미 받아 둔 추천이 있으면 다시 요청하지 않는다
-        if (!offer.origins().containsValue(ai())) RenameRecommender.start(lookup, element);
+        if (offer.recommend() != null) offer.recommend().accept(lookup);
     }
 
     record Marker(Map<String, String> origins) implements LookupCellRenderer.ItemPresentationCustomizer {

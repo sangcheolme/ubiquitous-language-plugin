@@ -24,17 +24,19 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.Key;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
-import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiNamedElement;
 import io.github.ubiquitous.ai.AiClient;
 import io.github.ubiquitous.ai.Suggestion;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.rename.RenameMarks;
 import io.github.ubiquitous.settings.AiSettings;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /** 열려 있는 Rename(⇧F6) 목록에 AI 추천을 채운다. 설정에서 켠 경우에만 AI를 호출한다. */
 public final class RenameRecommender {
@@ -52,17 +54,21 @@ public final class RenameRecommender {
                 && GlossaryService.getInstance(project).findFile() != null;
     }
 
-    public static void start(LookupImpl lookup, PsiElement element) {
-        Project project = lookup.getProject();
-        if (!isRelevant(project)) return;
-        if (!AiSettings.getInstance().getState().renameAi) {
-            ask(project);
-            return;
-        }
-        PsiFile file = element.getContainingFile();
-        if (file == null || !element.isWritable()) return;
+    /**
+     * 목록이 열리면 할 일을 준비한다. 할 일이 없으면 null이다.
+     * 목록이 열릴 때는 IDE가 이름을 지운 뒤라 요소가 무효일 수 있으므로, 필요한 내용은 여기서 읽어 둔다.
+     */
+    public static @Nullable Consumer<LookupImpl> prepare(PsiElement element) {
+        Project project = element.getProject();
+        if (!isRelevant(project)) return null;
+        if (!AiSettings.getInstance().getState().renameAi) return lookup -> ask(project);
+        if (!(element instanceof PsiNamedElement named) || named.getName() == null
+                || element.getContainingFile() == null || !element.isWritable()) return null;
+        NamingTarget target = NamingTarget.ofRename(named);
+        return lookup -> start(project, lookup, target);
+    }
 
-        NamingTarget target = NamingTarget.of(project, lookup.getEditor(), file, element, "");
+    private static void start(Project project, LookupImpl lookup, NamingTarget target) {
         ProgressIndicator indicator = new EmptyProgressIndicator();
         Disposer.register(lookup, indicator::cancel);
         lookup.setCalculating(true);

@@ -219,8 +219,48 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(AiSettings.getInstance().getState().renameAi);
     }
 
-    /** IDE가 제안할 이름이 없는 메서드에서 Rename을 연다. */
+    public void test클래스_Rename에도_AI_추천이_나온다() throws Exception {
+        assertRenameRecommends("class Mail<caret>Sender { MailSender next; }", "class enroll { enroll next; }");
+    }
+
+    public void test필드_Rename에도_AI_추천이_나온다() throws Exception {
+        assertRenameRecommends("class A { String ti<caret>tle; String b() { return title; } }",
+                "class A { String enroll; String b() { return enroll; } }");
+    }
+
+    public void test파라미터_Rename에도_AI_추천이_나온다() throws Exception {
+        assertRenameRecommends("class A { String b(String ti<caret>tle) { return title; } }",
+                "class A { String b(String enroll) { return enroll; } }");
+    }
+
+    public void test지역_변수_사용처의_Rename에도_AI_추천이_나온다() throws Exception {
+        assertRenameRecommends("class A { String b() { String title = null; return ti<caret>tle; } }",
+                "class A { String b() { String enroll = null; return enroll; } }");
+    }
+
+    /** AI 추천이 채워지고, 다시 열면 기다리지 않고 나오며, 고르면 바뀐다. */
+    private void assertRenameRecommends(String before, String after) throws Exception {
+        LookupImpl lookup = renameWithAi(true, before);
+        waitUntil(() -> !lookup.isCalculating());
+        assertEquals("enroll", myFixture.getLookupElementStrings().getLast());
+        lookup.hideLookup(true);
+        TemplateManagerImpl.getTemplateState(myFixture.getEditor()).gotoEnd(true);
+        myFixture.performEditorAction("RenameElement");
+        LookupImpl again = (LookupImpl) myFixture.getLookup();
+        assertFalse(again.isCalculating());
+        assertEquals("enroll", myFixture.getLookupElementStrings().getLast());
+        again.setCurrentItem(again.getItems().getLast());
+        again.finishLookup('\n');
+        waitUntil(() -> TemplateManagerImpl.getTemplateState(myFixture.getEditor()) == null);
+        myFixture.checkResult(after);
+    }
+
     private LookupImpl renameWithAi(boolean enabled) throws Exception {
+        // IDE가 제안할 이름이 없는 메서드
+        return renameWithAi(enabled, "class A { void pro<caret>cess() {} void b() { process(); } }");
+    }
+
+    private LookupImpl renameWithAi(boolean enabled, String code) throws Exception {
         TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CLAUDE;
@@ -230,7 +270,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                 echo '{"type":"result","structured_output":{"names":["process","enroll"]}}'
                 """);
         myFixture.addFileToProject("용어사전.md", GLOSSARY);
-        myFixture.configureByText("A.java", "class A { void pro<caret>cess() {} void b() { process(); } }");
+        myFixture.configureByText("A.java", code);
         myFixture.performEditorAction("RenameElement");
         LookupImpl lookup = (LookupImpl) myFixture.getLookup();
         assertNotNull("목록이 열려야 한다", lookup);
@@ -384,6 +424,8 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     @Override
     protected void tearDown() throws Exception {
         AiSettings.getInstance().loadState(new AiSettings.Data());
+        // 테스트끼리 같은 프로젝트를 다시 쓴다
+        io.github.ubiquitous.rename.RecentSuggestions.getInstance(getProject()).clear();
         super.tearDown();
     }
 }
