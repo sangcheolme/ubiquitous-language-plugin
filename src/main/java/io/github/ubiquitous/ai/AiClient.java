@@ -9,6 +9,7 @@ import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.util.io.FileUtil;
 import io.github.ubiquitous.glossary.Glossary;
 import io.github.ubiquitous.settings.AiSettings;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,6 +26,7 @@ import java.util.Map;
 public final class AiClient {
 
     private static final int CODEX_TIMEOUT_MS = 120_000;
+    private static final int CODEX_EDIT_TIMEOUT_MS = 900_000;
 
     /** detailed가 false면 names에 이름만 있고, 이유와 용어 제안은 {@link #details}로 받아야 한다. */
     public record Names(Suggestion suggestion, boolean detailed) {
@@ -52,7 +54,8 @@ public final class AiClient {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         String prompt = Prompt.user(request, glossary.relevant(request), glossary.terms().size());
         if (settings.provider == Provider.CODEX) {
-            return new Names(correct(parse(runCodex(settings, prompt, indicator), glossary), request, glossary), true);
+            return new Names(correct(parse(runCodex(settings, Prompt.ALL + "\n도구나 명령은 실행하지 말고 바로 답한다.", Prompt.SCHEMA,
+                    prompt, null, indicator), glossary), request, glossary), true);
         }
         ClaudeSession.Spec spec = namesSpec(settings);
         String json;
@@ -82,6 +85,16 @@ public final class AiClient {
         ClaudeSession session = ClaudeSession.start(new ClaudeSession.Spec(
                 Cli.resolve(Provider.CLAUDE, settings.claudePath), settings.claudeModel, Prompt.DETAILS, Prompt.SCHEMA));
         return parse(session.ask(prompt, indicator), glossary);
+    }
+
+    /** dir 안의 파일에 용어 변경을 반영하게 하고, {@link Prompt#EDIT_SCHEMA} 형식의 결과를 받는다. */
+    public static String edit(Path dir, String prompt, ProgressIndicator indicator) throws ExecutionException {
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        if (settings.provider == Provider.CODEX) {
+            return runCodex(settings, Prompt.EDIT, Prompt.EDIT_SCHEMA, prompt, dir, indicator);
+        }
+        return ClaudeSession.startEditing(new ClaudeSession.Spec(Cli.resolve(Provider.CLAUDE, settings.claudePath),
+                settings.claudeModel, Prompt.EDIT, Prompt.EDIT_SCHEMA), dir).ask(prompt, indicator);
     }
 
     /** 보내지 않은 용어의 비권장 표현을 AI가 썼을 수 있으므로 전체 사전으로 다시 확인한다. */
@@ -119,22 +132,24 @@ public final class AiClient {
         }
     }
 
-    private static String runCodex(AiSettings.Data settings, String prompt, ProgressIndicator indicator)
-            throws ExecutionException {
+    /** editDir이 있으면 그 폴더의 파일을 고칠 수 있고, 없으면 읽기만 한다. */
+    private static String runCodex(AiSettings.Data settings, String system, String schemaJson, String prompt,
+                                   @Nullable Path editDir, ProgressIndicator indicator) throws ExecutionException {
         Path workDir = null;
         try {
             workDir = Files.createTempDirectory("ubiquitous-language");
-            Path schema = Files.writeString(workDir.resolve("schema.json"), Prompt.SCHEMA);
+            Path schema = Files.writeString(workDir.resolve("schema.json"), schemaJson);
             Path answer = workDir.resolve("answer.json");
             Path input = Files.writeString(workDir.resolve("prompt.txt"),
-                    Prompt.ALL + "\n도구나 명령은 실행하지 말고 바로 답한다.\n\n" + prompt);
-            List<String> args = new ArrayList<>(List.of("exec", "--sandbox", "read-only", "--skip-git-repo-check",
+                    system + "\n\n" + prompt);
+            List<String> args = new ArrayList<>(List.of("exec", "--sandbox", editDir == null ? "read-only" : "workspace-write", "--skip-git-repo-check",
                     "--ephemeral", "--output-schema", schema.toString(), "--output-last-message", answer.toString()));
             if (!settings.codexModel.isBlank()) args.addAll(List.of("--model", settings.codexModel.strip()));
             args.add("-");
             ProcessOutput output = new CapturingProcessHandler(
-                    Cli.command(Cli.resolve(Provider.CODEX, settings.codexPath), args, workDir).withInput(input.toFile()))
-                    .runProcessWithProgressIndicator(indicator, CODEX_TIMEOUT_MS);
+                    Cli.command(Cli.resolve(Provider.CODEX, settings.codexPath), args,
+                            editDir == null ? workDir : editDir).withInput(input.toFile()))
+                    .runProcessWithProgressIndicator(indicator, editDir == null ? CODEX_TIMEOUT_MS : CODEX_EDIT_TIMEOUT_MS);
             if (output.isCancelled()) throw new ProcessCanceledException();
             if (output.isTimeout()) throw new ExecutionException("Codex 응답 시간이 초과되었습니다.");
             if (output.getExitCode() != 0 || !Files.exists(answer)) {

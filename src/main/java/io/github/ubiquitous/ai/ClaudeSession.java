@@ -9,6 +9,7 @@ import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.util.concurrency.AppExecutorUtil;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -39,13 +40,18 @@ final class ClaudeSession implements AutoCloseable {
     }
 
     private static final int TIMEOUT_MS = 120_000;
+    /** 여러 파일을 고치는 일은 오래 걸린다. */
+    private static final int EDIT_TIMEOUT_MS = 900_000;
 
     private final Process process;
-    private final Path workDir;
+    /** 끝나면 지울 폴더. 파일을 고치는 작업에서는 결과를 읽어야 하므로 null이다. */
+    private final @Nullable Path tempDir;
+    private final int timeout;
 
-    private ClaudeSession(Process process, Path workDir) {
+    private ClaudeSession(Process process, @Nullable Path tempDir, int timeout) {
         this.process = process;
-        this.workDir = workDir;
+        this.tempDir = tempDir;
+        this.timeout = timeout;
     }
 
     static ClaudeSession start(Spec spec) throws ExecutionException {
@@ -53,21 +59,30 @@ final class ClaudeSession implements AutoCloseable {
         try {
             // 프로젝트 밖의 빈 폴더에서 실행해 프로젝트 지침이나 파일이 섞이지 않게 한다
             workDir = Files.createTempDirectory("ubiquitous-language");
-            List<String> args = new ArrayList<>(List.of("-p", "--safe-mode", "--tools", "", "--no-session-persistence",
-                    "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                    "--json-schema", spec.schema, "--system-prompt", spec.systemPrompt));
-            if (!spec.model.isBlank()) args.addAll(List.of("--model", spec.model.strip()));
-            GeneralCommandLine command = Cli.command(spec.executable, args, workDir)
-                    // 이름 추천에는 긴 사고가 필요 없고, 응답 시간만 늘어난다
-                    .withEnvironment("MAX_THINKING_TOKENS", "0")
-                    .withRedirectErrorStream(true);
-            return new ClaudeSession(command.createProcess(), workDir);
+            // 이름 추천에는 긴 사고가 필요 없고, 응답 시간만 늘어난다
+            return new ClaudeSession(command(spec, workDir, List.of("--tools", ""))
+                    .withEnvironment("MAX_THINKING_TOKENS", "0").createProcess(), workDir, TIMEOUT_MS);
         } catch (IOException e) {
             throw new ExecutionException(e.getMessage(), e);
         } catch (ExecutionException e) {
             if (workDir != null) FileUtil.delete(workDir.toFile());
             throw e;
         }
+    }
+
+    /** dir 안의 파일만 읽고 고칠 수 있게 켠다. 명령 실행과 웹 접근은 할 수 없다. */
+    static ClaudeSession startEditing(Spec spec, Path dir) throws ExecutionException {
+        return new ClaudeSession(command(spec, dir, List.of("--tools", "Read,Edit,Grep,Glob",
+                "--permission-mode", "acceptEdits")).createProcess(), null, EDIT_TIMEOUT_MS);
+    }
+
+    private static GeneralCommandLine command(Spec spec, Path workDir, List<String> permissions) {
+        List<String> args = new ArrayList<>(List.of("-p", "--safe-mode", "--no-session-persistence",
+                "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                "--json-schema", spec.schema, "--system-prompt", spec.systemPrompt));
+        args.addAll(permissions);
+        if (!spec.model.isBlank()) args.addAll(List.of("--model", spec.model.strip()));
+        return Cli.command(spec.executable, args, workDir).withRedirectErrorStream(true);
     }
 
     boolean isAlive() {
@@ -77,7 +92,7 @@ final class ClaudeSession implements AutoCloseable {
     /** 스키마에 맞는 JSON을 돌려준다. */
     String ask(String prompt, ProgressIndicator indicator) throws ExecutionException {
         Future<String> answer = AppExecutorUtil.getAppExecutorService().submit(() -> exchange(prompt));
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
         try {
             while (true) {
                 indicator.checkCanceled();
@@ -142,13 +157,13 @@ final class ClaudeSession implements AutoCloseable {
         if (structured != null && structured.isJsonObject()) return structured.toString();
         JsonElement result = event.get("result");
         throw new ExecutionException("Claude Code: "
-                + (result != null && result.isJsonPrimitive() ? result.getAsString() : "추천 결과가 없습니다."));
+                + (result != null && result.isJsonPrimitive() ? result.getAsString() : "결과가 없습니다."));
     }
 
     @Override
     public void close() {
         process.descendants().forEach(ProcessHandle::destroy);
         process.destroy();
-        FileUtil.delete(workDir.toFile());
+        if (tempDir != null) FileUtil.delete(tempDir.toFile());
     }
 }

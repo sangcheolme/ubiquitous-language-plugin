@@ -6,12 +6,16 @@ import com.intellij.notification.NotificationType;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.ActionManager;
 import com.intellij.openapi.actionSystem.ActionToolbar;
+import com.intellij.openapi.actionSystem.ActionUpdateThread;
+import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.actionSystem.CommonShortcuts;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.InputValidator;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.SimpleToolWindowPanel;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -19,13 +23,16 @@ import com.intellij.openapi.vfs.VirtualFileManager;
 import com.intellij.openapi.vfs.newvfs.BulkFileListener;
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
 import com.intellij.ui.DocumentAdapter;
-import com.intellij.ui.DoubleClickListener;
+import com.intellij.ui.PopupHandler;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.table.JBTable;
 import io.github.ubiquitous.glossary.AgentGuide;
+import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
+import io.github.ubiquitous.replace.TermChange;
+import io.github.ubiquitous.replace.TermReplacer;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.Icon;
@@ -33,8 +40,8 @@ import javax.swing.JPanel;
 import javax.swing.event.DocumentEvent;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
-import java.awt.event.MouseEvent;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
 
 final class GlossaryPanel extends SimpleToolWindowPanel {
@@ -42,13 +49,19 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     private final Project project;
     private final GlossaryService glossary;
     private final SearchTextField search = new SearchTextField(false);
-    private final DefaultTableModel model = new DefaultTableModel(new Object[]{"한국어", "영어", "설명", "비권장"}, 0) {
+    private final DefaultTableModel model = new DefaultTableModel() {
         @Override
-        public boolean isCellEditable(int row, int column) {
-            return false;
+        public void setValueAt(Object value, int row, int column) {
+            // 저장한 뒤 파일을 다시 읽어 채우므로 여기서는 셀을 바꾸지 않는다
+            Term term = shown.get(row);
+            String name = columns.get(column), text = value.toString().strip();
+            if (!text.equals(term.get(name))) {
+                ApplicationManager.getApplication().invokeLater(() -> update(term, name, text), project.getDisposed());
+            }
         }
     };
     private final JBTable table = new JBTable(model);
+    private List<String> columns = List.of();
     private List<Term> all = List.of();
     private List<Term> shown = List.of();
 
@@ -57,10 +70,32 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         this.project = project;
         this.glossary = GlossaryService.getInstance(project);
 
+        AnAction delete = new DumbAwareAction("용어 삭제", null, AllIcons.General.Remove) {
+            @Override
+            public void actionPerformed(@NotNull AnActionEvent event) {
+                deleteTerms();
+            }
+
+            @Override
+            public void update(@NotNull AnActionEvent event) {
+                // 셀을 고치는 중에 누른 Delete는 글자를 지우는 키다
+                event.getPresentation().setEnabled(table.getSelectedRowCount() > 0 && !table.isEditing());
+            }
+
+            @Override
+            public @NotNull ActionUpdateThread getActionUpdateThread() {
+                return ActionUpdateThread.EDT;
+            }
+        };
+        delete.registerCustomShortcutSet(CommonShortcuts.getDelete(), table, disposable);
+        AnAction source = action("파일에서 보기", AllIcons.Actions.EditSource, this::openSelected);
+        source.registerCustomShortcutSet(CommonShortcuts.getEditSource(), table, disposable);
         DefaultActionGroup actions = new DefaultActionGroup(
                 action("용어 추가", AllIcons.General.Add, this::addTerm),
+                delete,
+                action("열 추가", AllIcons.Nodes.DataColumn, this::addColumn),
                 action("새로고침", AllIcons.Actions.Refresh, this::reload),
-                action("사전 파일 열기", AllIcons.Actions.EditSource, () -> open(0)),
+                source,
                 action("에이전트 지침 추가", AllIcons.Actions.IntentionBulb, this::addGuide));
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar("UbiquitousLanguage", actions, true);
         toolbar.setTargetComponent(this);
@@ -76,15 +111,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
                 filter();
             }
         });
-        new DoubleClickListener() {
-            @Override
-            protected boolean onDoubleClick(@NotNull MouseEvent event) {
-                int row = table.getSelectedRow();
-                if (row < 0) return false;
-                open(shown.get(row).line());
-                return true;
-            }
-        }.installOn(table);
+        table.putClientProperty("terminateEditOnFocusLost", true);
+        PopupHandler.installPopupMenu(table, new DefaultActionGroup(source, delete), "UbiquitousLanguagePopup");
         project.getMessageBus().connect(disposable).subscribe(VirtualFileManager.VFS_CHANGES, new BulkFileListener() {
             @Override
             public void after(@NotNull List<? extends VFileEvent> events) {
@@ -106,7 +134,13 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     }
 
     private void reload() {
+        if (table.isEditing()) table.getCellEditor().cancelCellEditing();
         all = glossary.terms();
+        List<String> latest = glossary.columns();
+        if (!latest.equals(columns)) {
+            columns = latest;
+            model.setColumnIdentifiers(columns.toArray());
+        }
         table.getEmptyText().setText(glossary.findFile() == null
                 ? "용어 사전 파일이 없습니다. 용어를 추가하면 용어사전.md를 만듭니다." : "표시할 용어가 없습니다.");
         filter();
@@ -114,16 +148,16 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
 
     private void filter() {
         String query = search.getText().strip().toLowerCase();
-        shown = all.stream().filter(term -> (term.korean() + "\n" + term.english() + "\n" + term.description()
-                + "\n" + term.avoid()).toLowerCase().contains(query)).toList();
+        shown = all.stream().filter(term -> columns.stream()
+                .anyMatch(column -> term.get(column).toLowerCase().contains(query))).toList();
         model.setRowCount(0);
         for (Term term : shown) {
-            model.addRow(new Object[]{term.korean(), term.english(), term.description(), term.avoid()});
+            model.addRow(columns.stream().map(term::get).toArray());
         }
     }
 
     private void addTerm() {
-        AddTermDialog dialog = new AddTermDialog(project);
+        TermDialog dialog = new TermDialog(project, glossary.newTermColumns());
         if (!dialog.showAndGet()) return;
         try {
             glossary.add(List.of(dialog.term()));
@@ -131,6 +165,61 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         } catch (IOException e) {
             Messages.showErrorDialog(project, e.getMessage(), "용어 추가");
         }
+    }
+
+    private void update(Term term, String column, String value) {
+        boolean name = column.equals(GlossaryMarkdown.KOREAN) || column.equals(GlossaryMarkdown.ENGLISH);
+        if (name && value.isEmpty()) {
+            Messages.showErrorDialog(project, column + " 표기는 비워 둘 수 없습니다.", "용어 수정");
+            return;
+        }
+        try {
+            glossary.update(term, column, value);
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), "용어 수정");
+        }
+        reload();
+        if (!name || !value.equals(glossary.terms().stream().filter(other -> other.line() == term.line())
+                .findFirst().map(other -> other.get(column)).orElse(null))) return;
+        boolean korean = column.equals(GlossaryMarkdown.KOREAN);
+        TermReplacer.offer(project, new TermChange(term.get(column), value, korean ? term.english() : term.korean()));
+    }
+
+    private void deleteTerms() {
+        List<Term> selected = Arrays.stream(table.getSelectedRows())
+                .mapToObj(row -> shown.get(table.convertRowIndexToModel(row))).toList();
+        if (selected.isEmpty()) return;
+        String target = selected.size() == 1 ? "'" + selected.getFirst().korean() + "'" : selected.size() + "개 용어";
+        if (Messages.showOkCancelDialog(project, target + "를 용어 사전에서 삭제할까요?\n코드는 바뀌지 않습니다.",
+                "용어 삭제", "삭제", "취소", Messages.getQuestionIcon()) != Messages.OK) return;
+        try {
+            glossary.delete(selected);
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), "용어 삭제");
+        }
+        reload();
+    }
+
+    private void addColumn() {
+        String title = Messages.showInputDialog(project, "추가할 열의 이름을 입력하세요.\n예: 담당 팀, 예시, 관련 문서",
+                "열 추가", null, "", new InputValidator() {
+                    @Override
+                    public boolean checkInput(String input) {
+                        return !input.isBlank() && !columns.contains(input.strip());
+                    }
+
+                    @Override
+                    public boolean canClose(String input) {
+                        return checkInput(input);
+                    }
+                });
+        if (title == null) return;
+        try {
+            glossary.addColumn(title);
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), "열 추가");
+        }
+        reload();
     }
 
     private void addGuide() {
@@ -144,6 +233,11 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         } catch (IOException e) {
             Messages.showErrorDialog(project, e.getMessage(), "에이전트 지침 추가");
         }
+    }
+
+    private void openSelected() {
+        int row = table.getSelectedRow();
+        open(row < 0 ? 0 : shown.get(table.convertRowIndexToModel(row)).line());
     }
 
     private void open(int line) {

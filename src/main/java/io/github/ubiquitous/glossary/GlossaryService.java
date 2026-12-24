@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.text.Normalizer;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /** 프로젝트의 용어 사전 파일을 찾고 읽고 쓴다. 마크다운 파일이 유일한 원본이다. */
 @Service(Service.Level.PROJECT)
@@ -26,7 +27,7 @@ public final class GlossaryService {
 
     private static final Glossary EMPTY = new Glossary(List.of());
 
-    private record Cached(VirtualFile file, long stamp, Glossary glossary) {
+    private record Cached(VirtualFile file, long stamp, Glossary glossary, List<String> columns) {
     }
 
     private final Project project;
@@ -71,31 +72,83 @@ public final class GlossaryService {
                 return last.glossary;
             }
             Glossary glossary = new Glossary(GlossaryMarkdown.parse(document.getText()));
-            cached = new Cached(file, document.getModificationStamp(), glossary);
+            cached = new Cached(file, document.getModificationStamp(), glossary,
+                    GlossaryMarkdown.columns(document.getText()));
             return glossary;
+        });
+    }
+
+    /** 표에 보여 줄 열. 사용자가 더한 열도 들어 있다. */
+    public List<String> columns() {
+        glossary();
+        Cached last = cached;
+        return findFile() == null || last == null ? GlossaryMarkdown.columns("") : last.columns;
+    }
+
+    public List<String> newTermColumns() {
+        return ReadAction.computeBlocking(() -> {
+            VirtualFile file = findFile();
+            Document document = file == null ? null : FileDocumentManager.getInstance().getDocument(file);
+            return GlossaryMarkdown.newTermColumns(document == null ? "" : document.getText());
         });
     }
 
     /** EDT에서 호출한다. 자동 탐색으로 찾은 파일이 없으면 프로젝트 루트에 새로 만든다. */
     public void add(List<Term> terms) throws IOException {
         if (terms.isEmpty()) return;
+        write("용어 사전에 추가", markdown -> GlossaryMarkdown.append(markdown, terms));
+    }
+
+    /** 용어의 한 칸을 고친다. */
+    public void update(Term term, String column, String value) throws IOException {
+        write("용어 수정", markdown -> GlossaryMarkdown.update(markdown, lineOf(markdown, term), column, value));
+    }
+
+    public void delete(List<Term> terms) throws IOException {
+        if (terms.isEmpty()) return;
+        write("용어 삭제", markdown -> GlossaryMarkdown.delete(markdown,
+                terms.stream().map(term -> lineOf(markdown, term)).toList()));
+    }
+
+    public void addColumn(String title) throws IOException {
+        write("열 추가", markdown -> GlossaryMarkdown.addColumn(markdown, title));
+    }
+
+    /** 창에 보이는 줄 번호는 오래되었을 수 있으므로, 지금 파일에서 같은 용어인지 확인한다. */
+    private static int lineOf(String markdown, Term term) {
+        List<Term> terms = GlossaryMarkdown.parse(markdown);
+        if (terms.contains(term)) return term.line();
+        List<Term> same = terms.stream().filter(other -> new Term(other.korean(), other.english(), other.description(),
+                other.avoid(), term.line(), other.extras()).equals(term)).toList();
+        if (same.size() != 1) throw new IllegalArgumentException("사전 파일이 바뀌었습니다. 새로고침한 뒤 다시 시도하세요.");
+        return same.getFirst().line();
+    }
+
+    private void write(String name, UnaryOperator<String> edit) throws IOException {
         String configured = GlossarySettings.getInstance(project).path();
-        if (findFile() == null && !configured.isEmpty()) {
+        VirtualFile current = findFile();
+        if (current == null && !configured.isEmpty()) {
             throw new IOException("설정한 용어 사전 파일을 찾을 수 없습니다: " + configured);
         }
-        WriteCommandAction.writeCommandAction(project).withName("용어 사전에 추가").run(() -> {
-            VirtualFile file = findFile();
-            if (file == null) {
-                VirtualFile root = ProjectUtil.guessProjectDir(project);
-                if (root == null) throw new IOException("프로젝트 폴더를 찾을 수 없습니다.");
-                file = root.createChildData(this, DEFAULT_FILE);
-                file.setBinaryContent("# 용어 사전\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            }
-            Document document = FileDocumentManager.getInstance().getDocument(file);
-            if (document == null) throw new IOException("용어 사전 파일을 열 수 없습니다: " + file.getPath());
-            document.setText(GlossaryMarkdown.append(document.getText(), terms));
-            FileDocumentManager.getInstance().saveDocument(document);
-        });
+        // git pull처럼 IDE 밖에서 바뀐 내용을 먼저 읽어야 저장할 때 충돌하지 않는다
+        if (current != null) current.refresh(false, false);
+        try {
+            WriteCommandAction.writeCommandAction(project).withName(name).run(() -> {
+                VirtualFile file = findFile();
+                if (file == null) {
+                    VirtualFile root = ProjectUtil.guessProjectDir(project);
+                    if (root == null) throw new IOException("프로젝트 폴더를 찾을 수 없습니다.");
+                    file = root.createChildData(this, DEFAULT_FILE);
+                    file.setBinaryContent("# 용어 사전\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                Document document = FileDocumentManager.getInstance().getDocument(file);
+                if (document == null) throw new IOException("용어 사전 파일을 열 수 없습니다: " + file.getPath());
+                document.setText(edit.apply(document.getText()));
+                FileDocumentManager.getInstance().saveDocument(document);
+            });
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e.getMessage(), e);
+        }
     }
 
     private static @Nullable VirtualFile findIn(VirtualFile directory) {

@@ -71,6 +71,20 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(VfsUtilCore.loadText(file).contains("| 쿠폰 | Coupon | 할인권 |"));
     }
 
+    public void test용어를_고치고_지우고_열을_더한다() throws Exception {
+        myFixture.addFileToProject("용어사전.md", GLOSSARY);
+        GlossaryService service = GlossaryService.getInstance(getProject());
+        service.addColumn("담당 팀");
+        Term old = service.terms().getFirst();
+        service.update(old, "담당 팀", "회원팀");
+        assertEquals("회원팀", service.terms().getFirst().get("담당 팀"));
+        assertEquals(List.of("한국어", "영어", "설명", "비권장", "담당 팀"), service.columns());
+        // 창에 보이던 내용이 파일과 다르면 엉뚱한 행을 고치지 않는다
+        assertThrows(java.io.IOException.class, () -> service.delete(List.of(old)));
+        service.delete(service.terms().subList(0, 2));
+        assertEquals(List.of("수강"), service.terms().stream().map(Term::korean).toList());
+    }
+
     public void test사전이_없으면_새로_만든다() throws Exception {
         GlossaryService service = GlossaryService.getInstance(getProject());
         assertNull(service.findFile());
