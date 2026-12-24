@@ -1,0 +1,104 @@
+package io.github.ubiquitous.action;
+
+import com.intellij.codeInsight.TargetElementUtil;
+import com.intellij.lang.LanguageNamesValidation;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.editor.RangeMarker;
+import com.intellij.openapi.project.Project;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiNamedElement;
+import com.intellij.psi.SmartPointerManager;
+import com.intellij.psi.SmartPsiElementPointer;
+import com.intellij.refactoring.rename.RenameProcessor;
+import com.intellij.refactoring.rename.RenamePsiElementProcessor;
+import com.intellij.usageView.UsageViewUtil;
+import io.github.ubiquitous.ai.NamingRequest;
+import io.github.ubiquitous.rename.RecentSuggestions;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+
+/** 추천 이름을 적용할 대상. 기존 요소는 리팩터링으로 바꾸고, 선택한 글이나 빈 자리에는 이름을 써 넣는다. */
+final class NamingTarget {
+
+    private static final int CONTEXT_CHARS = 2000;
+
+    private final Project project;
+    private final PsiFile file;
+    private final @Nullable SmartPsiElementPointer<PsiElement> element;
+    private final RangeMarker range;
+    private final NamingRequest request;
+
+    private NamingTarget(Project project, PsiFile file, @Nullable PsiElement element, RangeMarker range,
+                         NamingRequest request) {
+        this.project = project;
+        this.file = file;
+        this.element = element == null ? null
+                : SmartPointerManager.getInstance(project).createSmartPsiElementPointer(element);
+        this.range = range;
+        this.request = request;
+    }
+
+    /** 커서 위치의 이름 있는 요소. 식별자 일부가 아닌 글을 선택했다면 null이다. */
+    static @Nullable PsiElement findElement(Editor editor) {
+        int flags = TargetElementUtil.ELEMENT_NAME_ACCEPTED | TargetElementUtil.REFERENCED_ELEMENT_ACCEPTED;
+        PsiElement found = TargetElementUtil.findTargetElement(editor, flags);
+        if (!(found instanceof PsiNamedElement named) || named.getName() == null) return null;
+        String selected = editor.getSelectionModel().getSelectedText();
+        return selected == null || selected.strip().equals(named.getName()) ? found : null;
+    }
+
+    static NamingTarget of(Project project, Editor editor, PsiFile file, @Nullable PsiElement element, String intent) {
+        int start = editor.getSelectionModel().getSelectionStart();
+        int end = editor.getSelectionModel().getSelectionEnd();
+        RangeMarker range = editor.getDocument().createRangeMarker(start, end);
+
+        // 참조 위에서 실행해도 선언부의 코드를 근거로 삼는다
+        PsiFile contextFile = element == null || element.getContainingFile() == null ? file : element.getContainingFile();
+        int offset = element == null || element.getContainingFile() == null ? start : element.getTextOffset();
+        String text = contextFile.getText();
+        String code = text.substring(Math.max(0, offset - CONTEXT_CHARS), Math.min(text.length(), offset + CONTEXT_CHARS));
+
+        NamingRequest request = new NamingRequest(
+                element == null ? "" : UsageViewUtil.getType(element),
+                element == null ? "" : ((PsiNamedElement) element).getName(),
+                intent, contextFile.getLanguage().getDisplayName(), contextFile.getName(), code);
+        return new NamingTarget(project, file, element, range, request);
+    }
+
+    NamingRequest request() {
+        return request;
+    }
+
+    /** 다음 Rename 때 다시 보여 줄 수 있도록 추천을 남긴다. */
+    void remember(List<String> names) {
+        if (element != null && element.getElement() instanceof PsiNamedElement named) {
+            RecentSuggestions.getInstance(project).remember(named, request.currentName(), names);
+        }
+    }
+
+    boolean accepts(String name) {
+        PsiElement target = element == null ? file : element.getElement();
+        return target != null
+                && LanguageNamesValidation.isIdentifier(target.getLanguage(), name, project);
+    }
+
+    /** EDT에서 호출한다. 대상이 사라졌으면 false를 돌려준다. */
+    boolean apply(String name) {
+        if (element != null) {
+            PsiElement target = element.getElement();
+            if (target == null || !target.isValid()) return false;
+            if (name.equals(((PsiNamedElement) target).getName())) return true;
+            PsiElement substituted = RenamePsiElementProcessor.forElement(target).substituteElementToRename(target, null);
+            // 상위 메서드까지 바꿀지 묻는 창에서 취소하면 null이다
+            if (substituted != null) new RenameProcessor(project, substituted, name, false, false).run();
+            return true;
+        }
+        if (!range.isValid()) return false;
+        WriteCommandAction.runWriteCommandAction(project, "추천 이름 입력", null,
+                () -> range.getDocument().replaceString(range.getStartOffset(), range.getEndOffset(), name), file);
+        return true;
+    }
+}

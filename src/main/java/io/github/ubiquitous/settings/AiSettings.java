@@ -1,0 +1,38 @@
+package io.github.ubiquitous.settings;
+
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.components.PersistentStateComponent;
+import com.intellij.openapi.components.Service;
+import com.intellij.openapi.components.State;
+import com.intellij.openapi.components.Storage;
+import io.github.ubiquitous.ai.Provider;
+import org.jetbrains.annotations.NotNull;
+
+@Service(Service.Level.APP)
+@State(name = "UbiquitousLanguageAi", storages = @Storage("ubiquitousLanguageAi.xml"))
+public final class AiSettings implements PersistentStateComponent<AiSettings.Data> {
+
+    public static class Data {
+        public Provider provider = Provider.CLAUDE;
+        public String claudePath = "";
+        public String claudeModel = "sonnet";
+        public String codexPath = "";
+        public String codexModel = "";
+    }
+
+    private Data data = new Data();
+
+    public static AiSettings getInstance() {
+        return ApplicationManager.getApplication().getService(AiSettings.class);
+    }
+
+    @Override
+    public @NotNull Data getState() {
+        return data;
+    }
+
+    @Override
+    public void loadState(@NotNull Data state) {
+        data = state;
+    }
+}

@@ -1,0 +1,154 @@
+package io.github.ubiquitous.ai;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.intellij.execution.ExecutionException;
+import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.util.concurrency.AppExecutorUtil;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+/**
+ * 입력을 기다리는 claude 프로세스 하나. 실행 준비에 1초 넘게 걸리므로 요청보다 먼저 켜 둔다.
+ * 이전 요청이 대화에 쌓이지 않도록 한 번만 쓰고 버린다.
+ */
+final class ClaudeSession implements AutoCloseable {
+
+    /** 프로세스를 켤 때 정해지는 값. 이 값이 같아야 미리 켜 둔 프로세스를 쓸 수 있다. */
+    record Spec(String executable, String model, String systemPrompt, String schema) {
+    }
+
+    /** 답을 받기 전에 프로세스가 끝났다. 새 프로세스로 다시 시도할 수 있다. */
+    static final class ProcessEndedException extends ExecutionException {
+        ProcessEndedException(String message) {
+            super(message);
+        }
+    }
+
+    private static final int TIMEOUT_MS = 120_000;
+
+    private final Process process;
+    private final Path workDir;
+
+    private ClaudeSession(Process process, Path workDir) {
+        this.process = process;
+        this.workDir = workDir;
+    }
+
+    static ClaudeSession start(Spec spec) throws ExecutionException {
+        Path workDir = null;
+        try {
+            // 프로젝트 밖의 빈 폴더에서 실행해 프로젝트 지침이나 파일이 섞이지 않게 한다
+            workDir = Files.createTempDirectory("ubiquitous-language");
+            List<String> args = new ArrayList<>(List.of("-p", "--safe-mode", "--tools", "", "--no-session-persistence",
+                    "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--json-schema", spec.schema, "--system-prompt", spec.systemPrompt));
+            if (!spec.model.isBlank()) args.addAll(List.of("--model", spec.model.strip()));
+            GeneralCommandLine command = Cli.command(spec.executable, args, workDir)
+                    // 이름 추천에는 긴 사고가 필요 없고, 응답 시간만 늘어난다
+                    .withEnvironment("MAX_THINKING_TOKENS", "0")
+                    .withRedirectErrorStream(true);
+            return new ClaudeSession(command.createProcess(), workDir);
+        } catch (IOException e) {
+            throw new ExecutionException(e.getMessage(), e);
+        } catch (ExecutionException e) {
+            if (workDir != null) FileUtil.delete(workDir.toFile());
+            throw e;
+        }
+    }
+
+    boolean isAlive() {
+        return process.isAlive();
+    }
+
+    /** 스키마에 맞는 JSON을 돌려준다. */
+    String ask(String prompt, ProgressIndicator indicator) throws ExecutionException {
+        Future<String> answer = AppExecutorUtil.getAppExecutorService().submit(() -> exchange(prompt));
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS);
+        try {
+            while (true) {
+                indicator.checkCanceled();
+                try {
+                    return answer.get(50, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException e) {
+                    if (System.nanoTime() > deadline) {
+                        throw new ExecutionException("Claude Code 응답 시간이 초과되었습니다.");
+                    }
+                }
+            }
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof ExecutionException cause) throw cause;
+            throw new ExecutionException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ExecutionException(e);
+        } finally {
+            // 취소나 시간 초과라면 여기서 프로세스를 끝내야 읽기 대기도 풀린다
+            close();
+        }
+    }
+
+    private String exchange(String prompt) throws ExecutionException {
+        StringBuilder other = new StringBuilder();
+        try {
+            JsonObject message = new JsonObject();
+            message.addProperty("role", "user");
+            message.addProperty("content", prompt);
+            JsonObject request = new JsonObject();
+            request.addProperty("type", "user");
+            request.add("message", message);
+            try {
+                process.getOutputStream().write((request + "\n").getBytes(StandardCharsets.UTF_8));
+                process.getOutputStream().flush();
+            } catch (IOException ignored) {
+                // 이미 끝난 프로세스다. 남긴 출력을 아래에서 읽어 원인을 알린다
+            }
+            BufferedReader reader = process.inputReader(StandardCharsets.UTF_8);
+            for (String line; (line = reader.readLine()) != null; ) {
+                JsonObject event = parse(line);
+                if (event == null) other.append(line).append('\n');
+                else if (event.has("type") && "result".equals(event.get("type").getAsString())) return result(event);
+            }
+        } catch (IOException e) {
+            other.append(e.getMessage());
+        }
+        throw new ProcessEndedException("Claude Code가 답하지 않고 끝났습니다: " + Cli.tail(other.toString()));
+    }
+
+    private static JsonObject parse(String line) {
+        try {
+            JsonElement json = JsonParser.parseString(line);
+            return json.isJsonObject() ? json.getAsJsonObject() : null;
+        } catch (JsonParseException e) {
+            return null;
+        }
+    }
+
+    private static String result(JsonObject event) throws ExecutionException {
+        JsonElement structured = event.get("structured_output");
+        if (structured != null && structured.isJsonObject()) return structured.toString();
+        JsonElement result = event.get("result");
+        throw new ExecutionException("Claude Code: "
+                + (result != null && result.isJsonPrimitive() ? result.getAsString() : "추천 결과가 없습니다."));
+    }
+
+    @Override
+    public void close() {
+        process.descendants().forEach(ProcessHandle::destroy);
+        process.destroy();
+        FileUtil.delete(workDir.toFile());
+    }
+}
