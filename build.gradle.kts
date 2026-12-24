@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.ubiquitous"
-version = "0.9.0"
+version = "0.10.0"
 
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(25) }
@@ -22,6 +22,8 @@ dependencies {
     intellijPlatform {
         local(providers.gradleProperty("localIdePath"))
         bundledPlugin("com.intellij.mcpServer")
+        bundledPlugin("com.intellij.platform.vcs")
+        bundledModule("intellij.platform.vcs.core")
         pluginVerifier()
         testBundledPlugin("com.intellij.java")
         testFramework(TestFrameworkType.Platform)

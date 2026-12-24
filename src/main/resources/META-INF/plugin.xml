@@ -13,6 +13,7 @@
     <depends>com.intellij.modules.lang</depends>
     <!-- 없어도 이름 추천은 그대로 쓸 수 있다 -->
     <depends optional="true" config-file="mcp.xml">com.intellij.mcpServer</depends>
+    <depends optional="true" config-file="vcs.xml">com.intellij.platform.vcs</depends>
 
     <extensionPoints>
         <extensionPoint qualifiedName="io.github.ubiquitous.language.glossarySource"

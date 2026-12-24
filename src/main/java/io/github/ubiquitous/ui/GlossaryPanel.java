@@ -112,6 +112,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         delete.registerCustomShortcutSet(CommonShortcuts.getDelete(), table, disposable);
         AnAction source = action(Texts.get("panel.source"), AllIcons.Actions.EditSource, this::openSelected);
         source.registerCustomShortcutSet(CommonShortcuts.getEditSource(), table, disposable);
+        AnAction history = action(Texts.get("history.title"), AllIcons.Vcs.History, this::openHistory);
         DefaultActionGroup actions = new DefaultActionGroup(
                 action(Texts.get("panel.add"), AllIcons.General.Add, this::addTerm),
                 delete,
@@ -121,6 +122,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
                 sources(),
                 action(Texts.get("panel.refresh"), AllIcons.Actions.Refresh, this::refreshAll),
                 source,
+                history,
                 action(Texts.get("guide.title"), AllIcons.Actions.IntentionBulb, this::addGuide));
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar("UbiquitousLanguage", actions, true);
         toolbar.setTargetComponent(this);
@@ -139,7 +141,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             }
         });
         table.putClientProperty("terminateEditOnFocusLost", true);
-        PopupHandler.installPopupMenu(table, new DefaultActionGroup(source, delete), "UbiquitousLanguagePopup");
+        PopupHandler.installPopupMenu(table, new DefaultActionGroup(source, history, delete), "UbiquitousLanguagePopup");
         project.getMessageBus().connect(disposable).subscribe(VirtualFileManager.VFS_CHANGES, new BulkFileListener() {
             @Override
             public void after(@NotNull List<? extends VFileEvent> events) {
@@ -252,7 +254,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         filter();
     }
 
-    private static String sourceName(SourceLink link) {
+    static String sourceName(SourceLink link) {
         try {
             return link.source().name();
         } catch (IOException e) {
@@ -402,6 +404,11 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     private void openSelected() {
         int row = table.getSelectedRow();
         open(row < 0 ? 0 : shown.get(table.convertRowIndexToModel(row)).line());
+    }
+
+    private void openHistory() {
+        int row = table.getSelectedRow();
+        HistoryDialog.open(project, row < 0 ? null : shown.get(table.convertRowIndexToModel(row)));
     }
 
     private void open(int line) {

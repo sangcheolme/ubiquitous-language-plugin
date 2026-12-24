@@ -1,0 +1,6 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <projectService serviceInterface="io.github.ubiquitous.history.VersionReader"
+                        serviceImplementation="io.github.ubiquitous.history.VcsVersionReader"/>
+    </extensions>
+</idea-plugin>
