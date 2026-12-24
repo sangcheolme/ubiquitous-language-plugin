@@ -46,6 +46,7 @@ public final class SuggestionDialog extends DialogWrapper {
     private final JBLabel termMessage = new JBLabel();
     private final JBCheckBox applyName = new JBCheckBox(Texts.get("dialog.apply.name"), true);
     private final DefaultTableModel terms;
+    private final boolean typed;
     private final JBTable termTable;
     private final Set<String> known = new HashSet<>();
     private final JBLoadingPanel namesPanel = new JBLoadingPanel(new BorderLayout(), getDisposable());
@@ -66,8 +67,12 @@ public final class SuggestionDialog extends DialogWrapper {
         namesPanel.setLoadingText(Texts.get("rename.loading", provider));
         namesPanel.startLoading();
 
-        terms = new DefaultTableModel(new Object[]{Texts.get("status.add"), title(GlossaryMarkdown.TERM),
-                title(GlossaryMarkdown.CODE), title(GlossaryMarkdown.DESCRIPTION), Texts.get("dialog.column.reason")}, 0) {
+        // 분류 열이 없는 사전에 용어를 더하면서 열까지 만들지는 않는다
+        typed = glossary.newTermColumns().contains(GlossaryMarkdown.TYPE);
+        List<String> header = new ArrayList<>(List.of(Texts.get("status.add"), title(GlossaryMarkdown.TERM), title(GlossaryMarkdown.CODE), title(GlossaryMarkdown.DESCRIPTION)));
+        if (typed) header.add(title(GlossaryMarkdown.TYPE));
+        header.add(Texts.get("dialog.column.reason"));
+        terms = new DefaultTableModel(header.toArray(), 0) {
             @Override
             public Class<?> getColumnClass(int column) {
                 return column == 0 ? Boolean.class : String.class;
@@ -75,13 +80,13 @@ public final class SuggestionDialog extends DialogWrapper {
 
             @Override
             public boolean isCellEditable(int row, int column) {
-                return column < 4;
+                return column < (typed ? 5 : 4);
             }
         };
         termTable = new JBTable(terms);
         termTable.setVisibleRowCount(3);
         termTable.getEmptyText().setText("");
-        int[] widths = {40, 100, 130, 280, 230};
+        int[] widths = typed ? new int[]{40, 100, 130, 260, 70, 200} : new int[]{40, 100, 130, 280, 230};
         for (int i = 0; i < widths.length; i++) {
             termTable.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(widths[i]));
         }
@@ -150,7 +155,8 @@ public final class SuggestionDialog extends DialogWrapper {
         for (Suggestion.NewTerm term : newTerms) {
             proposed.add(term.word());
             // 사전은 팀의 합의이므로 기본값은 추가하지 않음이다
-            terms.addRow(new Object[]{false, term.word(), term.code(), term.description(), term.reason()});
+            terms.addRow(typed ? new Object[]{false, term.word(), term.code(), term.description(), term.type(), term.reason()}
+                    : new Object[]{false, term.word(), term.code(), term.description(), term.reason()});
         }
         termMessage.setIcon(null);
         termMessage.setText(newTerms.isEmpty() ? Texts.get("dialog.no.terms")
@@ -193,7 +199,7 @@ public final class SuggestionDialog extends DialogWrapper {
         List<Term> result = new ArrayList<>();
         for (int row = 0; row < terms.getRowCount(); row++) {
             if (!Boolean.TRUE.equals(terms.getValueAt(row, 0))) continue;
-            result.add(new Term(text(row, 1), text(row, 2), text(row, 3)));
+            result.add(Term.of(typed ? text(row, 4) : "", text(row, 1), text(row, 2), text(row, 3)));
         }
         return result;
     }

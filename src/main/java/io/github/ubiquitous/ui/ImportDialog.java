@@ -85,13 +85,12 @@ final class ImportDialog extends DialogWrapper {
         FormBuilder form = FormBuilder.createFormBuilder();
         Set<String> used = new HashSet<>();
         for (int i = 0; i < headers.size(); i++) {
-            String title = headers.get(i).replaceAll("\\s+", " ").strip();
+            String title = headers.get(i).replaceAll("\\s+", " ").strip(), name = names.get(i).replaceAll("\\s+", " ");
             ComboBox<Target> targets = new ComboBox<>();
             targets.addItem(new Target("", Texts.get("import.none")));
             for (String column : columns) targets.addItem(new Target(column, titles.apply(column)));
             if (!title.isEmpty() && !columns.contains(title)
-                    && columns.stream().noneMatch(column -> titles.apply(column).equals(title))) targets.addItem(new Target(title, Texts.get("import.new.column", title)));
-            String name = names.get(i).replaceAll("\\s+", " ");
+                    && columns.stream().noneMatch(column -> titles.apply(column).equals(title))) targets.addItem(new Target(columns.contains(name) ? title : name, Texts.get("import.new.column", title)));
             for (int j = 1; j < targets.getItemCount(); j++) {
                 if (targets.getItemAt(j).name().equals(name) && used.add(name)) targets.setSelectedIndex(j);
             }

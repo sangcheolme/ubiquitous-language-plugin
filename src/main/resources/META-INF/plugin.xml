@@ -31,7 +31,7 @@
         <projectConfigurable parentId="io.github.ubiquitous.settings" id="io.github.ubiquitous.settings.project"
                              key="settings.glossary.title" bundle="messages.UbiquitousBundle"
                              instance="io.github.ubiquitous.settings.GlossaryConfigurable"/>
-        <toolWindow id="UbiquitousLanguage" anchor="right" icon="AllIcons.Nodes.PpLib"
+        <toolWindow id="UbiquitousLanguage" anchor="right" icon="/icons/glossary.svg"
                     factoryClass="io.github.ubiquitous.ui.GlossaryToolWindowFactory"/>
         <nameSuggestionProvider order="last" implementation="io.github.ubiquitous.rename.GlossaryNameSuggestionProvider"/>
         <postStartupActivity implementation="io.github.ubiquitous.WarmUpActivity"/>

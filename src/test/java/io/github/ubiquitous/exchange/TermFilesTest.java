@@ -63,6 +63,15 @@ public class TermFilesTest {
     }
 
     @Test
+    public void 파일에_없는_빈_행도_행_번호에_센다() throws Exception {
+        List<Sheet> sheets = Xlsx.read(zip(Map.of("xl/workbook.xml", "<workbook><sheets><sheet name=\"용어\" id=\"r\"/></sheets></workbook>",
+                "xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id=\"r\" Target=\"s.xml\"/></Relationships>",
+                "xl/s.xml", "<worksheet><row r=\"1\"><c t=\"inlineStr\"><is><t>용어</t></is></c></row>"
+                        + "<row r=\"4\"><c t=\"inlineStr\"><is><t>회원</t></is></c></row></worksheet>")));
+        assertEquals(List.of(List.of("용어"), List.of(), List.of(), List.of("회원")), sheets.getFirst().rows());
+    }
+
+    @Test
     public void 읽을_수_없는_파일은_이유를_알린다() throws Exception {
         assertThrows(IOException.class, () -> Xlsx.read("엑셀 아님".getBytes(StandardCharsets.UTF_8)));
         Path secret = Files.writeString(Files.createTempFile("secret", ".txt"), "SECRET");

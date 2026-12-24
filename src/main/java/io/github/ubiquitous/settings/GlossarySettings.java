@@ -5,11 +5,15 @@ import com.intellij.openapi.components.Service;
 import com.intellij.openapi.components.State;
 import com.intellij.openapi.components.Storage;
 import com.intellij.openapi.project.Project;
+import com.intellij.util.messages.Topic;
 import org.jetbrains.annotations.NotNull;
 
 @Service(Service.Level.PROJECT)
 @State(name = "UbiquitousLanguageGlossary", storages = @Storage("ubiquitousLanguage.xml"))
 public final class GlossarySettings implements PersistentStateComponent<GlossarySettings.Data> {
+
+    /** 사전 파일의 경로를 바꾸면 알린다. */
+    public static final Topic<Runnable> CHANGED = Topic.create("Ubiquitous Language glossary path", Runnable.class);
 
     public static class Data {
         public String path = "";

@@ -28,7 +28,7 @@ final class GlossarySearch {
             "import", "int", "interface", "let", "long", "new", "null", "override", "package", "private",
             "protected", "public", "return", "static", "string", "this", "val", "var", "void");
 
-    /** 용어의 이름, 비권장 표현, 설명 중 하나. total은 모두 겹쳤을 때의 점수다. */
+    /** 용어의 이름과 설명 중 하나. total은 모두 겹쳤을 때의 점수다. */
     private record Field(int term, boolean description, double total) {
     }
 
@@ -45,9 +45,7 @@ final class GlossarySearch {
         for (int i = 0; i < terms.size(); i++) {
             Term term = terms.get(i);
             Set<String> all = new HashSet<>();
-            List<String> names = new ArrayList<>(List.of(term.word(), term.code()));
-            names.addAll(List.of(term.avoid().split("[,/]")));
-            for (String name : names) addField(tokens, owners, all, i, name, false);
+            for (String name : List.of(term.word(), term.code(), term.abbreviation())) addField(tokens, owners, all, i, name, false);
             addField(tokens, owners, all, i, term.description(), true);
             for (String token : all) frequency.merge(token, 1, Integer::sum);
         }

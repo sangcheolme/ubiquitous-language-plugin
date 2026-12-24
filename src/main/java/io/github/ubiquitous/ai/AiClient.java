@@ -110,7 +110,7 @@ public final class AiClient {
                 settings.claudeModel, Prompt.edit(), Prompt.EDIT_SCHEMA), dir).ask(prompt, indicator);
     }
 
-    /** 보내지 않은 용어의 비권장 표현을 AI가 썼을 수 있으므로 전체 사전으로 다시 확인한다. */
+    /** AI가 코드 이름 대신 용어를 그대로 썼을 수 있으므로 전체 사전으로 다시 확인한다. */
     private static Suggestion correct(Suggestion suggestion, NamingRequest request, Glossary glossary) {
         Map<String, Suggestion.Name> names = new LinkedHashMap<>();
         for (Suggestion.Name name : suggestion.names()) {

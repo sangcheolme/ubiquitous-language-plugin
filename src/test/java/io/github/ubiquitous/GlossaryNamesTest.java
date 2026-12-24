@@ -10,19 +10,23 @@ import static org.junit.Assert.assertEquals;
 
 public class GlossaryNamesTest {
 
+    /** 용어를 영어로 적은 사전에서는 영어 이름도 바꾼다. */
     private static final List<Term> TERMS = List.of(
-            new Term("협력사", "Party", "", "거래처, Customer, business partner", 0),
-            new Term("권한", "Permission", "", "", 0),
-            new Term("권한 그룹", "PermissionGroup", "", "역할, Role", 0),
-            new Term("직원 ID", "employee.id", "", "", 0),
-            new Term("재직", "ACTIVE", "", "", 0));
+            new Term("거래처", "Party", ""),
+            new Term("Customer", "Party", ""),
+            new Term("business partner", "Party", ""),
+            new Term("권한", "Permission", ""),
+            new Term("권한 그룹", "PermissionGroup", ""),
+            new Term("Role", "PermissionGroup", ""),
+            new Term("직원 ID", "employee.id", ""),
+            new Term("재직", "ACTIVE", ""));
 
     private static void check(String name, String... expected) {
         assertEquals(List.of(expected), new Glossary(TERMS).names().suggest(name));
     }
 
     @Test
-    public void 비권장_표현을_표기법에_맞춰_바꾼다() {
+    public void 용어를_표기법에_맞춰_코드_이름으로_바꾼다() {
         check("findCustomer", "findParty");
         check("CustomerService", "PartyService");
         check("customer_role_id", "party_permission_group_id");
@@ -38,21 +42,52 @@ public class GlossaryNamesTest {
 
     @Test
     public void 단어의_일부나_이미_맞는_이름은_바꾸지_않는다() {
-        check("customers");
+        check("customerless");
         check("findParty");
         check("재직");
         check("_");
     }
 
     @Test
-    public void AI가_지은_이름은_확실한_비권장_표현만_바꾼다() {
+    public void 바꿀_단어가_아닌_부분의_표기는_그대로_둔다() {
+        check("customerID", "partyID");
+        check("parseURLCustomer", "parseURLParty");
+        check("CUSTOMER_V2", "PARTY_V2");
+        check("_customer", "_party");
+        check("findCustomer_v2", "findParty_v2");
+    }
+
+    @Test
+    public void 복수형은_복수형으로_바꾼다() {
+        check("findCustomers", "findParties");
+        check("CUSTOMERS", "PARTIES");
+        check("permissions");
+        check("customs");
+        // orders는 다른 용어를 뜻하기 전에 이미 올바른 코드 이름이다
+        assertEquals(List.of(), new Glossary(List.of(new Term("주문", "Order", ""),
+                new Term("Order", "Purchase", ""))).names().suggest("orders"));
+    }
+
+    @Test
+    public void 코드_이름의_약어와_공백을_지킨다() {
+        var names = new Glossary(List.of(new Term("token", "APIKey", ""),
+                new Term("LineItem", "Order Product", ""))).names();
+        assertEquals(List.of("authAPIKey"), names.suggest("authToken"));
+        assertEquals(List.of("apiKeys"), names.suggest("tokens"));
+        assertEquals(List.of("API_KEY"), names.suggest("TOKEN"));
+        assertEquals(List.of("orderProduct"), names.suggest("lineItem"));
+    }
+
+    @Test
+    public void AI가_지은_이름은_확실한_용어만_바꾼다() {
         var names = new Glossary(List.of(
-                new Term("협력사", "Party", "", "Customer", 0),
-                new Term("수강", "Enrollment", "", "Apply, Registration", 0),
-                new Term("강의", "Course", "", "Class", 0),
-                new Term("반", "Class", "", "", 0),
-                new Term("주문", "Order", "", "Request", 0),
-                new Term("문의", "Inquiry", "", "Request", 0))).names();
+                new Term("Customer", "Party", ""),
+                new Term("Apply", "Enrollment", ""),
+                new Term("Registration", "Enrollment", ""),
+                new Term("Class", "Course", ""),
+                new Term("반", "Class", ""),
+                new Term("Request", "Order", ""),
+                new Term("request", "Inquiry", ""))).names();
         assertEquals("findParty", names.correct("findCustomer", "method"));
         assertEquals("cancelEnrollment", names.correct("cancelRegistration", "method"));
         assertEquals("applyCoupon", names.correct("applyCoupon", "method"));

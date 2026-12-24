@@ -107,16 +107,14 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
         vocabulary.add("a.java", "class Member {}\nclass User {}\nclass Course {}\nclass Order {}\n");
         List<Draft> drafts = Draft.parse("""
                 {"terms":[
-                {"word":"회원","code":"Member","description":"가입한 사람","avoid":["User","Course","Members","Mem","ember"," "],"from":["Member","User"]},
-                {"word":"강의","code":"Course","description":"","avoid":[],"from":["course"]},
-                {"word":"환불","code":"Refund","description":"x","avoid":[],"from":["Refund"]},
-                {"word":"주문","code":"Order","description":"x","avoid":[],"from":["Order"]},
-                {"word":"회원","code":"Person","description":"x","avoid":[],"from":["Member"]},
-                {"word":"","code":"Order2","description":"x","avoid":[],"from":["Order"]}]}""",
+                {"word":"회원","code":"Member","description":"가입한 사람","from":["Member","User"]},
+                {"word":"강의","code":"Course","description":"","from":["course"]},
+                {"word":"환불","code":"Refund","description":"x","from":["Refund"]},
+                {"word":"주문","code":"Order","description":"x","from":["Order"]},
+                {"word":"회원","code":"Person","description":"x","from":["Member"]},
+                {"word":"","code":"Order2","description":"x","from":["Order"]}]}""",
                 vocabulary.candidates(Set.of()), List.of(new Term("구매", "Order", "")));
         assertEquals(List.of("Member", "Course"), drafts.stream().map(draft -> draft.term().code()).toList());
-        // 다른 용어인 Course는 비권장 표현이 될 수 없다
-        assertEquals("User", drafts.getFirst().term().avoid());
         assertEquals(2, drafts.getFirst().from().size());
         assertThrows(IllegalArgumentException.class, () -> Draft.parse("[]", List.of(), List.of()));
         assertThrows(IllegalArgumentException.class, () -> Draft.parse("{}", List.of(), List.of()));
@@ -124,10 +122,10 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
 
     public void test파일이_없으면_만들고_겹치면_저장하지_않는다() throws Exception {
         assertNull(GlossaryService.getInstance(getProject()).findFile());
-        TermDiscovery.save(getProject(), List.of(new Term("회원", "Member", "가입한 사람", "User", -1), new Term("강의", "Course", "")));
+        TermDiscovery.save(getProject(), List.of(new Term("회원", "Member", "가입한 사람"), new Term("강의", "Course", "")));
         GlossaryService glossary = GlossaryService.getInstance(getProject());
-        assertEquals("용어사전.md", glossary.findFile().getName());
-        assertEquals("User", glossary.terms().getFirst().avoid());
+        assertEquals("glossary.md", glossary.findFile().getName());
+        assertEquals(List.of("분류", "명칭", "영문명", "설명"), glossary.columns().stream().map(glossary::title).toList());
         assertThrows(IOException.class, () -> TermDiscovery.save(getProject(), List.of(new Term("쿠폰", "Coupon", ""), new Term("멤버", "Member", ""))));
         assertEquals(2, glossary.terms().size());
     }
@@ -150,7 +148,7 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
                 #!/bin/sh
                 read -r line
                 case "$line" in *'- Member (type, 1 file)'*) ;; *) exit 3;; esac
-                echo '{"type":"result","structured_output":{"terms":[{"word":"회원","code":"Member","description":"","avoid":[],"from":["Member"]}]}}'
+                echo '{"type":"result","structured_output":{"terms":[{"word":"회원","code":"Member","description":"","from":["Member"]}]}}'
                 """);
         assertTrue(script.setExecutable(true));
         AiSettings.Data settings = AiSettings.getInstance().getState();

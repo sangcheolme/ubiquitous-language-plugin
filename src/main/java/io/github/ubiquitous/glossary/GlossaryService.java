@@ -14,6 +14,7 @@ import com.intellij.openapi.project.ProjectUtil;
 import com.intellij.openapi.util.ThrowableComputable;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import io.github.ubiquitous.settings.GlossarySettings;
 import io.github.ubiquitous.source.GlossarySource;
@@ -22,7 +23,6 @@ import io.github.ubiquitous.source.TableChange;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -34,8 +34,8 @@ import java.util.function.UnaryOperator;
 @Service(Service.Level.PROJECT)
 public final class GlossaryService {
 
-    private static final List<String> NAME_HINTS = List.of("용어사전", "용어집", "glossary", "ubiquitous",
-            "用語集", "用語辞書", "术语表", "術語表", "glossar", "glosario");
+    /** 팀의 언어와 상관없이 파일 이름은 하나다. 다른 이름은 설정에서 경로로 지정한다. */
+    private static final String FILE = "glossary.md";
 
     private static final Glossary EMPTY = new Glossary(List.of());
 
@@ -54,20 +54,22 @@ public final class GlossaryService {
         return project.getService(GlossaryService.class);
     }
 
-    /** 설정한 경로가 있으면 그 파일만, 없으면 프로젝트 루트와 docs 폴더에서 이름으로 찾는다. */
+    /** 설정한 경로가 있으면 그 파일만, 없으면 프로젝트 루트와 docs 폴더에서 {@link #FILE}을 찾는다. */
     public @Nullable VirtualFile findFile() {
         VirtualFile root = ProjectUtil.guessProjectDir(project);
-        String configured = GlossarySettings.getInstance(project).path();
-        if (!configured.isEmpty()) {
-            if (FileUtil.isAbsolute(configured)) {
-                return LocalFileSystem.getInstance().refreshAndFindFileByPath(configured);
-            }
-            return root == null ? null : root.findFileByRelativePath(configured);
-        }
+        if (FileUtil.isAbsolute(path())) return LocalFileSystem.getInstance().refreshAndFindFileByPath(path());
         if (root == null) return null;
-        VirtualFile found = findIn(root);
-        VirtualFile docs = root.findChild("docs");
-        return found != null || docs == null ? found : findIn(docs);
+        VirtualFile found = root.findFileByRelativePath(path());
+        return found != null || configured() ? found : root.findFileByRelativePath("docs/" + FILE);
+    }
+
+    private boolean configured() {
+        return !GlossarySettings.getInstance(project).path().isEmpty();
+    }
+
+    /** 사전 파일이 없을 때 새로 만들 경로. */
+    public String path() {
+        return configured() ? FileUtil.toCanonicalPath(FileUtil.toSystemIndependentName(GlossarySettings.getInstance(project).path())) : FILE;
     }
 
     public List<Term> terms() {
@@ -186,7 +188,7 @@ public final class GlossaryService {
         List<Term> terms = GlossaryMarkdown.parse(markdown);
         if (terms.contains(term)) return term.line();
         List<Term> same = terms.stream().filter(other -> new Term(other.word(), other.code(), other.description(),
-                other.avoid(), term.line(), other.extras()).equals(term)).toList();
+                term.line(), other.extras()).equals(term)).toList();
         if (same.size() != 1) throw new IllegalArgumentException(Texts.get("error.changed"));
         return same.getFirst().line();
     }
@@ -262,22 +264,20 @@ public final class GlossaryService {
     }
 
     private void writeFile(String name, UnaryOperator<String> edit) throws IOException {
-        String configured = GlossarySettings.getInstance(project).path();
-        VirtualFile current = findFile();
-        if (current == null && !configured.isEmpty()) {
-            throw new IOException(Texts.get("error.file.missing", configured));
+        VirtualFile current = findFile(), root = ProjectUtil.guessProjectDir(project);
+        if (current == null && root != null && root.isInLocalFileSystem()) {
+            // 밖에서 막 만든 파일을 IDE가 아직 모르면 같은 자리에 또 만들려다 실패한다
+            for (String path : List.of(path(), "docs/" + FILE)) {
+                if (!FileUtil.isAbsolute(path)) LocalFileSystem.getInstance().refreshAndFindFileByPath(root.getPath() + "/" + path);
+            }
+            current = findFile();
         }
         // git pull처럼 IDE 밖에서 바뀐 내용을 먼저 읽어야 저장할 때 충돌하지 않는다
         if (current != null) current.refresh(false, false);
         try {
             WriteCommandAction.writeCommandAction(project).withName(name).run(() -> {
                 VirtualFile file = findFile();
-                if (file == null) {
-                    VirtualFile root = ProjectUtil.guessProjectDir(project);
-                    if (root == null) throw new IOException(Texts.get("error.no.root"));
-                    file = root.createChildData(this, Texts.get("glossary.file"));
-                    file.setBinaryContent(("# " + Texts.get("glossary.heading") + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                }
+                if (file == null) file = create();
                 Document document = FileDocumentManager.getInstance().getDocument(file);
                 if (document == null) throw new IOException(Texts.get("error.glossary.open", file.getPath()));
                 String result = edit.apply(document.getText());
@@ -290,13 +290,22 @@ public final class GlossaryService {
         }
     }
 
-    private static @Nullable VirtualFile findIn(VirtualFile directory) {
-        for (VirtualFile child : directory.getChildren()) {
-            if (child.isDirectory() || !"md".equalsIgnoreCase(child.getExtension())) continue;
-            // macOS에서는 한글 파일명이 자모로 분리되어 저장될 수 있다
-            String name = Normalizer.normalize(child.getName(), Normalizer.Form.NFC).toLowerCase().replace(" ", "");
-            if (NAME_HINTS.stream().anyMatch(name::contains)) return child;
+    /** 설정한 경로에 만들고, 폴더가 없으면 함께 만든다. 설정하지 않았으면 프로젝트 루트에 만든다. */
+    private VirtualFile create() throws IOException {
+        String path = path();
+        if (!path.toLowerCase().endsWith(".md")) throw new IOException(Texts.get("error.not.markdown", path));
+        String directory = path.contains("/") ? path.substring(0, path.lastIndexOf('/')) : "";
+        VirtualFile parent;
+        if (FileUtil.isAbsolute(path)) {
+            parent = VfsUtil.createDirectoryIfMissing(directory);
+        } else {
+            VirtualFile root = ProjectUtil.guessProjectDir(project);
+            if (root == null) throw new IOException(Texts.get("error.no.root"));
+            parent = directory.isEmpty() ? root : VfsUtil.createDirectoryIfMissing(root, directory);
         }
-        return null;
+        if (parent == null) throw new IOException(Texts.get("error.open", path));
+        VirtualFile file = parent.createChildData(this, path.substring(path.lastIndexOf('/') + 1));
+        file.setBinaryContent(("# " + Texts.get("glossary.heading") + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return file;
     }
 }

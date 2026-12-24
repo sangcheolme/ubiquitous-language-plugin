@@ -49,7 +49,7 @@ public class ImportPlanTest extends BasePlatformTestCase {
     }
 
     public void test고치고_더한_뒤_다시_가져오면_바뀔_것이_없다() throws Exception {
-        var file = myFixture.addFileToProject("용어사전.md", GLOSSARY).getVirtualFile();
+        var file = myFixture.addFileToProject("glossary.md", GLOSSARY).getVirtualFile();
         GlossaryService service = GlossaryService.getInstance(getProject());
         ImportPlan plan = ImportPlan.of(service.terms(), SHEET, MAPPING, true);
         service.merge(plan.changes(), plan.newTerms());
@@ -83,7 +83,7 @@ public class ImportPlanTest extends BasePlatformTestCase {
     public void test만_개를_금방_가져온다() throws Exception {
         List<List<String>> rows = new ArrayList<>(List.of(List.of("한국어", "영어", "메모")));
         for (int i = 0; i < 10_000; i++) rows.add(List.of("용어" + i, "Term" + i, "메모" + i));
-        myFixture.addFileToProject("용어사전.md", "| 한국어 | 영어 | 메모 |\n|---|---|---|\n");
+        myFixture.addFileToProject("glossary.md", "| 한국어 | 영어 | 메모 |\n|---|---|---|\n");
         GlossaryService service = GlossaryService.getInstance(getProject());
         List<String> mapping = List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, "메모");
         service.merge(Map.of(), ImportPlan.of(service.terms(), new Sheet("a", rows), mapping, true).newTerms());

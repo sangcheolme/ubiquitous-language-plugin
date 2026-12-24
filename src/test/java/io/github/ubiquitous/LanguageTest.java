@@ -39,7 +39,7 @@ public class LanguageTest extends BasePlatformTestCase {
 
     public void test여러_언어의_머리글을_알아본다() {
         assertEquals(List.of("会員", "受講申込"), GlossaryMarkdown.parse(JAPANESE).stream().map(Term::word).toList());
-        assertEquals("User", GlossaryMarkdown.parse(JAPANESE).getFirst().avoid());
+        assertEquals("User", GlossaryMarkdown.parse(JAPANESE).getFirst().get("非推奨"));
         for (String header : List.of("Deutsch | Code", "German | English", "독일어 | 영어", "Begriff | Englisch", "français | code", "中文 | 英文", "术语 | 代码")) {
             assertEquals(header, List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE),
                     GlossaryMarkdown.columnNames(List.of(header.split(" \\| "))));
@@ -71,6 +71,24 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals(List.of("Member", "SalesOrder", "Voucher"), service.terms().stream().map(Term::code).toList());
     }
 
+    public void test영어_화면의_새_사전에는_필요할_때만_코드_열이_생긴다() throws Exception {
+        AiSettings.getInstance().getState().language = "en";
+        try {
+            GlossaryService service = GlossaryService.getInstance(getProject());
+            service.add(List.of(new Term("Sales order", "", "A confirmed purchase")));
+            assertEquals("glossary.md", service.findFile().getName());
+            String text = VfsUtilCore.loadText(service.findFile());
+            assertTrue(text, text.endsWith("| Type | Term | Description |\n|---|---|---|\n|  | Sales order | A confirmed purchase |\n"));
+            // 용어를 모두 지워도 같은 표에 이어서 적는다
+            service.delete(service.terms());
+            service.add(List.of(new Term("Customer", "Party", "")));
+            text = VfsUtilCore.loadText(service.findFile());
+            assertTrue(text, text.endsWith("| Type | Term | Description | Code |\n| --- | --- | --- | --- |\n|  | Customer |  | Party |\n"));
+        } finally {
+            AiSettings.getInstance().getState().language = "ko";
+        }
+    }
+
     public void test띄어_쓰지_않는_언어의_용어를_찾는다() {
         List<Term> terms = new ArrayList<>(GlossaryMarkdown.parse(JAPANESE));
         for (int i = 0; i < 300; i++) terms.add(new Term("項目" + (char) ('一' + i * 7), "Item" + (char) ('A' + i % 26) + "x", ""));
@@ -78,7 +96,6 @@ public class LanguageTest extends BasePlatformTestCase {
         Glossary glossary = new Glossary(terms);
         assertEquals("Enrollment", glossary.search(request("// 会員が受講申込をする"), 5).getFirst().code());
         assertEquals("OrderSummary", glossary.search(request("// zeigt die Bestellübersicht an"), 5).getFirst().code());
-        assertEquals(List.of("findMember"), glossary.names().suggest("findUser"));
         assertEquals(List.of("OrderSummaryService"), glossary.names().suggest("BestellübersichtService"));
     }
 
@@ -116,7 +133,7 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals("Term", service.title(GlossaryMarkdown.TERM));
         service.add(List.of(new Term("Member", "", "Someone")));
         assertEquals("glossary.md", service.findFile().getName());
-        assertEquals("# Glossary\n\n| Term | Code | Description |\n|---|---|---|\n| Member | Member | Someone |\n",
+        assertEquals("# Glossary\n\n| Type | Term | Description |\n|---|---|---|\n|  | Member | Someone |\n",
                 VfsUtilCore.loadText(service.findFile()));
         assertEquals("Add", ImportPlan.Status.ADD.toString());
     }

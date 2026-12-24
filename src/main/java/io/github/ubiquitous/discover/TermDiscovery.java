@@ -80,7 +80,10 @@ public final class TermDiscovery {
 
     static Set<String> known(List<Term> terms) {
         Set<String> known = new HashSet<>();
-        for (Term term : terms) known.add(term.code().toLowerCase());
+        for (Term term : terms) {
+            known.add(term.code().toLowerCase());
+            if (!term.abbreviation().isEmpty()) known.add(term.abbreviation().toLowerCase());
+        }
         return known;
     }
 

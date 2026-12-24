@@ -16,7 +16,7 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
     public record Name(String name, String reason, List<String> terms) {
     }
 
-    public record NewTerm(String word, String code, String description, String reason) {
+    public record NewTerm(String type, String word, String code, String description, String reason) {
     }
 
     private record NameList(List<String> names) {
@@ -65,7 +65,7 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
             if (!known.contains(word) && !known.contains(code)) {
                 known.add(word);
                 known.add(code);
-                newTerms.add(new NewTerm(term.word, term.code, text(term.description), text(term.reason)));
+                newTerms.add(new NewTerm(text(term.type).strip(), term.word, term.code, text(term.description), text(term.reason)));
             }
         }
         return new Suggestion(names, newTerms);

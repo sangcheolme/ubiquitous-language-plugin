@@ -3,6 +3,7 @@ package io.github.ubiquitous.glossary;
 import io.github.ubiquitous.ai.NamingRequest;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /** 한 시점의 용어 사전. 사전이 바뀌기 전까지 재사용하도록 {@link GlossaryService}가 보관한다. */
 public final class Glossary {
@@ -11,21 +12,32 @@ public final class Glossary {
     private static final int SEND_ALL = 200;
     private static final int SEND_LIMIT = 100;
 
+    /** 동사는 몇 개만 정해 쓰는 것이므로, 분류를 잘못 적어 많아지면 앞에서부터 보낸다. */
+    private static final int MAX_VERBS = 50;
+
     private final List<Term> terms;
+    private final List<Term> verbs;
     private GlossaryNames names;
     private GlossarySearch search;
 
     public Glossary(List<Term> terms) {
         this.terms = List.copyOf(terms);
+        verbs = terms.stream().filter(Term::isVerb).limit(MAX_VERBS).toList();
     }
 
     public List<Term> terms() {
         return terms;
     }
 
-    /** AI에 보낼 용어. 큰 사전에서는 대상과 관련 있는 용어만 고른다. */
+    /** 팀이 메서드 이름에 쓰기로 정한 동사. */
+    public List<Term> verbs() {
+        return verbs;
+    }
+
+    /** AI에 보낼 용어. 큰 사전에서는 대상과 관련 있는 용어만 고르고, 동사는 어느 이름에나 쓰이므로 늘 넣는다. */
     public List<Term> relevant(NamingRequest request) {
-        return terms.size() <= SEND_ALL ? terms : relevant(request, SEND_LIMIT);
+        return terms.size() <= SEND_ALL ? terms
+                : Stream.concat(relevant(request, SEND_LIMIT).stream(), verbs.stream()).toList();
     }
 
     public List<Term> relevant(NamingRequest request, int limit) {
@@ -46,7 +58,7 @@ public final class Glossary {
 
     private GlossarySearch search() {
         synchronized (terms) {
-            if (search == null) search = new GlossarySearch(terms);
+            if (search == null) search = new GlossarySearch(terms.stream().filter(term -> !term.isVerb()).toList());
             return search;
         }
     }

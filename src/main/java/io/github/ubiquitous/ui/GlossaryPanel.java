@@ -49,6 +49,7 @@ import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.replace.TermChange;
 import io.github.ubiquitous.replace.TermReplacer;
+import io.github.ubiquitous.settings.GlossarySettings;
 import io.github.ubiquitous.source.GlossarySource;
 import io.github.ubiquitous.source.SourceLink;
 import io.github.ubiquitous.source.SourceSync;
@@ -66,6 +67,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 
 final class GlossaryPanel extends SimpleToolWindowPanel {
 
@@ -89,6 +91,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     private List<String> shownTitles = List.of();
     private List<Term> all = List.of();
     private List<Term> shown = List.of();
+    private @Nullable VirtualFile file;
+    private @Nullable SourceLink shownLink;
 
     GlossaryPanel(Project project, Disposable disposable) {
         super(true);
@@ -127,7 +131,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
                 action(Texts.get("panel.refresh"), AllIcons.Actions.Refresh, this::refreshAll),
                 source,
                 history,
-                action(Texts.get("guide.title"), AllIcons.Actions.IntentionBulb, this::addGuide));
+                action(Texts.get("guide.title"), AllIcons.Actions.IntentionBulbGrey, this::addGuide));
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar("UbiquitousLanguage", actions, true);
         toolbar.setTargetComponent(this);
         JPanel header = new JPanel(new BorderLayout());
@@ -150,10 +154,14 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             @Override
             public void after(@NotNull List<? extends VFileEvent> events) {
                 if (events.stream().anyMatch(event -> event.getPath().endsWith(".md"))) {
-                    ApplicationManager.getApplication().invokeLater(GlossaryPanel.this::reload, project.getDisposed());
+                    // 다른 문서가 바뀐 것이면 입력 중이던 칸과 선택한 행을 그대로 둔다
+                    ApplicationManager.getApplication().invokeLater(() -> {
+                        if (outdated()) reload();
+                    }, project.getDisposed());
                 }
             }
         });
+        project.getMessageBus().connect(disposable).subscribe(GlossarySettings.CHANGED, this::reload);
         reload();
         glossary.refresh(true);
         SourceSync.sync(project, false);
@@ -237,10 +245,18 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         reload();
     }
 
+    private boolean outdated() {
+        SourceLink link = glossary.link();
+        return !glossary.terms().equals(all) || !glossary.columns().equals(columns) || !Objects.equals(glossary.findFile(), file)
+                || !columns.stream().map(glossary::title).toList().equals(shownTitles)
+                || !Objects.equals(link, shownLink);
+    }
+
     private void reload() {
         if (table.isEditing()) table.getCellEditor().cancelCellEditing();
         all = glossary.terms();
-        SourceLink link = glossary.link();
+        file = glossary.findFile();
+        SourceLink link = shownLink = glossary.link();
         sourceBanner.setVisible(link != null);
         if (link != null) sourceBanner.setText(Texts.get("source.banner", sourceName(link)));
         List<String> latest = glossary.columns();
@@ -254,7 +270,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             model.setColumnIdentifiers(titles.toArray());
         }
         StatusText empty = table.getEmptyText();
-        empty.setText(glossary.findFile() == null ? Texts.get("panel.no.file", Texts.get("glossary.file")) : Texts.get("panel.no.terms"));
+        empty.setText(file == null ? Texts.get("panel.no.file", glossary.path()) : Texts.get("panel.no.terms"));
         if (all.isEmpty()) empty.appendLine(Texts.get("discover.title"), SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES, event -> discover());
         filter();
     }
@@ -278,7 +294,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     }
 
     private void addTerm() {
-        TermDialog dialog = new TermDialog(project, glossary.newTermColumns(), glossary::title);
+        TermDialog dialog = new TermDialog(project, glossary.newTermColumns(), glossary::title,
+                all.stream().map(term -> term.get(GlossaryMarkdown.TYPE)).filter(type -> !type.isEmpty()).distinct().toList());
         if (!dialog.showAndGet()) return;
         try {
             glossary.add(List.of(dialog.term()));
@@ -302,7 +319,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             return;
         }
         reload();
-        if (!name) return;
+        // find 같은 동사는 외부 라이브러리와 findBy 규칙에도 쓰이므로 프로젝트 전체에서 바꾸지 않는다
+        if (!name || term.isVerb()) return;
         glossary.terms().stream().filter(now -> now.get(column).equals(value))
                 // 원본에서 다른 사람이 행을 더했으면 줄 번호가 조금 달라진다
                 .min(Comparator.comparingInt(now -> Math.abs(now.line() - term.line())))

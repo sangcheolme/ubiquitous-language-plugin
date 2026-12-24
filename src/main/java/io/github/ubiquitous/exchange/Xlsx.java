@@ -27,6 +27,8 @@ final class Xlsx {
 
     /** 작은 파일이 풀면서 메모리를 채우지 못하게 막는다. */
     private static final long MAX_UNPACKED = 200_000_000;
+    /** 엑셀 시트가 가질 수 있는 행의 수. */
+    private static final int MAX_ROWS = 1_048_576;
     private static final Pattern ESCAPED = Pattern.compile("_x([0-9A-Fa-f]{4})_");
     private static final String RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static final String MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -118,15 +120,16 @@ final class Xlsx {
 
     private static List<List<String>> rows(Map<String, byte[]> files, String name, List<String> shared) throws XMLStreamException {
         List<List<String>> rows = new ArrayList<>();
-        List<String> row = new ArrayList<>();
-        int column = -1;
+        int row = -1, column = -1;
         String type = "";
         XMLStreamReader xml = open(files, name);
         while (next(xml)) {
             switch (xml.getLocalName()) {
                 case "row" -> {
-                    row = new ArrayList<>();
-                    rows.add(row);
+                    // 빈 행은 파일에 없을 수 있으므로 적힌 번호를 따른다
+                    String number = xml.getAttributeValue(null, "r");
+                    row = number == null ? row + 1 : Integer.parseInt(number) - 1;
+                    if (row < 0 || row >= MAX_ROWS) throw new IllegalArgumentException("row " + number);
                     column = -1;
                 }
                 case "c" -> {
@@ -135,8 +138,8 @@ final class Xlsx {
                     column = address == null ? column + 1 : column(address);
                     type = xml.getAttributeValue(null, "t");
                 }
-                case "v" -> put(row, column, value(xml.getElementText(), type, shared));
-                case "is" -> put(row, column, text(xml, "is"));
+                case "v" -> put(rows, row, column, value(xml.getElementText(), type, shared));
+                case "is" -> put(rows, row, column, text(xml, "is"));
                 default -> {
                 }
             }
@@ -153,7 +156,9 @@ final class Xlsx {
         return column - 1;
     }
 
-    private static void put(List<String> row, int column, String value) {
+    private static void put(List<List<String>> rows, int line, int column, String value) {
+        while (rows.size() <= line) rows.add(new ArrayList<>());
+        List<String> row = rows.get(line);
         while (row.size() <= column) row.add("");
         row.set(column, value);
     }

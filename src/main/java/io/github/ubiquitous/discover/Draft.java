@@ -16,16 +16,10 @@ import java.util.Set;
 /** AI가 만든 용어 초안 하나. from은 근거가 된 후보다. */
 public record Draft(Term term, List<Vocabulary.Candidate> from) {
 
-    private record Raw(String word, String code, String description, List<String> avoid, List<String> from) {
+    private record Raw(String type, String word, String code, String description, List<String> from) {
     }
 
     private record Answer(List<Raw> terms) {
-    }
-
-    /** Enrollment의 Enroll처럼 형태만 다르거나 MemberGrade의 Grade처럼 일부인 말. 비권장으로 두면 enroll, memberGrade 같은 올바른 이름까지 바꾸게 된다. */
-    private static boolean sameWord(String name, String code) {
-        String a = name.toLowerCase(), b = code.toLowerCase();
-        return a.contains(b) || b.contains(a);
     }
 
     /** 근거가 후보에 없거나 이미 사전에 있는 용어는 버린다. */
@@ -52,12 +46,8 @@ public record Draft(Term term, List<Vocabulary.Candidate> from) {
             taken.add(code);
             kept.add(raw);
         }
-        return kept.stream().map(raw -> {
-            // 다른 용어의 이름을 비권장으로 두면 올바른 이름까지 바꾸라고 추천하게 된다
-            List<String> avoid = raw.avoid == null ? List.of() : raw.avoid.stream().filter(Objects::nonNull).map(String::strip)
-                    .filter(name -> !name.isEmpty() && !taken.contains(name.toLowerCase()) && !sameWord(name, raw.code.strip())).distinct().toList();
-            return new Draft(new Term(raw.word.strip(), raw.code.strip(), raw.description == null ? "" : raw.description.strip(), String.join(", ", avoid), -1),
-                    raw.from.stream().filter(Objects::nonNull).map(name -> byName.get(name.toLowerCase())).filter(Objects::nonNull).distinct().toList());
-        }).toList();
+        return kept.stream().map(raw -> new Draft(
+                Term.of(raw.type == null ? "" : raw.type.strip(), raw.word.strip(), raw.code.strip(), raw.description == null ? "" : raw.description.strip()),
+                raw.from.stream().filter(Objects::nonNull).map(name -> byName.get(name.toLowerCase())).filter(Objects::nonNull).distinct().toList())).toList();
     }
 }

@@ -36,7 +36,7 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         myFixture.addFileToProject("app/Vendor.java", "package app;\npublic class Vendor {}\n");
         myFixture.addFileToProject("app/Shop.java", "package app;\nclass Shop { Vendor vendor; }\n");
         myFixture.addFileToProject("app/Other.java", "package app;\nclass Other {}\n");
-        myFixture.addFileToProject("용어사전.md", "| 한국어 | 영어 |\n|---|---|\n| 협력사 | Vendor |\n");
+        myFixture.addFileToProject("glossary.md", "| 한국어 | 영어 |\n|---|---|\n| 협력사 | Vendor |\n");
         myFixture.addFileToProject(".env", "VENDOR=secret\n");
         return ProjectCopy.find(getProject(), CHANGE);
     }

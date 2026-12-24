@@ -30,9 +30,15 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
             dialog.showDetails(new Suggestion(List.of(
                     new Suggestion.Name("discountCourse", "강의 할인을 나타낸다", List.of("강의")),
                     new Suggestion.Name("applyCoupon", "쿠폰을 적용하는 의도를 드러낸다", List.of("강의", "쿠폰"))),
-                    List.of(new Suggestion.NewTerm("쿠폰", "Coupon", "결제 금액을 할인하는 권리", "할인 수단이 사전에 없다"))));
+                    List.of(new Suggestion.NewTerm("엔티티", "쿠폰", "Coupon", "결제 금액을 할인하는 권리", "할인 수단이 사전에 없다"))));
             assertEquals("applyCoupon", dialog.selectedName());
             assertTrue(dialog.selectedTerms().isEmpty());
+
+            // 새 사전에는 분류 열이 있으므로 제안한 분류도 저장한다
+            var rows = com.intellij.util.ReflectionUtil.getField(SuggestionDialog.class, dialog, javax.swing.table.DefaultTableModel.class, "terms");
+            rows.setValueAt(true, 0, 0);
+            assertEquals("- 쿠폰 = Coupon [엔티티] : 결제 금액을 할인하는 권리", dialog.selectedTerms().getFirst().toLine());
+            rows.setValueAt(false, 0, 0);
 
             Component panel = dialog.createCenterPanel();
             panel.setSize(panel.getPreferredSize());

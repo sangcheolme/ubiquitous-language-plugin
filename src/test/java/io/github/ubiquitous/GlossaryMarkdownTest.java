@@ -38,13 +38,13 @@ public class GlossaryMarkdownTest {
 
     @Test
     public void 볼드_머리글을_읽는다() {
-        assertEquals(List.of(new Term("회원", "Member", "강의를 수강하는 사용자", "", 4)), GlossaryMarkdown.parse(SIMPLE));
+        assertEquals(List.of(new Term("회원", "Member", "강의를 수강하는 사용자", 4)), GlossaryMarkdown.parse(SIMPLE));
     }
 
     @Test
     public void 여러_표에서_용어_표만_읽는다() {
-        assertEquals(List.of(new Term("협력사", "Party", "외부 회사", "거래처, 고객사", 4),
-                new Term("재직", "ACTIVE", "", "", 12)), GlossaryMarkdown.parse(DETAILED));
+        assertEquals(List.of(new Term("협력사", "Party", "외부 회사", 4, java.util.Map.of("비권장/혼용 표현", "거래처, 고객사")),
+                new Term("재직", "ACTIVE", "", 12)), GlossaryMarkdown.parse(DETAILED));
     }
 
     @Test
@@ -58,7 +58,7 @@ public class GlossaryMarkdownTest {
     @Test
     public void 표가_없으면_새로_만든다() {
         String result = GlossaryMarkdown.append("# 용어 사전\n", List.of(new Term("강의", "Course", "교육과정")));
-        assertEquals(List.of(new Term("강의", "Course", "교육과정", "", 4)), GlossaryMarkdown.parse(result));
+        assertEquals("# 용어 사전\n\n| 분류 | 명칭 | 영문명 | 설명 |\n|---|---|---|---|\n|  | 강의 | Course | 교육과정 |\n", result);
     }
 
     private static final String FREE = """
@@ -78,9 +78,9 @@ public class GlossaryMarkdownTest {
     public void 정해지지_않은_열도_읽고_새_용어에_적는다() {
         Term vendor = GlossaryMarkdown.parse(FREE).getFirst();
         assertEquals(java.util.Map.of("담당", "정산팀", "메모", "a|b"), vendor.extras());
-        assertEquals(List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, GlossaryMarkdown.DESCRIPTION, GlossaryMarkdown.AVOID, "담당", "메모"), GlossaryMarkdown.columns(FREE));
+        assertEquals(List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, GlossaryMarkdown.DESCRIPTION, "담당", "메모"), GlossaryMarkdown.columns(FREE));
         assertEquals(List.of("담당", GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, "메모"), GlossaryMarkdown.newTermColumns(FREE));
-        String added = GlossaryMarkdown.append(FREE, List.of(new Term("쿠폰", "Coupon", "", "", -1, java.util.Map.of("담당", "마케팅"))));
+        String added = GlossaryMarkdown.append(FREE, List.of(new Term("쿠폰", "Coupon", "", -1, java.util.Map.of("담당", "마케팅"))));
         assertTrue(added, added.contains("| 회원팀 | 회원 | `Member` |\n| 마케팅 | 쿠폰 | Coupon |  |\n"));
     }
 
@@ -108,5 +108,39 @@ public class GlossaryMarkdownTest {
         assertEquals(3, GlossaryMarkdown.parse(result).size());
         assertEquals("새 뜻", GlossaryMarkdown.parse(GlossaryMarkdown.update(
                 GlossaryMarkdown.addColumn(FREE, "의미"), 9, GlossaryMarkdown.DESCRIPTION, "새 뜻")).getLast().description());
+    }
+
+    @Test
+    public void 코드_블록_안의_표는_용어로_읽지_않는다() {
+        String table = "| 한국어 | 영어 |\n|---|---|\n| %s | %s |\n";
+        for (String mark : List.of("```", "~~~~")) {
+            String text = mark + "md\n" + table.formatted("예", "Sample") + mark + "\n\n" + table.formatted("회원", "Member");
+            assertEquals(List.of("Member"), GlossaryMarkdown.parse(text).stream().map(Term::code).toList());
+        }
+    }
+
+    @Test
+    public void 비권장_열은_내용을_지키고_일반_열로_다룬다() {
+        String text = "| 비권장 용어 | 용어 | 코드 | Avoid codes |\n|---|---|---|---|\n| 거래처 | 협력사 | Party | Vendor |\n";
+        Term term = GlossaryMarkdown.parse(text).getFirst();
+        assertEquals(new Term("협력사", "Party", "", 2, java.util.Map.of("비권장 용어", "거래처", "Avoid codes", "Vendor")), term);
+        assertEquals("- 협력사 = Party", term.toLine());
+        assertTrue(GlossaryMarkdown.append(text, List.of(new Term("회원", "Member", ""))).startsWith(text));
+    }
+
+    @Test
+    public void 분류와_축약어를_읽어_AI에_알려_준다() {
+        String text = "| 분류 | 명칭 | 전체 영문명 | 축약어 | 설명 | 관련 시스템 요소 |\n|---|---|---|---|---|---|\n"
+                + "| 속성 | 수량 | `quantity` | `qty` | 상품의 개수 | `order` 테이블 |\n| 엔티티 | 회원 | `member` | | | |\n";
+        List<Term> terms = GlossaryMarkdown.parse(text);
+        assertEquals("- 수량 = quantity (abbreviation: qty) [속성] : 상품의 개수", terms.getFirst().toLine());
+        assertEquals("- 회원 = member [엔티티]", terms.getLast().toLine());
+        assertEquals("전체 영문명", GlossaryMarkdown.titles(text).get(GlossaryMarkdown.CODE));
+        assertEquals(List.of(GlossaryMarkdown.TYPE, GlossaryMarkdown.ABBREVIATION, GlossaryMarkdown.CODE, GlossaryMarkdown.TERM),
+                GlossaryMarkdown.columnNames(List.of("용어 분류", "영문 축약어", "코드", "명칭")));
+        assertEquals(List.of(GlossaryMarkdown.TYPE, GlossaryMarkdown.TERM, GlossaryMarkdown.ABBREVIATION, GlossaryMarkdown.DESCRIPTION),
+                GlossaryMarkdown.columnNames(List.of("Type", "Term", "Abbreviation", "Description")));
+        // 사용자가 '분류' 열을 더하면 파일에는 적은 제목 그대로 남는다
+        assertTrue(GlossaryMarkdown.addColumn("| 명칭 | 영문명 |\n|---|---|\n| 회원 | Member |\n", "분류").startsWith("| 명칭 | 영문명 | 분류 |\n"));
     }
 }

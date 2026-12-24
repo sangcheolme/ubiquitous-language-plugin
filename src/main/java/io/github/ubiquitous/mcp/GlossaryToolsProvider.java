@@ -31,8 +31,8 @@ public final class GlossaryToolsProvider implements McpToolsProvider {
             "projectPath":{"type":"string","description":"The project path. Pass this value ALWAYS if you are aware of it. \
             If you know only the current working directory, use it as the project path."}""";
 
-    /** 도구가 받는 값. 도구마다 필요한 것만 채워진다. */
-    record Arguments(String text, List<String> names) {
+    /** 도구가 받는 값. */
+    record Arguments(String text) {
     }
 
     private static final List<McpTool> TOOLS = List.of(
@@ -43,15 +43,7 @@ public final class GlossaryToolsProvider implements McpToolsProvider {
                     Texts.get("mcp.find.description"), """
                     {"text":{"type":"string","description":"What the code is about: the user's request, comments, \
                     current names. Keep the original words in their language and add synonyms if you can."},""" + PROJECT_PATH + "}",
-                    "text", (project, arguments) -> GlossaryTools.find(project, arguments.text == null ? "" : arguments.text)),
-            new Tool("check_names", Texts.get("mcp.check"), """
-                    Checks identifiers against the project's ubiquitous language glossary and returns the preferred name \
-                    for each discouraged word. Call this after you write code that introduces new names.""",
-                    Texts.get("mcp.check.description"), """
-                    {"names":{"type":"array","items":{"type":"string"},"description":"Identifiers to check, \
-                    for example [\\"CustomerService\\",\\"findCustomer\\"]"},""" + PROJECT_PATH + "}",
-                    "names", (project, arguments) -> GlossaryTools.check(project,
-                            arguments.names == null ? List.of() : arguments.names)));
+                    "text", (project, arguments) -> GlossaryTools.find(project, arguments.text == null ? "" : arguments.text)));
 
     @Override
     public @NotNull List<McpTool> getTools() {

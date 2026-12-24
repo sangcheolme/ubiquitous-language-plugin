@@ -2,6 +2,7 @@ package io.github.ubiquitous.settings;
 
 import io.github.ubiquitous.Texts;
 import com.intellij.openapi.options.Configurable;
+import com.intellij.openapi.options.ConfigurationException;
 import com.intellij.openapi.project.Project;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.util.ui.FormBuilder;
@@ -40,8 +41,11 @@ public final class GlossaryConfigurable implements Configurable {
     }
 
     @Override
-    public void apply() {
+    public void apply() throws ConfigurationException {
+        String text = path.getText().strip();
+        if (!text.isEmpty() && !text.toLowerCase().endsWith(".md")) throw new ConfigurationException(Texts.get("error.not.markdown", text));
         GlossarySettings.getInstance(project).getState().path = path.getText();
+        project.getMessageBus().syncPublisher(GlossarySettings.CHANGED).run();
     }
 
     @Override

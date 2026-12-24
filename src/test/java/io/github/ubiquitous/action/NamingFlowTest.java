@@ -5,6 +5,7 @@ import com.intellij.codeInsight.template.impl.TemplateManagerImpl;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
+import io.github.ubiquitous.ai.NamingRequest;
 import io.github.ubiquitous.ai.AiClient;
 import io.github.ubiquitous.ai.Provider;
 import io.github.ubiquitous.ai.Suggestion;
@@ -63,7 +64,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     }
 
     public void test사전을_찾아_읽고_추가한다() throws Exception {
-        var file = myFixture.addFileToProject("docs/용어사전.md", GLOSSARY).getVirtualFile();
+        var file = myFixture.addFileToProject("docs/glossary.md", GLOSSARY).getVirtualFile();
         GlossaryService service = GlossaryService.getInstance(getProject());
         assertEquals(3, service.terms().size());
         service.add(List.of(new Term("쿠폰", "Coupon", "할인권")));
@@ -72,13 +73,13 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     }
 
     public void test용어를_고치고_지우고_열을_더한다() throws Exception {
-        myFixture.addFileToProject("용어사전.md", GLOSSARY);
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
         GlossaryService service = GlossaryService.getInstance(getProject());
         service.addColumn("담당 팀");
         Term old = service.terms().getFirst();
         service.update(old, "담당 팀", "회원팀");
         assertEquals("회원팀", service.terms().getFirst().get("담당 팀"));
-        assertEquals(List.of("한국어", "영어", "설명", "비권장", "담당 팀"), service.columns().stream().map(service::title).toList());
+        assertEquals(List.of("한국어", "영어", "설명", "담당 팀"), service.columns().stream().map(service::title).toList());
         // 창에 보이던 내용이 파일과 다르면 엉뚱한 행을 고치지 않는다
         assertThrows(java.io.IOException.class, () -> service.delete(List.of(old)));
         service.delete(service.terms().subList(0, 2));
@@ -89,8 +90,29 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         GlossaryService service = GlossaryService.getInstance(getProject());
         assertNull(service.findFile());
         service.add(List.of(new Term("쿠폰", "Coupon", "할인권")));
-        assertEquals("용어사전.md", service.findFile().getName());
+        assertEquals("glossary.md", service.findFile().getName());
         assertEquals(1, service.terms().size());
+    }
+
+    public void test설정한_경로를_쓰고_없으면_폴더까지_만든다() throws Exception {
+        GlossaryService service = GlossaryService.getInstance(getProject());
+        myFixture.addFileToProject("용어집.md", GLOSSARY);
+        assertNull(service.findFile());
+        var settings = io.github.ubiquitous.settings.GlossarySettings.getInstance(getProject()).getState();
+        try {
+            settings.path = "용어집.md";
+            assertEquals(3, service.terms().size());
+            settings.path = "./team/domain/terms.md";
+            assertEquals("team/domain/terms.md", service.path());
+            assertEquals(0, service.terms().size());
+            service.add(List.of(new Term("쿠폰", "Coupon", "할인권")));
+            assertTrue(service.findFile().getPath(), service.findFile().getPath().endsWith("/team/domain/terms.md"));
+            assertEquals(1, service.terms().size());
+            settings.path = "team";
+            assertThrows(java.io.IOException.class, () -> service.add(List.of(new Term("쿠폰", "Coupon", ""))));
+        } finally {
+            settings.path = "";
+        }
     }
 
     public void testClaude_응답을_읽는다() throws Exception {
@@ -150,10 +172,10 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     }
 
     public void test받은_추천과_사전_후보가_Rename_목록에_나온다() {
-        myFixture.addFileToProject("용어사전.md", """
-                | 한국어 | 영어 | 비권장 |
-                |---|---|---|
-                | 협력사 | Party | 거래처, Customer |
+        myFixture.addFileToProject("glossary.md", """
+                | 용어 | 코드 |
+                |---|---|
+                | Customer | Party |
                 """);
         myFixture.configureByText("A.java", "class A { Object find<caret>Customer() { return null; } String customer; }");
         NamingTarget target = target("");
@@ -172,10 +194,10 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
 
     public void test인라인_Rename을_열면_후보가_목록에_뜬다() {
         TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
-        myFixture.addFileToProject("용어사전.md", """
-                | 한국어 | 영어 | 비권장 |
-                |---|---|---|
-                | 협력사 | Party | Customer |
+        myFixture.addFileToProject("glossary.md", """
+                | 용어 | 코드 |
+                |---|---|
+                | Customer | Party |
                 """);
         myFixture.configureByText("A.java", "class A { Object find<caret>Customer() { return null; } }");
         target("").remember(List.of("loadParty"));
@@ -269,7 +291,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                 read -r line; sleep 0.3
                 echo '{"type":"result","structured_output":{"names":["process","enroll"]}}'
                 """);
-        myFixture.addFileToProject("용어사전.md", GLOSSARY);
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
         myFixture.configureByText("A.java", code);
         myFixture.performEditorAction("RenameElement");
         LookupImpl lookup = (LookupImpl) myFixture.getLookup();
@@ -347,6 +369,46 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(details.names().stream().allMatch(name -> name.reason().matches("(?s)[^가-힣]*[a-z]{3}[^가-힣]*")));
         assertEquals(List.of("クーポン"), details.newTerms().stream().map(Suggestion.NewTerm::word).toList());
         assertEquals("Coupon", details.newTerms().getFirst().code());
+    }
+
+    /** 정한 동사가 맞는 동작에는 그 동사만 쓰고, 없는 동작에는 억지로 맞추지 않는지 실제로 확인한다. */
+    public void test실제_Claude가_정한_동사를_쓴다() throws Exception {
+        if (!"1".equals(System.getenv("LIVE_AI"))) return;
+        AiSettings.getInstance().getState().provider = Provider.CLAUDE;
+        Glossary glossary = new Glossary(io.github.ubiquitous.glossary.GlossaryMarkdown.parse("""
+                | 분류 | 명칭 | 영문명 | 설명 |
+                |---|---|---|---|
+                | 엔티티 | 회원 | Member | 가입한 사람 |
+                | 엔티티 | 쿠폰 | Coupon | 결제 금액을 할인하는 권리 |
+                | 동사 | 조회 | find | 없을 수 있는 것을 찾는다 |
+                | 동사 | 변경 | change | 값을 바꾼다 |
+                """));
+        String[][] cases = {
+                {"// 쿠폰이 없는 회원 목록을 가져온다", "List<Member> get<caret>List()", "find"},
+                {"// 회원의 이름을 수정한다", "void up<caret>date(long id, String name)", "change"},
+                {"// 회원에게 환영 메일을 보낸다", "void do<caret>It(long id)", ""}};
+        List<List<String>> answers = background(() -> {
+            List<java.util.concurrent.Callable<List<String>>> asks = new java.util.ArrayList<>();
+            for (String[] one : cases) {
+                NamingRequest request = com.intellij.openapi.application.ReadAction.computeBlocking(() -> new NamingRequest("method",
+                        one[1].replaceAll(".* (\\w+)<caret>(\\w+)\\(.*", "$1$2"), "", "JAVA", "MemberService.java",
+                        "class MemberService {\n    " + one[0] + "\n    " + one[1].replace("<caret>", "") + " {}\n}", one[0]));
+                asks.add(() -> AiClient.names(request, glossary, new EmptyProgressIndicator()).suggestion().names().stream().map(Suggestion.Name::name).toList());
+            }
+            List<List<String>> all = new java.util.ArrayList<>();
+            try (var pool = java.util.concurrent.Executors.newFixedThreadPool(3)) {
+                for (var answer : pool.invokeAll(asks)) all.add(answer.get());
+            } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+                throw new IllegalStateException(e);
+            }
+            return all;
+        });
+        System.out.println("LIVE-VERB " + answers);
+        for (int i = 0; i < 2; i++) {
+            String verb = cases[i][2];
+            assertTrue(answers.toString(), answers.get(i).stream().allMatch(name -> name.startsWith(verb)));
+        }
+        assertTrue(answers.toString(), answers.get(2).stream().noneMatch(name -> name.startsWith("find") || name.startsWith("change")));
     }
 
     /** 용어가 만 개일 때 관련 용어만 보내고도 사전을 지키는지 실제로 확인한다. */

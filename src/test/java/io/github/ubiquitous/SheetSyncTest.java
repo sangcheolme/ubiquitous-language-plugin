@@ -116,7 +116,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
     }
 
     private VirtualFile connected() {
-        VirtualFile file = myFixture.addFileToProject("용어사전.md", FILE).getVirtualFile();
+        VirtualFile file = myFixture.addFileToProject("glossary.md", FILE).getVirtualFile();
         SourceSync.connect(getProject(), new GoogleSheetSource());
         assertNotNull(service().link());
         return file;
@@ -172,7 +172,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals("[[\"우리 팀 용어\"],[],[\"용어\",\"코드\",\"\",\"담당\"],[\"회원\",\"Member\",\"x\",\"a|b\"],[\"강의\",\"=Lecture|1\"],[],[\"쿠폰\"]]", values);
         assertEquals("=Lecture|1", service.terms().getLast().code());
 
-        service.add(List.of(new Term("후기", "Review", "강의 평가", "", -1, Map.of("담당", "운영"))));
+        service.add(List.of(new Term("후기", "Review", "강의 평가", -1, Map.of("담당", "운영"))));
         assertTrue(values, values.startsWith("[[\"우리 팀 용어\"],[],[\"용어\",\"코드\",\"\",\"담당\",\"설명\"]"));
         assertTrue(values, values.endsWith("[\"쿠폰\"],[\"후기\",\"Review\",\"\",\"운영\",\"강의 평가\"]]"));
         // 열이 모자라면 먼저 늘린다
@@ -294,7 +294,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
 
     public void test파일에만_있는_용어가_있으면_연결하기_전에_묻는다() throws Exception {
         values = SHEET.replace("회원", "고객");
-        VirtualFile file = myFixture.addFileToProject("용어사전.md", FILE).getVirtualFile();
+        VirtualFile file = myFixture.addFileToProject("glossary.md", FILE).getVirtualFile();
         List<String> messages = new ArrayList<>();
         TestDialogManager.setTestDialog(message -> {
             messages.add(message);

@@ -20,7 +20,7 @@ import static org.junit.Assert.assertTrue;
 /** 큰 사전에서 이름에 필요한 용어가 AI에 보낼 목록에 드는지 확인한다. */
 public class GlossarySearchTest {
 
-    /** 정답이 될 수 있는 용어: 한국어 | 영어 | 설명 | 비권장 */
+    /** 정답이 될 수 있는 용어: 한국어 | 영어 | 설명 | 설명에 함께 적은 다른 이름 */
     private static final String CORE = """
             회원|Member|서비스에 가입해 강의를 듣는 사람|유저, User, Customer
             강사|Instructor|강의를 만들고 제공하는 사람|선생님, Teacher
@@ -84,16 +84,16 @@ public class GlossarySearchTest {
             용어가 코드에 있음|구독|renew|void renew() { subscription.extend(Period.ofMonths(1)); }
             용어가 코드에 있음|공지|send|void send(String text) { announcementSender.send(text); }
             용어가 코드에 있음|출석|mark|void mark(LocalDate date) { attendances.add(date); }
-            비권장 표현만 있음|회원|findUser|User findUser(String email) { return repository.get(email); }
-            비권장 표현만 있음|적립금|add|// 구매하면 포인트를 쌓아 준다\\nvoid add(int amount)
-            비권장 표현만 있음|수강평|write|// 후기를 작성한다\\nvoid write(String text)
-            비권장 표현만 있음|제재|act|// 욕설을 쓴 사람을 차단한다\\nvoid act(long id)
-            비권장 표현만 있음|위시리스트|toggle|// 하트를 누르면 찜 상태를 바꾼다\\nvoid toggle(long id)
-            비권장 표현만 있음|협력사|getVendor|String getVendor(long id) { return names.get(id); }
-            비권장 표현만 있음|심사|verify|// 등록한 영상을 검수한다\\nvoid verify(long id)
-            비권장 표현만 있음|과제|upload|// 숙제를 올린다\\nvoid upload(File file)
-            비권장 표현만 있음|정산|calc|int calcPayout(int sales) { return sales * 7 / 10; }
-            비권장 표현만 있음|로드맵|make|// 커리큘럼을 새로 짠다\\nvoid make(String title)
+            다른 이름만 있음|회원|findUser|User findUser(String email) { return repository.get(email); }
+            다른 이름만 있음|적립금|add|// 구매하면 포인트를 쌓아 준다\\nvoid add(int amount)
+            다른 이름만 있음|수강평|write|// 후기를 작성한다\\nvoid write(String text)
+            다른 이름만 있음|제재|act|// 욕설을 쓴 사람을 차단한다\\nvoid act(long id)
+            다른 이름만 있음|위시리스트|toggle|// 하트를 누르면 찜 상태를 바꾼다\\nvoid toggle(long id)
+            다른 이름만 있음|협력사|getVendor|String getVendor(long id) { return names.get(id); }
+            다른 이름만 있음|심사|verify|// 등록한 영상을 검수한다\\nvoid verify(long id)
+            다른 이름만 있음|과제|upload|// 숙제를 올린다\\nvoid upload(File file)
+            다른 이름만 있음|정산|calc|int calcPayout(int sales) { return sales * 7 / 10; }
+            다른 이름만 있음|로드맵|make|// 커리큘럼을 새로 짠다\\nvoid make(String title)
             설명에만 있음|수강|doIt|// 회원이 강의를 신청한다\\nvoid doIt(long id)
             설명에만 있음|평점|avg|// 별점의 평균을 구한다\\ndouble avg(List<Integer> values)
             설명에만 있음|환불|back|// 지불한 돈을 돌려준다\\nvoid back(long id)
@@ -133,7 +133,8 @@ public class GlossarySearchTest {
 
     static List<Term> core() {
         return CORE.lines().map(line -> line.split("\\|", -1))
-                .map(cells -> new Term(cells[0], cells[1], cells[2], cells[3], 0)).toList();
+                .map(cells -> new Term(cells[0], cells[1],
+                        cells[2] + (cells[3].isEmpty() ? "" : ". " + cells[3] + "라고 쓰지 않는다"), 0)).toList();
     }
 
     /** 정답 용어의 이름이 들어간 복합어와 다른 업무 용어를 섞어 크기를 맞춘다. */
@@ -154,7 +155,7 @@ public class GlossarySearchTest {
                     String name = base[0] + " " + korean + more;
                     if (!seen.add(name)) continue;
                     result.add(new Term(name, base[1] + english + (depth == 0 ? "" : depth),
-                            base[0] + "의 " + korean + " 정보를 나타내는 항목", "", 0));
+                            base[0] + "의 " + korean + " 정보를 나타내는 항목", 0));
                 }
             }
         }
@@ -228,5 +229,19 @@ public class GlossarySearchTest {
         List<Term> terms = large(200);
         assertEquals(terms, new Glossary(terms).relevant(request("x|x|doIt|void doIt()".split("\\|"))));
         assertEquals(100, new Glossary(large(201)).relevant(request("x|x|doIt|void doIt()".split("\\|"))).size());
+    }
+
+    public void test정한_동사는_큰_사전에서도_늘_보낸다() {
+        Term find = Term.of("동사", "조회", "find", ""), verb = Term.of(" Verb ", "change", "", "");
+        List<Term> terms = new java.util.ArrayList<>(large(300));
+        terms.addAll(List.of(find, verb));
+        Glossary glossary = new Glossary(terms);
+        List<Term> sent = glossary.relevant(request("x|x|doIt|void doIt()".split("\\|")));
+        assertEquals(102, sent.size());
+        assertEquals(List.of(find, verb), sent.subList(100, 102));
+        assertEquals("- change = change [ Verb ]", verb.toLine());
+        assertTrue(!Term.of("행위", "수강 신청", "Enrollment", "").isVerb());
+        // 도구는 업무 용어와 겹치지 않게 동사를 따로 알려 준다
+        assertTrue(glossary.search(request("x|조회|find|void find()".split("\\|")), 30).stream().noneMatch(Term::isVerb));
     }
 }

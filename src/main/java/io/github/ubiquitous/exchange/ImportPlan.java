@@ -94,7 +94,7 @@ public record ImportPlan(List<Row> rows) {
         Map<String, String> extras = new LinkedHashMap<>(values);
         GlossaryMarkdown.ROLES.forEach(extras::remove);
         return new Term(values.getOrDefault(GlossaryMarkdown.TERM, ""), values.getOrDefault(GlossaryMarkdown.CODE, ""),
-                values.getOrDefault(GlossaryMarkdown.DESCRIPTION, ""), values.getOrDefault(GlossaryMarkdown.AVOID, ""), -1, extras);
+                values.getOrDefault(GlossaryMarkdown.DESCRIPTION, ""), -1, extras);
     }
 
     /** 마크다운 표에서 다시 읽었을 때와 같은 모양으로 맞춘다. */
