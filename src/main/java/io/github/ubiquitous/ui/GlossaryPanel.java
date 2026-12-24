@@ -35,8 +35,11 @@ import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.EditorNotificationPanel;
 import com.intellij.ui.PopupHandler;
 import com.intellij.ui.SearchTextField;
+import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.table.JBTable;
+import com.intellij.util.ui.StatusText;
+import io.github.ubiquitous.discover.TermDiscovery;
 import io.github.ubiquitous.exchange.ImportPlan;
 import io.github.ubiquitous.exchange.Sheet;
 import io.github.ubiquitous.exchange.TermFiles;
@@ -116,6 +119,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         DefaultActionGroup actions = new DefaultActionGroup(
                 action(Texts.get("panel.add"), AllIcons.General.Add, this::addTerm),
                 delete,
+                action(Texts.get("discover.title"), AllIcons.Actions.Find, this::discover),
                 action(Texts.get("command.column"), AllIcons.Nodes.DataColumn, this::addColumn),
                 action(Texts.get("panel.import"), AllIcons.ToolbarDecorator.Import, this::importTerms),
                 action(Texts.get("panel.export"), AllIcons.ToolbarDecorator.Export, this::exportTerms),
@@ -249,8 +253,9 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             shownTitles = titles;
             model.setColumnIdentifiers(titles.toArray());
         }
-        table.getEmptyText().setText(glossary.findFile() == null
-                ? Texts.get("panel.no.file", Texts.get("glossary.file")) : Texts.get("panel.no.terms"));
+        StatusText empty = table.getEmptyText();
+        empty.setText(glossary.findFile() == null ? Texts.get("panel.no.file", Texts.get("glossary.file")) : Texts.get("panel.no.terms"));
+        if (all.isEmpty()) empty.appendLine(Texts.get("discover.title"), SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES, event -> discover());
         filter();
     }
 
@@ -404,6 +409,10 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     private void openSelected() {
         int row = table.getSelectedRow();
         open(row < 0 ? 0 : shown.get(table.convertRowIndexToModel(row)).line());
+    }
+
+    private void discover() {
+        TermDiscovery.start(project, this::reload);
     }
 
     private void openHistory() {

@@ -56,13 +56,17 @@ final class ClaudeSession implements AutoCloseable {
     }
 
     static ClaudeSession start(Spec spec) throws ExecutionException {
+        return start(spec, TIMEOUT_MS);
+    }
+
+    static ClaudeSession start(Spec spec, int timeout) throws ExecutionException {
         Path workDir = null;
         try {
             // 프로젝트 밖의 빈 폴더에서 실행해 프로젝트 지침이나 파일이 섞이지 않게 한다
             workDir = Files.createTempDirectory("ubiquitous-language");
             // 이름 추천에는 긴 사고가 필요 없고, 응답 시간만 늘어난다
             return new ClaudeSession(command(spec, workDir, List.of("--tools", ""))
-                    .withEnvironment("MAX_THINKING_TOKENS", "0").createProcess(), workDir, TIMEOUT_MS);
+                    .withEnvironment("MAX_THINKING_TOKENS", "0").createProcess(), workDir, timeout);
         } catch (IOException e) {
             throw new ExecutionException(e.getMessage(), e);
         } catch (ExecutionException e) {

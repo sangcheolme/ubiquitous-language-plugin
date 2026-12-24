@@ -28,6 +28,8 @@ public final class AiClient {
 
     private static final int CODEX_TIMEOUT_MS = 120_000;
     private static final int CODEX_EDIT_TIMEOUT_MS = 900_000;
+    /** 용어 수십 개를 한 번에 쓰므로 이름 추천보다 오래 걸린다. */
+    private static final int DISCOVER_TIMEOUT_MS = 300_000;
 
     /** detailed가 false면 names에 이름만 있고, 이유와 용어 제안은 {@link #details}로 받아야 한다. */
     public record Names(Suggestion suggestion, boolean detailed) {
@@ -56,7 +58,7 @@ public final class AiClient {
         String prompt = Prompt.user(request, glossary.relevant(request), glossary.terms().size());
         if (settings.provider == Provider.CODEX) {
             return new Names(correct(parse(runCodex(settings, Prompt.all() + "\nAnswer right away without running tools or commands.", Prompt.SCHEMA,
-                    prompt, null, indicator), glossary), request, glossary), true);
+                    prompt, null, CODEX_TIMEOUT_MS, indicator), glossary), request, glossary), true);
         }
         ClaudeSession.Spec spec = namesSpec(settings);
         String json;
@@ -88,11 +90,21 @@ public final class AiClient {
         return parse(session.ask(prompt, indicator), glossary);
     }
 
+    /** 코드에서 모은 이름으로 용어 초안을 만들게 하고, {@link Prompt#DISCOVER_SCHEMA} 형식의 결과를 받는다. */
+    public static String discover(String prompt, ProgressIndicator indicator) throws ExecutionException {
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        if (settings.provider == Provider.CODEX) {
+            return runCodex(settings, Prompt.discover(), Prompt.DISCOVER_SCHEMA, prompt, null, DISCOVER_TIMEOUT_MS, indicator);
+        }
+        return ClaudeSession.start(new ClaudeSession.Spec(Cli.resolve(Provider.CLAUDE, settings.claudePath),
+                settings.claudeModel, Prompt.discover(), Prompt.DISCOVER_SCHEMA), DISCOVER_TIMEOUT_MS).ask(prompt, indicator);
+    }
+
     /** dir 안의 파일에 용어 변경을 반영하게 하고, {@link Prompt#EDIT_SCHEMA} 형식의 결과를 받는다. */
     public static String edit(Path dir, String prompt, ProgressIndicator indicator) throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         if (settings.provider == Provider.CODEX) {
-            return runCodex(settings, Prompt.edit(), Prompt.EDIT_SCHEMA, prompt, dir, indicator);
+            return runCodex(settings, Prompt.edit(), Prompt.EDIT_SCHEMA, prompt, dir, CODEX_EDIT_TIMEOUT_MS, indicator);
         }
         return ClaudeSession.startEditing(new ClaudeSession.Spec(Cli.resolve(Provider.CLAUDE, settings.claudePath),
                 settings.claudeModel, Prompt.edit(), Prompt.EDIT_SCHEMA), dir).ask(prompt, indicator);
@@ -135,7 +147,7 @@ public final class AiClient {
 
     /** editDir이 있으면 그 폴더의 파일을 고칠 수 있고, 없으면 읽기만 한다. */
     private static String runCodex(AiSettings.Data settings, String system, String schemaJson, String prompt,
-                                   @Nullable Path editDir, ProgressIndicator indicator) throws ExecutionException {
+                                   @Nullable Path editDir, int timeout, ProgressIndicator indicator) throws ExecutionException {
         Path workDir = null;
         try {
             workDir = Files.createTempDirectory("ubiquitous-language");
@@ -150,7 +162,7 @@ public final class AiClient {
             ProcessOutput output = new CapturingProcessHandler(
                     Cli.command(Cli.resolve(Provider.CODEX, settings.codexPath), args,
                             editDir == null ? workDir : editDir).withInput(input.toFile()))
-                    .runProcessWithProgressIndicator(indicator, editDir == null ? CODEX_TIMEOUT_MS : CODEX_EDIT_TIMEOUT_MS);
+                    .runProcessWithProgressIndicator(indicator, timeout);
             if (output.isCancelled()) throw new ProcessCanceledException();
             if (output.isTimeout()) throw new ExecutionException(Texts.get("ai.timeout", "Codex"));
             if (output.getExitCode() != 0 || !Files.exists(answer)) {

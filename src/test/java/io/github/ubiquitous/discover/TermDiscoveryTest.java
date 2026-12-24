@@ -1,0 +1,185 @@
+package io.github.ubiquitous.discover;
+
+import com.intellij.openapi.progress.EmptyProgressIndicator;
+import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import io.github.ubiquitous.ai.Provider;
+import io.github.ubiquitous.glossary.GlossaryService;
+import io.github.ubiquitous.glossary.Term;
+import io.github.ubiquitous.settings.AiSettings;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
+import java.util.Set;
+
+public class TermDiscoveryTest extends BasePlatformTestCase {
+
+    @Override
+    protected void tearDown() throws Exception {
+        try {
+            AiSettings.getInstance().loadState(new AiSettings.Data());
+        } catch (Throwable e) {
+            addSuppressedException(e);
+        } finally {
+            super.tearDown();
+        }
+    }
+
+    private static Vocabulary.Candidate find(Vocabulary vocabulary, String name) {
+        return vocabulary.candidates(Set.of()).stream().filter(candidate -> candidate.name().equals(name)).findFirst().orElse(null);
+    }
+
+    public void test기술_용어를_떼고_단수로_모은다() {
+        assertEquals(List.of("enrollment"), Vocabulary.words("EnrollmentServiceImpl"));
+        assertEquals(List.of("enrollment"), Vocabulary.words("findAllEnrollments"));
+        assertEquals(List.of("order", "line"), Vocabulary.words("MAX_ORDER_LINES"));
+        assertEquals(List.of("category"), Vocabulary.words("categories"));
+        assertEquals(List.of("course"), Vocabulary.words("courses"));
+        assertEquals(List.of("address"), Vocabulary.words("addresses"));
+        assertEquals(List.of(), Vocabulary.words("getId"));
+    }
+
+    public void test선언과_바로_위의_주석을_모은다() {
+        Vocabulary vocabulary = new Vocabulary();
+        vocabulary.add("a/Enrollment.java", """
+                /* Copyright Example Corp */
+                package a;
+                import java.util.Coupon;
+                /**
+                 * 회원이 강의를 신청한 <b>기록</b>.
+                 * @author someone
+                 */
+                @Entity
+                public class Enrollment {
+                    private Course course; // 신청한 강의
+                    private String apiKey = "secret Refund refund;";
+                    // Invoice invoice = old;
+                    public List<Course> findCourses(Discount discount) { return courses; }
+                }
+                """);
+        vocabulary.add("b.kt", "data class EnrollmentRequest(val course: Course)\nfun enroll(member: Member) {}\n");
+        vocabulary.add("c.sql", "create table if not exists enrollments (id int);\n");
+        Vocabulary.Candidate enrollment = find(vocabulary, "Enrollment");
+        assertEquals(3, enrollment.files());
+        assertTrue(enrollment.type());
+        assertEquals("a/Enrollment.java", enrollment.path());
+        assertEquals(List.of("회원이 강의를 신청한 기록."), enrollment.comments());
+        assertEquals(List.of("Enrollment", "EnrollmentRequest", "enrollments"), enrollment.names());
+        assertEquals(List.of("신청한 강의"), find(vocabulary, "Course").comments());
+        assertNotNull(find(vocabulary, "Discount"));
+        assertNotNull(find(vocabulary, "Member"));
+        // import, 문자열, 주석으로 막은 코드, 라이선스 문구는 보내지 않는다
+        for (String name : List.of("Coupon", "Refund", "Invoice")) assertNull(name, find(vocabulary, name));
+        String sent = TermDiscovery.prompt(vocabulary.candidates(Set.of()), List.of());
+        for (String text : List.of("secret", "Copyright", "Invoice", "someone")) assertFalse(text, sent.contains(text));
+        assertEquals("Enrollment", vocabulary.candidates(Set.of()).getFirst().name());
+        assertFalse(vocabulary.candidates(Set.of("enrollment")).stream().anyMatch(candidate -> candidate.name().equals("Enrollment")));
+    }
+
+    public void test파일이_많아도_오래_걸리지_않는다() {
+        Vocabulary vocabulary = new Vocabulary();
+        // 정규식이 되짚기 쉬운 줄과 압축된 코드
+        String hard = "a".repeat(480) + "\n" + "Map<String, ".repeat(35) + "\n" + "a b ".repeat(110) + "\n" + "x".repeat(100_000) + "\n\"" + "\\\\".repeat(200) + "\n";
+        long start = System.nanoTime();
+        for (int i = 0; i < 5_000; i++) {
+            String name = "Thing" + (char) ('A' + i % 26) + (char) ('a' + i / 26 % 26) + "zone";
+            vocabulary.add("f" + i, "/** 설명 */\nclass " + name + "Service {\n" + "    private final Course course; // 강의\n    public void find(Member member) {}\n".repeat(50) + "}\n" + (i % 50 == 0 ? hard : ""));
+        }
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        System.out.println("SCAN " + ms + "ms " + vocabulary.candidates(Set.of()).size());
+        assertEquals(5_000, find(vocabulary, "Course").files());
+        assertTrue(ms + "ms", ms < 20_000);
+    }
+
+    public void test비밀_설정과_코드가_아닌_파일은_읽지_않는다() {
+        myFixture.addFileToProject("a/Course.java", "class Course {}");
+        myFixture.addFileToProject(".env.sql", "create table Leaked (id int);");
+        myFixture.addFileToProject("notes.txt", "class Memo {}");
+        // 테스트 프로젝트에서는 모든 폴더가 소스 폴더다
+        Vocabulary vocabulary = TermDiscovery.scan(getProject());
+        assertEquals(List.of("Course"), vocabulary.candidates(Set.of()).stream().map(Vocabulary.Candidate::name).toList());
+        assertEquals(1, vocabulary.files());
+    }
+
+    public void test근거가_없거나_겹치는_초안은_버린다() {
+        Vocabulary vocabulary = new Vocabulary();
+        vocabulary.add("a.java", "class Member {}\nclass User {}\nclass Course {}\nclass Order {}\n");
+        List<Draft> drafts = Draft.parse("""
+                {"terms":[
+                {"word":"회원","code":"Member","description":"가입한 사람","avoid":["User","Course","Members","Mem","ember"," "],"from":["Member","User"]},
+                {"word":"강의","code":"Course","description":"","avoid":[],"from":["course"]},
+                {"word":"환불","code":"Refund","description":"x","avoid":[],"from":["Refund"]},
+                {"word":"주문","code":"Order","description":"x","avoid":[],"from":["Order"]},
+                {"word":"회원","code":"Person","description":"x","avoid":[],"from":["Member"]},
+                {"word":"","code":"Order2","description":"x","avoid":[],"from":["Order"]}]}""",
+                vocabulary.candidates(Set.of()), List.of(new Term("구매", "Order", "")));
+        assertEquals(List.of("Member", "Course"), drafts.stream().map(draft -> draft.term().code()).toList());
+        // 다른 용어인 Course는 비권장 표현이 될 수 없다
+        assertEquals("User", drafts.getFirst().term().avoid());
+        assertEquals(2, drafts.getFirst().from().size());
+        assertThrows(IllegalArgumentException.class, () -> Draft.parse("[]", List.of(), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> Draft.parse("{}", List.of(), List.of()));
+    }
+
+    public void test파일이_없으면_만들고_겹치면_저장하지_않는다() throws Exception {
+        assertNull(GlossaryService.getInstance(getProject()).findFile());
+        TermDiscovery.save(getProject(), List.of(new Term("회원", "Member", "가입한 사람", "User", -1), new Term("강의", "Course", "")));
+        GlossaryService glossary = GlossaryService.getInstance(getProject());
+        assertEquals("용어사전.md", glossary.findFile().getName());
+        assertEquals("User", glossary.terms().getFirst().avoid());
+        assertThrows(IOException.class, () -> TermDiscovery.save(getProject(), List.of(new Term("쿠폰", "Coupon", ""), new Term("멤버", "Member", ""))));
+        assertEquals(2, glossary.terms().size());
+    }
+
+    public void test초안을_고르기_전에는_아무것도_선택하지_않는다() {
+        Vocabulary vocabulary = new Vocabulary();
+        vocabulary.add("a.java", "class Member {}");
+        DraftDialog dialog = new DraftDialog(getProject(), List.of(new Draft(new Term("회원", "Member", ""), vocabulary.candidates(Set.of()))));
+        try {
+            assertEquals(List.of(), dialog.selected());
+            assertNotNull(dialog.doValidate());
+        } finally {
+            dialog.close(0);
+        }
+    }
+
+    public void test가짜_CLI의_초안을_읽는다() throws Exception {
+        File script = FileUtil.createTempFile("claude", ".sh");
+        FileUtil.writeToFile(script, """
+                #!/bin/sh
+                read -r line
+                case "$line" in *'- Member (type, 1 file)'*) ;; *) exit 3;; esac
+                echo '{"type":"result","structured_output":{"terms":[{"word":"회원","code":"Member","description":"","avoid":[],"from":["Member"]}]}}'
+                """);
+        assertTrue(script.setExecutable(true));
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        settings.provider = Provider.CLAUDE;
+        settings.claudePath = script.getPath();
+        Vocabulary vocabulary = new Vocabulary();
+        vocabulary.add("a.java", "class Member {}");
+        List<Vocabulary.Candidate> candidates = vocabulary.candidates(Set.of());
+        assertEquals("회원", TermDiscovery.ask(candidates, List.of(), TermDiscovery.prompt(candidates, List.of()), new EmptyProgressIndicator()).getFirst().term().word());
+    }
+
+    /** LIVE_AI=1 일 때만 로그인된 Claude 계정을 실제로 호출한다. */
+    public void test실제_Claude가_초안을_만든다() throws Exception {
+        if (!"1".equals(System.getenv("LIVE_AI"))) return;
+        Vocabulary vocabulary = new Vocabulary();
+        vocabulary.add("Member.java", "/** 서비스에 가입한 회원. */\nclass Member { String email; }\n");
+        vocabulary.add("Course.java", "/** 회원이 구매해 수강하는 강의. */\nclass Course { String title; int price; }\n");
+        vocabulary.add("Enrollment.java", "/** 회원이 강의를 수강 신청한 기록. */\nclass Enrollment { Member member; Course course; }\n");
+        vocabulary.add("EnrollmentService.java", "class EnrollmentService { EnrollmentRepository repository; void enroll(Member member, Course course) {} }\n");
+        vocabulary.add("UserController.java", "/** 회원 정보를 조회한다. */\nclass UserController { MemberRepository repository; User user; }\n");
+        vocabulary.add("Settlement.java", "class Settlement { long amount; }\nclass JwtTokenProvider {}\nclass RedisLockAspect {}\n");
+        List<Vocabulary.Candidate> candidates = vocabulary.candidates(Set.of());
+        long start = System.nanoTime();
+        List<Draft> drafts = TermDiscovery.ask(candidates, List.of(), TermDiscovery.prompt(candidates, List.of()), new EmptyProgressIndicator());
+        System.out.println("LIVE-DISCOVER " + (System.nanoTime() - start) / 1_000_000 + "ms");
+        for (Draft draft : drafts) System.out.println("LIVE-DISCOVER " + draft.term());
+        List<String> codes = drafts.stream().map(draft -> draft.term().code()).toList();
+        assertTrue(codes.toString(), codes.containsAll(List.of("Member", "Course", "Enrollment")));
+        assertFalse(codes.toString(), codes.stream().anyMatch(code -> code.contains("Jwt") || code.contains("Redis")));
+        assertEquals("회원", drafts.get(codes.indexOf("Member")).term().word());
+    }
+}
