@@ -1,6 +1,6 @@
 package io.github.ubiquitous;
 
-import io.github.ubiquitous.glossary.GlossaryNames;
+import io.github.ubiquitous.glossary.Glossary;
 import io.github.ubiquitous.glossary.Term;
 import org.junit.Test;
 
@@ -18,7 +18,7 @@ public class GlossaryNamesTest {
             new Term("재직", "ACTIVE", "", "", 0));
 
     private static void check(String name, String... expected) {
-        assertEquals(List.of(expected), GlossaryNames.suggest(name, TERMS));
+        assertEquals(List.of(expected), new Glossary(TERMS).names().suggest(name));
     }
 
     @Test
@@ -42,5 +42,23 @@ public class GlossaryNamesTest {
         check("findParty");
         check("재직");
         check("_");
+    }
+
+    @Test
+    public void AI가_지은_이름은_확실한_비권장_표현만_바꾼다() {
+        var names = new Glossary(List.of(
+                new Term("협력사", "Party", "", "Customer", 0),
+                new Term("수강", "Enrollment", "", "Apply, Registration", 0),
+                new Term("강의", "Course", "", "Class", 0),
+                new Term("반", "Class", "", "", 0),
+                new Term("주문", "Order", "", "Request", 0),
+                new Term("문의", "Inquiry", "", "Request", 0))).names();
+        assertEquals("findParty", names.correct("findCustomer", "method"));
+        assertEquals("cancelEnrollment", names.correct("cancelRegistration", "method"));
+        assertEquals("applyCoupon", names.correct("applyCoupon", "method"));
+        assertEquals("openClass", names.correct("openClass", "method"));
+        assertEquals("sendRequest", names.correct("sendRequest", "method"));
+        assertEquals("PartyService", names.correct("CustomerService", "class"));
+        assertEquals("getURLParser", names.correct("getURLParser", "method"));
     }
 }

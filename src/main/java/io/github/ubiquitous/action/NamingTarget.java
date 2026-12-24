@@ -64,8 +64,22 @@ final class NamingTarget {
         NamingRequest request = new NamingRequest(
                 element == null ? "" : UsageViewUtil.getType(element),
                 element == null ? "" : ((PsiNamedElement) element).getName(),
-                intent, contextFile.getLanguage().getDisplayName(), contextFile.getName(), code);
+                intent, contextFile.getLanguage().getDisplayName(), contextFile.getName(), code, focus(text, offset, element));
         return new NamingTarget(project, file, element, range, request);
+    }
+
+    /** 대상 앞의 세 줄부터 뒤의 다섯 줄까지. 긴 문서 주석이 앞에 있으면 그 주석도 넣는다. */
+    private static String focus(String text, int offset, @Nullable PsiElement element) {
+        int start = offset, end = offset;
+        for (int i = 0; i < 4 && start > 0; i++) start = Math.max(0, text.lastIndexOf('\n', start - 1));
+        for (int i = 0; i < 6 && end < text.length(); i++) {
+            int next = text.indexOf('\n', end + 1);
+            end = next < 0 ? text.length() : next;
+        }
+        if (element != null && element.getTextRange() != null) {
+            start = Math.min(start, Math.max(element.getTextRange().getStartOffset(), offset - CONTEXT_CHARS));
+        }
+        return text.substring(Math.max(start, offset - CONTEXT_CHARS), Math.min(end, offset + CONTEXT_CHARS));
     }
 
     NamingRequest request() {

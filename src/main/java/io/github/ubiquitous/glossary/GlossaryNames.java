@@ -2,7 +2,9 @@ package io.github.ubiquitous.glossary;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
@@ -11,51 +13,81 @@ public final class GlossaryNames {
 
     private static final Pattern WORD = Pattern.compile("[가-힣]+|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+");
 
-    private record Replacement(List<String> from, List<String> to) {
+    /** standard는 사전의 영어 표기 자체를 뜻하며, 다른 용어의 비권장 표현과 겹쳐도 바꾸지 않게 한다. */
+    private record Replacement(List<String> from, List<String> to, boolean standard) {
     }
 
-    private GlossaryNames() {
-    }
+    /** 첫 단어로 찾는다. */
+    private final Map<String, List<Replacement>> replacements = new HashMap<>();
 
-    public static List<String> suggest(String name, List<Term> glossary) {
-        List<String> words = words(name);
-        List<Replacement> replacements = new ArrayList<>();
+    GlossaryNames(List<Term> glossary) {
         for (Term term : glossary) {
             // employee.id 같은 필드 경로나 enum 상수는 이름의 일부로 끼워 넣을 수 없다
             if (!term.english().matches("[A-Za-z]*[a-z][A-Za-z0-9]*")) continue;
             List<String> to = words(term.english());
-            add(replacements, term.korean(), to);
-            for (String avoid : term.avoid().replaceAll("\\([^)]*\\)", "").split("[,/]")) add(replacements, avoid, to);
+            add(term.english(), to, true);
+            add(term.korean(), to, false);
+            for (String avoid : term.avoid().replaceAll("\\([^)]*\\)", "").split("[,/]")) add(avoid, to, false);
         }
         // '권한 그룹'을 '권한'보다 먼저 찾아야 한다
-        replacements.sort(Comparator.comparingInt((Replacement replacement) ->
-                String.join("", replacement.from).length()).reversed());
+        for (List<Replacement> list : replacements.values()) {
+            list.sort(Comparator.comparingInt((Replacement replacement) ->
+                    String.join("", replacement.from).length()).reversed()
+                    .thenComparing(replacement -> !replacement.standard));
+        }
+    }
 
-        List<String> result = new ArrayList<>();
-        boolean changed = false;
-        for (int i = 0; i < words.size(); ) {
-            Replacement found = null;
-            for (Replacement replacement : replacements) {
-                int end = i + replacement.from.size();
-                if (end <= words.size() && replacement.from.equals(words.subList(i, end))) {
-                    found = replacement;
-                    break;
-                }
-            }
+    private void add(String from, List<String> to, boolean standard) {
+        List<String> words = words(from.replaceAll("(?<=[가-힣])\\s+(?=[가-힣])", ""));
+        if (words.isEmpty()) return;
+        replacements.computeIfAbsent(words.getFirst(), key -> new ArrayList<>())
+                .add(new Replacement(words, to, standard));
+    }
+
+    /** 바꿀 표현이 있으면 바꾼 이름을 제안한다. */
+    public List<String> suggest(String name) {
+        String replaced = replace(name, 0, false);
+        return replaced.equals(name) ? List.of() : List.of(replaced);
+    }
+
+    /**
+     * AI가 지은 이름에 남은 비권장 표현을 기준 용어로 바꾼다. 사용자가 고르기 전에 바꾸므로 확실한 경우만 바꾼다.
+     * 기준 용어가 둘 이상이면 그대로 두고, 메서드의 첫 단어는 동사이므로 명사인 용어로 바꾸지 않는다.
+     */
+    public String correct(String name, String kind) {
+        boolean method = kind.toLowerCase().contains("method") || kind.toLowerCase().contains("function");
+        return replace(name, method ? 1 : 0, true);
+    }
+
+    private String replace(String name, int start, boolean onlyCertain) {
+        List<String> words = words(name);
+        if (words.size() <= start) return name;
+        List<String> result = new ArrayList<>(words.subList(0, start));
+        for (int i = start; i < words.size(); ) {
+            Replacement found = find(words, i, onlyCertain);
             if (found == null) {
                 result.add(words.get(i++));
             } else {
                 result.addAll(found.to);
                 i += found.from.size();
-                changed = true;
             }
         }
-        return changed && !result.equals(words) ? List.of(join(result, name)) : List.of();
+        return result.equals(words) ? name : join(result, name);
     }
 
-    private static void add(List<Replacement> replacements, String from, List<String> to) {
-        List<String> words = words(from.replaceAll("(?<=[가-힣])\\s+(?=[가-힣])", ""));
-        if (!words.isEmpty()) replacements.add(new Replacement(words, to));
+    private Replacement find(List<String> words, int start, boolean onlyCertain) {
+        Replacement found = null;
+        for (Replacement replacement : replacements.getOrDefault(words.get(start), List.of())) {
+            int end = start + replacement.from.size();
+            if (end > words.size() || !replacement.from.equals(words.subList(start, end))) continue;
+            if (found == null) {
+                found = replacement;
+                if (found.standard || !onlyCertain) return found;
+            } else if (replacement.from.equals(found.from) && !replacement.to.equals(found.to)) {
+                return new Replacement(found.from, found.from, true);
+            }
+        }
+        return found;
     }
 
     private static List<String> words(String text) {

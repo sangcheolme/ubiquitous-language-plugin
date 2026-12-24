@@ -7,14 +7,16 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.util.io.FileUtil;
-import io.github.ubiquitous.glossary.Term;
+import io.github.ubiquitous.glossary.Glossary;
 import io.github.ubiquitous.settings.AiSettings;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 터미널에서 로그인해 둔 Claude Code 또는 Codex CLI로 추천을 받는다.
@@ -45,12 +47,12 @@ public final class AiClient {
         }
     }
 
-    public static Names names(NamingRequest request, List<Term> glossary, ProgressIndicator indicator)
+    public static Names names(NamingRequest request, Glossary glossary, ProgressIndicator indicator)
             throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
-        String prompt = Prompt.user(request, glossary);
+        String prompt = Prompt.user(request, glossary.relevant(request), glossary.terms().size());
         if (settings.provider == Provider.CODEX) {
-            return new Names(parse(runCodex(settings, prompt, indicator), glossary), true);
+            return new Names(correct(parse(runCodex(settings, prompt, indicator), glossary), request, glossary), true);
         }
         ClaudeSession.Spec spec = namesSpec(settings);
         String json;
@@ -61,21 +63,35 @@ public final class AiClient {
             ApplicationManager.getApplication().executeOnPooledThread(AiClient::warmUp);
         }
         try {
-            return new Names(Suggestion.parseNames(json), false);
+            return new Names(correct(Suggestion.parseNames(json), request, glossary), false);
         } catch (IllegalArgumentException e) {
             throw new ExecutionException(e.getMessage(), e);
         }
     }
 
     /** 이미 추천한 이름들의 이유와, 사전에 추가할 용어를 받는다. */
-    public static Suggestion details(NamingRequest request, List<Suggestion.Name> names, List<Term> glossary,
+    public static Suggestion details(NamingRequest request, List<Suggestion.Name> names, Glossary glossary,
                                      ProgressIndicator indicator) throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
-        String prompt = Prompt.user(request, glossary)
-                + "\n추천한 이름: " + String.join(", ", names.stream().map(Suggestion.Name::name).toList()) + "\n";
+        String recommended = String.join(", ", names.stream().map(Suggestion.Name::name).toList());
+        // 추천한 이름에 쓰인 용어도 근거로 찾을 수 있게 검색에 넣는다
+        NamingRequest search = new NamingRequest(request.kind(), request.currentName(),
+                request.intent() + "\n" + recommended, request.language(), request.fileName(), request.code(), request.focus());
+        String prompt = Prompt.user(request, glossary.relevant(search), glossary.terms().size())
+                + "\n추천한 이름: " + recommended + "\n";
         ClaudeSession session = ClaudeSession.start(new ClaudeSession.Spec(
                 Cli.resolve(Provider.CLAUDE, settings.claudePath), settings.claudeModel, Prompt.DETAILS, Prompt.SCHEMA));
         return parse(session.ask(prompt, indicator), glossary);
+    }
+
+    /** 보내지 않은 용어의 비권장 표현을 AI가 썼을 수 있으므로 전체 사전으로 다시 확인한다. */
+    private static Suggestion correct(Suggestion suggestion, NamingRequest request, Glossary glossary) {
+        Map<String, Suggestion.Name> names = new LinkedHashMap<>();
+        for (Suggestion.Name name : suggestion.names()) {
+            String corrected = glossary.names().correct(name.name(), request.kind());
+            names.putIfAbsent(corrected, new Suggestion.Name(corrected, name.reason(), name.terms()));
+        }
+        return new Suggestion(List.copyOf(names.values()), suggestion.newTerms());
     }
 
     private static String askStandby(ClaudeSession standby, ClaudeSession.Spec spec, String prompt,
@@ -95,9 +111,9 @@ public final class AiClient {
                 Prompt.NAMES, Prompt.NAMES_SCHEMA);
     }
 
-    private static Suggestion parse(String json, List<Term> glossary) throws ExecutionException {
+    private static Suggestion parse(String json, Glossary glossary) throws ExecutionException {
         try {
-            return Suggestion.parse(json, glossary);
+            return Suggestion.parse(json, glossary.terms());
         } catch (IllegalArgumentException e) {
             throw new ExecutionException(e.getMessage(), e);
         }

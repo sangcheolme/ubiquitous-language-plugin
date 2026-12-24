@@ -7,6 +7,8 @@ import com.intellij.psi.PsiNamedElement;
 import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.SmartPsiElementPointer;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -22,7 +24,7 @@ public final class RecentSuggestions {
     }
 
     private final Deque<Entry> entries = new ArrayDeque<>();
-    private volatile Map<String, String> offered = Map.of();
+    private volatile Offer offered;
 
     public static RecentSuggestions getInstance(Project project) {
         return project.getService(RecentSuggestions.class);
@@ -45,12 +47,15 @@ public final class RecentSuggestions {
         return List.of();
     }
 
-    /** 방금 연 Rename 목록에 플러그인이 더한 이름과 그 출처. */
-    void offer(Map<String, String> origins) {
-        offered = Map.copyOf(origins);
+    /** 방금 연 Rename 목록의 대상과, 플러그인이 더한 이름별 출처. */
+    record Offer(SmartPsiElementPointer<PsiElement> element, Map<String, String> origins) {
     }
 
-    Map<String, String> offered() {
+    void offer(PsiElement element, Map<String, String> origins) {
+        offered = new Offer(SmartPointerManager.createPointer(element), Map.copyOf(origins));
+    }
+
+    @Nullable Offer offered() {
         return offered;
     }
 }

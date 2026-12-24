@@ -5,7 +5,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiNamedElement;
 import com.intellij.psi.codeStyle.SuggestedNameInfo;
 import com.intellij.refactoring.rename.NameSuggestionProvider;
-import io.github.ubiquitous.glossary.GlossaryNames;
+import io.github.ubiquitous.action.RenameRecommender;
 import io.github.ubiquitous.glossary.GlossaryService;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -24,15 +24,20 @@ public final class GlossaryNameSuggestionProvider implements NameSuggestionProvi
         RecentSuggestions recent = RecentSuggestions.getInstance(project);
         Map<String, String> origins = new LinkedHashMap<>();
         if (element instanceof PsiNamedElement named && named.getName() != null) {
-            recent.find(named).forEach(name -> origins.put(name, "AI 추천"));
-            GlossaryNames.suggest(named.getName(), GlossaryService.getInstance(project).terms())
+            recent.find(named).forEach(name -> origins.put(name, RenameMarks.AI));
+            GlossaryService.getInstance(project).glossary().names().suggest(named.getName())
                     .forEach(name -> origins.putIfAbsent(name, "용어 사전"));
             origins.remove(named.getName());
         }
         // IDE도 같은 이름을 제안했다면 IDE의 제안으로 둔다
         origins.keySet().removeAll(result);
-        recent.offer(origins);
-        if (origins.isEmpty()) return null;
+        recent.offer(element, origins);
+        if (origins.isEmpty()) {
+            // 후보가 하나도 없으면 목록이 열리지 않아 AI 추천을 보여 줄 곳이 없다
+            if (result.isEmpty() && element instanceof PsiNamedElement named && named.getName() != null
+                    && RenameRecommender.isRelevant(project)) result.add(named.getName());
+            return null;
+        }
         result.addAll(origins.keySet());
         return SuggestedNameInfo.NULL_INFO;
     }

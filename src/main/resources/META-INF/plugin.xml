@@ -22,6 +22,7 @@
         <nameSuggestionProvider order="last" implementation="io.github.ubiquitous.rename.GlossaryNameSuggestionProvider"/>
         <postStartupActivity implementation="io.github.ubiquitous.WarmUpActivity"/>
         <notificationGroup id="Ubiquitous Language" displayType="BALLOON"/>
+        <notificationGroup id="Ubiquitous Language Question" displayType="STICKY_BALLOON"/>
     </extensions>
 
     <projectListeners>

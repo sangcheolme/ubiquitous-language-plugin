@@ -61,7 +61,8 @@ final class Prompt {
     private Prompt() {
     }
 
-    static String user(NamingRequest request, List<Term> glossary) {
+    /** total이 glossary보다 많으면 일부만 골랐다고 알린다. */
+    static String user(NamingRequest request, List<Term> glossary, int total) {
         StringBuilder prompt = new StringBuilder("<glossary>\n");
         if (glossary.isEmpty()) prompt.append("(아직 등록된 용어가 없음)\n");
         for (Term term : glossary) {
@@ -69,6 +70,10 @@ final class Prompt {
             if (!term.description().isEmpty()) prompt.append(" : ").append(term.description());
             if (!term.avoid().isEmpty()) prompt.append(" (비권장: ").append(term.avoid()).append(')');
             prompt.append('\n');
+        }
+        if (glossary.size() < total) {
+            prompt.append("(전체 ").append(total).append("개 중 관련 있어 보이는 ").append(glossary.size())
+                    .append("개만 골랐다. 관련 없는 용어는 무시한다)\n");
         }
         prompt.append("</glossary>\n\n");
         line(prompt, "대상 종류", request.kind());

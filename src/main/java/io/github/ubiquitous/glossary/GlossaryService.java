@@ -24,7 +24,13 @@ public final class GlossaryService {
     private static final String DEFAULT_FILE = "용어사전.md";
     private static final List<String> NAME_HINTS = List.of("용어사전", "용어집", "glossary", "ubiquitous");
 
+    private static final Glossary EMPTY = new Glossary(List.of());
+
+    private record Cached(VirtualFile file, long stamp, Glossary glossary) {
+    }
+
     private final Project project;
+    private volatile Cached cached;
 
     public GlossaryService(Project project) {
         this.project = project;
@@ -51,10 +57,22 @@ public final class GlossaryService {
     }
 
     public List<Term> terms() {
+        return glossary().terms();
+    }
+
+    /** 사전이 바뀌지 않았으면 앞서 읽은 것을 그대로 돌려준다. */
+    public Glossary glossary() {
         return ReadAction.computeBlocking(() -> {
             VirtualFile file = findFile();
             Document document = file == null ? null : FileDocumentManager.getInstance().getDocument(file);
-            return document == null ? List.of() : GlossaryMarkdown.parse(document.getText());
+            if (document == null) return EMPTY;
+            Cached last = cached;
+            if (last != null && last.file.equals(file) && last.stamp == document.getModificationStamp()) {
+                return last.glossary;
+            }
+            Glossary glossary = new Glossary(GlossaryMarkdown.parse(document.getText()));
+            cached = new Cached(file, document.getModificationStamp(), glossary);
+            return glossary;
         });
     }
 

@@ -1,0 +1,154 @@
+package io.github.ubiquitous.action;
+
+import com.intellij.codeInsight.completion.PlainPrefixMatcher;
+import com.intellij.codeInsight.lookup.LookupElement;
+import com.intellij.codeInsight.lookup.LookupElementBuilder;
+import com.intellij.codeInsight.lookup.LookupEvent;
+import com.intellij.codeInsight.lookup.LookupListener;
+import com.intellij.codeInsight.lookup.impl.LookupImpl;
+import com.intellij.codeInsight.template.impl.TemplateManagerImpl;
+import com.intellij.codeInsight.template.impl.TemplateState;
+import com.intellij.execution.ExecutionException;
+import com.intellij.notification.NotificationAction;
+import com.intellij.notification.NotificationGroupManager;
+import com.intellij.notification.NotificationType;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
+import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.progress.EmptyProgressIndicator;
+import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.util.Key;
+import com.intellij.psi.PsiDocumentManager;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import io.github.ubiquitous.ai.AiClient;
+import io.github.ubiquitous.ai.Suggestion;
+import io.github.ubiquitous.glossary.GlossaryService;
+import io.github.ubiquitous.rename.RenameMarks;
+import io.github.ubiquitous.settings.AiSettings;
+import org.jetbrains.annotations.NotNull;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** 열려 있는 Rename(⇧F6) 목록에 AI 추천을 채운다. 설정에서 켠 경우에만 AI를 호출한다. */
+public final class RenameRecommender {
+
+    private static final Key<Boolean> QUESTION_SHOWN = Key.create("UbiquitousLanguage.renameQuestionShown");
+    private static final Key<Boolean> ERROR_SHOWN = Key.create("UbiquitousLanguage.renameErrorShown");
+
+    private RenameRecommender() {
+    }
+
+    /** 목록을 열어 AI 추천을 받거나 물어볼 만한 프로젝트인가. 용어 사전이 없으면 코드를 보내지 않는다. */
+    public static boolean isRelevant(Project project) {
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        return (settings.renameAi || !settings.renameAiAnswered)
+                && GlossaryService.getInstance(project).findFile() != null;
+    }
+
+    public static void start(LookupImpl lookup, PsiElement element) {
+        Project project = lookup.getProject();
+        if (!isRelevant(project)) return;
+        if (!AiSettings.getInstance().getState().renameAi) {
+            ask(project);
+            return;
+        }
+        PsiFile file = element.getContainingFile();
+        if (file == null || !element.isWritable()) return;
+
+        NamingTarget target = NamingTarget.of(project, lookup.getEditor(), file, element, "");
+        ProgressIndicator indicator = new EmptyProgressIndicator();
+        Disposer.register(lookup, indicator::cancel);
+        lookup.setCalculating(true);
+        // IDE가 기본 안내문을 넣은 뒤에 바꾼다
+        update(lookup, () -> {
+            if (lookup.isCalculating()) {
+                message(lookup, AiSettings.getInstance().getState().provider + "가 이름을 추천하는 중…");
+            }
+        });
+        ApplicationManager.getApplication().executeOnPooledThread(() -> load(project, lookup, target, indicator));
+    }
+
+    private static void load(Project project, LookupImpl lookup, NamingTarget target, ProgressIndicator indicator) {
+        try {
+            List<Suggestion.Name> all = AiClient.names(target.request(), GlossaryService.getInstance(project).glossary(),
+                    indicator).suggestion().names();
+            List<String> names = ReadAction.computeBlocking(() -> {
+                List<String> accepted = all.stream().map(Suggestion.Name::name).filter(target::accepts).toList();
+                if (!accepted.isEmpty()) target.remember(accepted);
+                return accepted;
+            });
+            update(lookup, () -> show(lookup, target.request().currentName(), names));
+        } catch (ProcessCanceledException ignored) {
+            // 목록을 닫았다
+        } catch (ExecutionException e) {
+            update(lookup, () -> {
+                lookup.setCalculating(false);
+                message(lookup, "AI 추천을 가져오지 못했습니다");
+                lookup.refreshUi(false, false);
+                // Rename은 자주 쓰므로 자세한 알림은 한 번만 띄운다
+                if (project.getUserData(ERROR_SHOWN) != null) return;
+                project.putUserData(ERROR_SHOWN, true);
+                SuggestNamesAction.notify(project, e.getMessage(), NotificationType.ERROR);
+            });
+        }
+    }
+
+    private static void show(LookupImpl lookup, String currentName, List<String> names) {
+        lookup.setCalculating(false);
+        Set<String> shown = new HashSet<>(lookup.getItems().stream().map(LookupElement::getLookupString).toList());
+        shown.add(currentName);
+        Set<LookupElement> added = new HashSet<>();
+        for (String name : names) {
+            if (!shown.add(name)) continue;
+            LookupElement item = LookupElementBuilder.create(name).withIcon(RenameMarks.ICON).withTypeText(RenameMarks.AI);
+            added.add(item);
+            lookup.addItem(item, new PlainPrefixMatcher(""));
+        }
+        message(lookup, added.isEmpty() ? "더 추천할 이름이 없습니다" : "AI 추천은 용어 사전을 기준으로 만들었습니다");
+        lookup.addLookupListener(new LookupListener() {
+            @Override
+            public void itemSelected(@NotNull LookupEvent event) {
+                // 처음부터 있던 항목은 IDE가 처리한다. 나중에 더한 항목은 여기서 Rename을 끝낸다
+                if (!added.contains(event.getItem())) return;
+                TemplateState state = TemplateManagerImpl.getTemplateState(lookup.getEditor());
+                if (state == null || state.isFinished()) return;
+                PsiDocumentManager.getInstance(lookup.getProject()).commitAllDocuments();
+                state.considerNextTabOnLookupItemSelected(event.getItem());
+            }
+        });
+        lookup.refreshUi(false, false);
+    }
+
+    private static void message(LookupImpl lookup, String text) {
+        lookup.getAdvertiser().clearAdvertisements();
+        lookup.addAdvertisement(text, null);
+    }
+
+    private static void update(LookupImpl lookup, Runnable runnable) {
+        ApplicationManager.getApplication().invokeLater(runnable, ModalityState.nonModal(),
+                ignored -> lookup.isLookupDisposed());
+    }
+
+    /** 답할 때까지 IDE를 켤 때마다 한 번만 묻는다. */
+    private static void ask(Project project) {
+        if (project.getUserData(QUESTION_SHOWN) != null) return;
+        project.putUserData(QUESTION_SHOWN, true);
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language Question")
+                .createNotification("Rename 목록에서 AI 추천을 받을까요?",
+                        "⇧F6마다 용어 사전과 주변 코드를 " + settings.provider + "로 보내고<br>계정 사용량을 씁니다.", NotificationType.INFORMATION)
+                .addAction(NotificationAction.createSimpleExpiring("켜기", () -> {
+                    settings.renameAi = true;
+                    settings.renameAiAnswered = true;
+                    SuggestNamesAction.notify(project, "다음 ⇧F6부터 AI 추천이 목록에 나옵니다.", NotificationType.INFORMATION);
+                }))
+                .addAction(NotificationAction.createSimpleExpiring("켜지 않기", () -> settings.renameAiAnswered = true))
+                .notify(project);
+    }
+}

@@ -17,7 +17,7 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
 
     public void test새_용어는_직접_선택해야_추가된다() throws Exception {
         SuggestionDialog dialog = new SuggestionDialog(getProject(),
-                new NamingRequest("method", "process", "", "JAVA", "A.java", ""), "Claude Code");
+                new NamingRequest("method", "process", "", "JAVA", "A.java", "", ""), "Claude Code");
         try {
             assertFalse(dialog.isOKActionEnabled());
             assertNull(dialog.selectedName());

@@ -18,6 +18,10 @@ public final class AiSettings implements PersistentStateComponent<AiSettings.Dat
         public String claudeModel = "sonnet";
         public String codexPath = "";
         public String codexModel = "";
+        /** Rename(⇧F6)을 할 때마다 AI를 호출한다. */
+        public boolean renameAi = false;
+        /** renameAi를 켤지 사용자가 이미 정했다. */
+        public boolean renameAiAnswered = false;
     }
 
     private Data data = new Data();

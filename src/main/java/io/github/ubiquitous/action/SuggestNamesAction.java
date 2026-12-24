@@ -25,6 +25,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import io.github.ubiquitous.ai.AiClient;
 import io.github.ubiquitous.ai.Suggestion;
+import io.github.ubiquitous.glossary.Glossary;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.settings.AiConfigurable;
@@ -104,11 +105,11 @@ public final class SuggestNamesAction extends AnAction {
 
     /** 백그라운드에서 이름을 먼저, 이유와 용어 제안을 나중에 가져온다. 창을 닫으면 indicator가 취소된다. */
     private static void load(Project project, NamingTarget target, SuggestionDialog dialog, ProgressIndicator indicator) {
-        List<Term> glossary;
+        Glossary glossary;
         AiClient.Names answer;
         List<Suggestion.Name> names;
         try {
-            glossary = GlossaryService.getInstance(project).terms();
+            glossary = GlossaryService.getInstance(project).glossary();
             answer = AiClient.names(target.request(), glossary, indicator);
             List<Suggestion.Name> all = answer.suggestion().names();
             names = ReadAction.computeBlocking(() -> {
@@ -127,7 +128,7 @@ public final class SuggestNamesAction extends AnAction {
             fail(project, dialog, "추천할 이름을 찾지 못했습니다.", NotificationType.INFORMATION);
             return;
         }
-        onDialog(dialog, () -> dialog.showNames(new Suggestion(names, newTerms), glossary, !answer.detailed()));
+        onDialog(dialog, () -> dialog.showNames(new Suggestion(names, newTerms), glossary.terms(), !answer.detailed()));
         if (answer.detailed()) return;
         try {
             Suggestion details = AiClient.details(target.request(), names, glossary, indicator);
@@ -150,7 +151,7 @@ public final class SuggestNamesAction extends AnAction {
         ApplicationManager.getApplication().invokeLater(update, ModalityState.any(), ignored -> dialog.isDisposed());
     }
 
-    private static void notify(Project project, String message, NotificationType type) {
+    static void notify(Project project, String message, NotificationType type) {
         var notification = NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
                 .createNotification(message, type);
         if (type == NotificationType.ERROR) {
