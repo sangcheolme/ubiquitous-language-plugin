@@ -6,4 +6,10 @@ public record Term(String korean, String english, String description, String avo
     public Term(String korean, String english, String description) {
         this(korean, english, description, "", -1);
     }
+
+    /** AI에 보내는 한 줄. */
+    public String toLine() {
+        return "- " + korean + " = " + english + (description.isEmpty() ? "" : " : " + description)
+                + (avoid.isEmpty() ? "" : " (비권장: " + avoid + ")");
+    }
 }

@@ -14,7 +14,7 @@ public final class GlossaryNames {
     private static final Pattern WORD = Pattern.compile("[가-힣]+|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+");
 
     /** standard는 사전의 영어 표기 자체를 뜻하며, 다른 용어의 비권장 표현과 겹쳐도 바꾸지 않게 한다. */
-    private record Replacement(List<String> from, List<String> to, boolean standard) {
+    private record Replacement(List<String> from, List<String> to, boolean standard, Term term) {
     }
 
     /** 첫 단어로 찾는다. */
@@ -25,9 +25,11 @@ public final class GlossaryNames {
             // employee.id 같은 필드 경로나 enum 상수는 이름의 일부로 끼워 넣을 수 없다
             if (!term.english().matches("[A-Za-z]*[a-z][A-Za-z0-9]*")) continue;
             List<String> to = words(term.english());
-            add(term.english(), to, true);
-            add(term.korean(), to, false);
-            for (String avoid : term.avoid().replaceAll("\\([^)]*\\)", "").split("[,/]")) add(avoid, to, false);
+            add(term.english(), to, true, term);
+            add(term.korean(), to, false, term);
+            for (String avoid : term.avoid().replaceAll("\\([^)]*\\)", "").split("[,/]")) {
+                add(avoid, to, false, term);
+            }
         }
         // '권한 그룹'을 '권한'보다 먼저 찾아야 한다
         for (List<Replacement> list : replacements.values()) {
@@ -37,11 +39,11 @@ public final class GlossaryNames {
         }
     }
 
-    private void add(String from, List<String> to, boolean standard) {
+    private void add(String from, List<String> to, boolean standard, Term term) {
         List<String> words = words(from.replaceAll("(?<=[가-힣])\\s+(?=[가-힣])", ""));
         if (words.isEmpty()) return;
         replacements.computeIfAbsent(words.getFirst(), key -> new ArrayList<>())
-                .add(new Replacement(words, to, standard));
+                .add(new Replacement(words, to, standard, term));
     }
 
     /** 바꿀 표현이 있으면 바꾼 이름을 제안한다. */
@@ -57,6 +59,21 @@ public final class GlossaryNames {
     public String correct(String name, String kind) {
         boolean method = kind.toLowerCase().contains("method") || kind.toLowerCase().contains("function");
         return replace(name, method ? 1 : 0, true);
+    }
+
+    /** 이름에 들어 있는 비권장 표현과 대신 쓸 용어. */
+    public record Finding(String expression, Term term) {
+    }
+
+    public List<Finding> check(String name) {
+        List<String> words = words(name);
+        List<Finding> findings = new ArrayList<>();
+        for (int i = 0; i < words.size(); ) {
+            Replacement found = find(words, i, false);
+            if (found != null && !found.standard && !found.from.equals(found.to)) findings.add(new Finding(String.join(" ", found.from), found.term));
+            i += found == null ? 1 : found.from.size();
+        }
+        return findings;
     }
 
     private String replace(String name, int start, boolean onlyCertain) {
@@ -84,7 +101,7 @@ public final class GlossaryNames {
                 found = replacement;
                 if (found.standard || !onlyCertain) return found;
             } else if (replacement.from.equals(found.from) && !replacement.to.equals(found.to)) {
-                return new Replacement(found.from, found.from, true);
+                return new Replacement(found.from, found.from, true, found.term);
             }
         }
         return found;

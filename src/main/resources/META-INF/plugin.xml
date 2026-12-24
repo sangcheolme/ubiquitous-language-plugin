@@ -9,6 +9,8 @@
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
+    <!-- 없어도 이름 추천은 그대로 쓸 수 있다 -->
+    <depends optional="true" config-file="mcp.xml">com.intellij.mcpServer</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <applicationConfigurable parentId="tools" id="io.github.ubiquitous.settings"

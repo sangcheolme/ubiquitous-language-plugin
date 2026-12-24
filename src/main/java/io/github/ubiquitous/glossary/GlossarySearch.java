@@ -74,8 +74,8 @@ final class GlossarySearch {
         all.addAll(found);
     }
 
-    /** 관련이 큰 순서로 돌려준다. */
-    List<Term> find(NamingRequest request, int limit) {
+    /** 관련이 큰 순서로 돌려준다. matchedOnly가 false면 겹치지 않는 용어로도 개수를 채운다. */
+    List<Term> find(NamingRequest request, int limit, boolean matchedOnly) {
         Map<String, Double> query = new HashMap<>();
         Set<String> code = tokens(request.code(), true);
         code.removeAll(KEYWORDS);
@@ -98,7 +98,7 @@ final class GlossarySearch {
             // 이름은 일부만 겹치는 복합어보다 전체가 겹치는 용어를 앞에 둔다
             scores[field.term] += field.description ? DESCRIPTION * matched[f] : matched[f] * matched[f] / field.total;
         }
-        return IntStream.range(0, scores.length).boxed()
+        return IntStream.range(0, scores.length).filter(term -> !matchedOnly || scores[term] > 0).boxed()
                 .sorted(Comparator.comparingDouble((Integer term) -> scores[term]).reversed())
                 .limit(limit).map(terms::get).toList();
     }

@@ -1,6 +1,8 @@
 package io.github.ubiquitous.ui;
 
 import com.intellij.icons.AllIcons;
+import com.intellij.notification.NotificationGroupManager;
+import com.intellij.notification.NotificationType;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.ActionManager;
 import com.intellij.openapi.actionSystem.ActionToolbar;
@@ -21,6 +23,7 @@ import com.intellij.ui.DoubleClickListener;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.table.JBTable;
+import io.github.ubiquitous.glossary.AgentGuide;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 import org.jetbrains.annotations.NotNull;
@@ -57,7 +60,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         DefaultActionGroup actions = new DefaultActionGroup(
                 action("용어 추가", AllIcons.General.Add, this::addTerm),
                 action("새로고침", AllIcons.Actions.Refresh, this::reload),
-                action("사전 파일 열기", AllIcons.Actions.EditSource, () -> open(0)));
+                action("사전 파일 열기", AllIcons.Actions.EditSource, () -> open(0)),
+                action("에이전트 지침 추가", AllIcons.Actions.IntentionBulb, this::addGuide));
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar("UbiquitousLanguage", actions, true);
         toolbar.setTargetComponent(this);
         JPanel header = new JPanel(new BorderLayout());
@@ -126,6 +130,19 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             reload();
         } catch (IOException e) {
             Messages.showErrorDialog(project, e.getMessage(), "용어 추가");
+        }
+    }
+
+    private void addGuide() {
+        AgentGuideDialog dialog = new AgentGuideDialog(project);
+        if (!dialog.showAndGet()) return;
+        try {
+            List<String> changed = AgentGuide.add(project, dialog.selectedFiles());
+            NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
+                    .createNotification("에이전트 지침을 추가했습니다: " + String.join(", ", changed),
+                            NotificationType.INFORMATION).notify(project);
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), "에이전트 지침 추가");
         }
     }
 

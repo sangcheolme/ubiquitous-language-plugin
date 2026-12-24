@@ -29,7 +29,12 @@ public final class Glossary {
     }
 
     public List<Term> relevant(NamingRequest request, int limit) {
-        return search().find(request, limit);
+        return search().find(request, limit, false);
+    }
+
+    /** 겹치는 글자가 있는 용어만 관련이 큰 순서로 찾는다. */
+    public List<Term> search(NamingRequest request, int limit) {
+        return search().find(request, limit, true);
     }
 
     public GlossaryNames names() {

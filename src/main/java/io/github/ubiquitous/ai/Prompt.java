@@ -66,10 +66,7 @@ final class Prompt {
         StringBuilder prompt = new StringBuilder("<glossary>\n");
         if (glossary.isEmpty()) prompt.append("(아직 등록된 용어가 없음)\n");
         for (Term term : glossary) {
-            prompt.append("- ").append(term.korean()).append(" = ").append(term.english());
-            if (!term.description().isEmpty()) prompt.append(" : ").append(term.description());
-            if (!term.avoid().isEmpty()) prompt.append(" (비권장: ").append(term.avoid()).append(')');
-            prompt.append('\n');
+            prompt.append(term.toLine()).append('\n');
         }
         if (glossary.size() < total) {
             prompt.append("(전체 ").append(total).append("개 중 관련 있어 보이는 ").append(glossary.size())
