@@ -15,7 +15,11 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 
 /** 프로젝트의 용어 사전 파일을 찾고 읽고 쓴다. 마크다운 파일이 유일한 원본이다. */
@@ -110,6 +114,21 @@ public final class GlossaryService {
                 terms.stream().map(term -> lineOf(markdown, term)).toList()));
     }
 
+    /** 가져오기 한 번을 실행 취소 한 번으로 되돌릴 수 있게 묶는다. changes의 값은 열 이름과 새 값이다. */
+    public void merge(Map<Term, Map<String, String>> changes, List<Term> newTerms) throws IOException {
+        write("용어 가져오기", markdown -> {
+            // 미리보기를 보는 동안 파일이 바뀌었으면 엉뚱한 행을 고칠 수 있다
+            Set<Term> current = new HashSet<>(GlossaryMarkdown.parse(markdown));
+            if (!current.containsAll(changes.keySet())) {
+                throw new IllegalArgumentException("사전 파일이 바뀌었습니다. 다시 가져오세요.");
+            }
+            List<GlossaryMarkdown.Edit> edits = new ArrayList<>();
+            changes.forEach((term, values) -> values.forEach((column, value) ->
+                    edits.add(new GlossaryMarkdown.Edit(term.line(), column, value))));
+            return GlossaryMarkdown.merge(markdown, edits, newTerms);
+        });
+    }
+
     public void addColumn(String title) throws IOException {
         write("열 추가", markdown -> GlossaryMarkdown.addColumn(markdown, title));
     }
@@ -122,6 +141,13 @@ public final class GlossaryService {
                 other.avoid(), term.line(), other.extras()).equals(term)).toList();
         if (same.size() != 1) throw new IllegalArgumentException("사전 파일이 바뀌었습니다. 새로고침한 뒤 다시 시도하세요.");
         return same.getFirst().line();
+    }
+
+    /** git pull처럼 IDE 밖에서 바뀐 내용을 읽는다. async면 다 읽은 뒤 VFS 이벤트로 알린다. */
+    public void refresh(boolean async) {
+        VirtualFile root = ProjectUtil.guessProjectDir(project), file = findFile();
+        if (root != null) root.refresh(async, false);
+        if (file != null) file.refresh(async, false);
     }
 
     private void write(String name, UnaryOperator<String> edit) throws IOException {

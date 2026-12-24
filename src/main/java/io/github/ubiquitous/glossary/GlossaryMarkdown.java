@@ -35,8 +35,18 @@ public final class GlossaryMarkdown {
         }
     }
 
+    /** 한 칸에 적을 값. */
+    public record Edit(int line, String column, String value) {
+    }
+
     /** 표 머리글의 열 이름. 한국어와 영어 열이 없으면 용어 표가 아니므로 null이다. */
     private static List<String> names(List<String> header) {
+        List<String> names = columnNames(header);
+        return names.contains(KOREAN) && names.contains(ENGLISH) ? names : null;
+    }
+
+    /** 제목의 표현이 달라도 역할을 알 수 있으면 기본 열 이름으로 바꾼다. */
+    public static List<String> columnNames(List<String> header) {
         List<String> names = new ArrayList<>();
         for (String title : header) {
             String name = title.toLowerCase();
@@ -46,7 +56,7 @@ public final class GlossaryMarkdown {
             else if (!names.contains(KOREAN) && has(name, "한국어", "한글", "용어", "korean", "term")) names.add(KOREAN);
             else names.add(title);
         }
-        return names.contains(KOREAN) && names.contains(ENGLISH) ? names : null;
+        return names;
     }
 
     private static boolean has(String name, String... keywords) {
@@ -130,24 +140,51 @@ public final class GlossaryMarkdown {
 
     /** 한 칸만 고친다. 이 행이 있는 표에 열이 없으면 예외를 던진다. */
     public static String update(String markdown, int line, String column, String value) {
+        return update(markdown, List.of(new Edit(line, column, value)));
+    }
+
+    public static String update(String markdown, List<Edit> edits) {
         String[] lines = lines(markdown);
-        Table table = tableAt(lines, line);
-        int index = table.index(column);
-        if (index < 0) {
-            throw new IllegalArgumentException("이 용어가 있는 표에는 '" + column + "' 열이 없습니다. 먼저 열을 추가하세요.");
+        List<Table> tables = tables(lines);
+        for (Edit edit : edits) {
+            Table table = tableAt(tables, edit.line);
+            int index = table.index(edit.column);
+            if (index < 0) {
+                throw new IllegalArgumentException("이 용어가 있는 표에는 '" + edit.column + "' 열이 없습니다. 먼저 열을 추가하세요.");
+            }
+            List<String> cells = rawCells(lines[edit.line]);
+            while (cells.size() < table.names.size()) cells.add("");
+            Matcher decorated = DECORATED.matcher(cells.get(index));
+            String text = escape(edit.value);
+            cells.set(index, decorated.matches() && !text.isEmpty() ? decorated.group(1) + text + decorated.group(3) : text);
+            lines[edit.line] = row(cells);
         }
-        List<String> cells = rawCells(lines[line]);
-        while (cells.size() < table.names.size()) cells.add("");
-        Matcher decorated = DECORATED.matcher(cells.get(index));
-        String text = escape(value);
-        cells.set(index, decorated.matches() && !text.isEmpty() ? decorated.group(1) + text + decorated.group(3) : text);
-        lines[line] = row(cells);
         return String.join("\n", lines);
+    }
+
+    /** 여러 용어를 한꺼번에 고치고 추가한다. 값을 적을 표에 열이 없으면 먼저 더한다. */
+    public static String merge(String markdown, List<Edit> edits, List<Term> newTerms) {
+        List<Table> tables = tables(lines(markdown));
+        Set<String> missing = new LinkedHashSet<>();
+        for (Edit edit : edits) if (tableAt(tables, edit.line).index(edit.column) < 0) missing.add(edit.column);
+        List<String> target = newTermColumns(markdown);
+        for (Term term : newTerms) {
+            for (String column : List.of(DESCRIPTION, AVOID)) if (!term.get(column).isEmpty()) missing.add(column);
+            term.extras().forEach((column, value) -> { if (!value.isEmpty()) missing.add(column); });
+        }
+        String result = markdown;
+        for (String column : missing) {
+            boolean edited = edits.stream().anyMatch(edit -> edit.column.equals(column)
+                    && tableAt(tables, edit.line).index(column) < 0);
+            if (edited || !target.contains(column)) result = addColumn(result, column);
+        }
+        return append(update(result, edits), newTerms);
     }
 
     public static String delete(String markdown, Collection<Integer> rows) {
         String[] lines = lines(markdown);
-        rows.forEach(row -> tableAt(lines, row));
+        List<Table> tables = tables(lines);
+        rows.forEach(row -> tableAt(tables, row));
         List<String> result = new ArrayList<>();
         for (int i = 0; i < lines.length; i++) if (!rows.contains(i)) result.add(lines[i]);
         return String.join("\n", result);
@@ -178,8 +215,8 @@ public final class GlossaryMarkdown {
         return String.join("\n", lines);
     }
 
-    private static Table tableAt(String[] lines, int line) {
-        for (Table table : tables(lines)) if (line >= table.header + 2 && line < table.end) return table;
+    private static Table tableAt(List<Table> tables, int line) {
+        for (Table table : tables) if (line >= table.header + 2 && line < table.end) return table;
         throw new IllegalArgumentException("용어 표의 행이 아닙니다: " + (line + 1));
     }
 

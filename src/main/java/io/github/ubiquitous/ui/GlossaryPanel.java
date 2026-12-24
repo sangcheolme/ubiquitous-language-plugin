@@ -12,7 +12,12 @@ import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonShortcuts;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.fileChooser.FileChooser;
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
+import com.intellij.openapi.fileChooser.FileChooserFactory;
+import com.intellij.openapi.fileChooser.FileSaverDescriptor;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.InputValidator;
@@ -20,6 +25,7 @@ import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.SimpleToolWindowPanel;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.vfs.VirtualFileManager;
+import com.intellij.openapi.vfs.VirtualFileWrapper;
 import com.intellij.openapi.vfs.newvfs.BulkFileListener;
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
 import com.intellij.ui.DocumentAdapter;
@@ -27,6 +33,9 @@ import com.intellij.ui.PopupHandler;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.table.JBTable;
+import io.github.ubiquitous.exchange.ImportPlan;
+import io.github.ubiquitous.exchange.Sheet;
+import io.github.ubiquitous.exchange.TermFiles;
 import io.github.ubiquitous.glossary.AgentGuide;
 import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
@@ -41,6 +50,8 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -94,7 +105,9 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
                 action("용어 추가", AllIcons.General.Add, this::addTerm),
                 delete,
                 action("열 추가", AllIcons.Nodes.DataColumn, this::addColumn),
-                action("새로고침", AllIcons.Actions.Refresh, this::reload),
+                action("파일에서 가져오기", AllIcons.ToolbarDecorator.Import, this::importTerms),
+                action("파일로 내보내기", AllIcons.ToolbarDecorator.Export, this::exportTerms),
+                action("새로고침", AllIcons.Actions.Refresh, this::refresh),
                 source,
                 action("에이전트 지침 추가", AllIcons.Actions.IntentionBulb, this::addGuide));
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar("UbiquitousLanguage", actions, true);
@@ -122,6 +135,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             }
         });
         reload();
+        glossary.refresh(true);
     }
 
     private static DumbAwareAction action(String text, Icon icon, Runnable runnable) {
@@ -131,6 +145,12 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
                 runnable.run();
             }
         };
+    }
+
+    /** 디스크의 최신 내용으로 다시 보여 준다. */
+    private void refresh() {
+        glossary.refresh(false);
+        reload();
     }
 
     private void reload() {
@@ -222,14 +242,60 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         reload();
     }
 
+    private void importTerms() {
+        VirtualFile file = FileChooser.chooseFile(FileChooserDescriptorFactory.singleFile()
+                .withExtensionFilter("엑셀, CSV", TermFiles.EXTENSIONS).withTitle("용어 가져오기"), project, null);
+        if (file != null) importFile(file.toNioPath());
+    }
+
+    void importFile(Path file) {
+        try {
+            refresh();
+            List<Sheet> sheets = ProgressManager.getInstance().<List<Sheet>, IOException>runProcessWithProgressSynchronously(
+                    () -> TermFiles.read(file), "파일 읽는 중", true, project);
+            if (sheets.isEmpty()) throw new IOException("파일에 내용이 없습니다.");
+            ImportDialog dialog = new ImportDialog(project, sheets, glossary.terms(), glossary.columns());
+            if (!dialog.showAndGet()) return;
+            ImportPlan plan = dialog.plan();
+            glossary.merge(plan.changes(), plan.newTerms());
+            reload();
+            inform("용어 " + plan.newTerms().size() + "개를 추가하고 " + plan.changes().size() + "개를 고쳤습니다.");
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), "용어 가져오기");
+        }
+    }
+
+    private void exportTerms() {
+        FileSaverDescriptor descriptor = new FileSaverDescriptor("용어 내보내기", "엑셀(.xlsx) 또는 CSV 파일로 저장합니다.");
+        descriptor.withExtensionFilter("엑셀, CSV", "xlsx", "csv");
+        VirtualFileWrapper target = FileChooserFactory.getInstance().createSaveFileDialog(descriptor, project)
+                .save((VirtualFile) null, "용어사전.xlsx");
+        if (target != null) exportFile(target.getFile().toPath());
+    }
+
+    void exportFile(Path file) {
+        try {
+            refresh();
+            List<List<String>> rows = new ArrayList<>(List.of(columns));
+            for (Term term : glossary.terms()) rows.add(columns.stream().map(term::get).toList());
+            TermFiles.write(file, new Sheet("용어 사전", rows));
+            inform("용어 " + (rows.size() - 1) + "개를 내보냈습니다: " + file.getFileName());
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), "용어 내보내기");
+        }
+    }
+
+    private void inform(String message) {
+        NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
+                .createNotification(message, NotificationType.INFORMATION).notify(project);
+    }
+
     private void addGuide() {
         AgentGuideDialog dialog = new AgentGuideDialog(project);
         if (!dialog.showAndGet()) return;
         try {
             List<String> changed = AgentGuide.add(project, dialog.selectedFiles());
-            NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
-                    .createNotification("에이전트 지침을 추가했습니다: " + String.join(", ", changed),
-                            NotificationType.INFORMATION).notify(project);
+            inform("에이전트 지침을 추가했습니다: " + String.join(", ", changed));
         } catch (IOException e) {
             Messages.showErrorDialog(project, e.getMessage(), "에이전트 지침 추가");
         }
