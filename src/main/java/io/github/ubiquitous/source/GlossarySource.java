@@ -1,0 +1,54 @@
+package io.github.ubiquitous.source;
+
+import com.intellij.openapi.extensions.ExtensionPointName;
+import com.intellij.openapi.project.Project;
+import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
+import java.util.List;
+
+/**
+ * 프로젝트 밖에 있는 용어 사전의 원본. 새 원본은 이 인터페이스를 구현하고 plugin.xml의 glossarySource로 등록한다.
+ * 사본을 용어 사전 파일에 저장하고, 충돌을 확인하고, 화면에 보여 주는 일은 공통 코드가 한다.
+ */
+public interface GlossarySource {
+
+    ExtensionPointName<GlossarySource> EP = ExtensionPointName.create("io.github.ubiquitous.language.glossarySource");
+
+    /** 원본에서 읽은 표. 구현은 {@link #write}에 필요한 위치 정보를 함께 담을 수 있다. */
+    interface Table {
+        /** 첫 행은 용어와 코드 이름 열이 있는 머리글이다. 빈 행과 제목이 없는 열은 뺀다. */
+        List<List<String>> rows();
+    }
+
+    /** 용어 사전 파일에 적는 이름. 영문 소문자와 -만 쓰고, 정한 뒤에는 바꾸지 않는다. */
+    String id();
+
+    /** 화면에 보여 줄 이름. */
+    String name();
+
+    /** 사람이 브라우저에서 열 주소. */
+    String url(String location);
+
+    /** 로그인한 적이 있어 묻지 않고 읽을 수 있다. 백그라운드에서 부른다. */
+    boolean ready();
+
+    /**
+     * 사용자에게 로그인과 선택을 받고 위치를 돌려준다. 취소하면 null이다. EDT에서 부른다.
+     * 위치에는 영문, 숫자, 그리고 _ - / . : 만 쓴다. wanted가 있으면 그 위치에 접근할 권한만 다시 받는다.
+     */
+    @Nullable String connect(Project project, @Nullable String wanted) throws IOException;
+
+    /** 백그라운드에서 부른다. 권한이 없으면 {@link AccessRequiredException}을 던진다. */
+    Table read(String location) throws IOException;
+
+    /** before를 읽은 뒤의 변경을 저장한다. 전부 저장하거나 하나도 저장하지 않아야 한다. 백그라운드에서 부른다. */
+    void write(String location, Table before, TableChange change) throws IOException;
+
+    /** 로그인하지 않았거나, 만료되었거나, 이 위치에 권한이 없다. 다시 {@link #connect}하면 해결할 수 있다. */
+    final class AccessRequiredException extends IOException {
+        public AccessRequiredException(String message) {
+            super(message);
+        }
+    }
+}

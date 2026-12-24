@@ -1,9 +1,14 @@
 package io.github.ubiquitous.glossary;
 
 import io.github.ubiquitous.Texts;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -267,6 +272,60 @@ public final class GlossaryMarkdown {
             }
         }
         return String.join("\n", lines);
+    }
+
+    /** 용어 표를 모두 지우고 첫 번째 자리에 intro와 새 표를 넣는다. 용어 표가 없으면 문서 끝에 넣는다. rows의 첫 행은 머리글이다. */
+    public static String replaceTables(String markdown, String intro, List<List<String>> rows) {
+        String[] lines = lines(markdown);
+        List<Table> tables = tables(lines);
+        List<String> table = new ArrayList<>();
+        for (List<String> cells : rows) table.add(row(cells.stream().map(GlossaryMarkdown::escape).toList()));
+        table.add(1, row(rows.getFirst().stream().map(cell -> "---").toList()));
+        String text = intro + String.join("\n", table);
+        if (tables.isEmpty()) {
+            String before = markdown.stripTrailing();
+            return before + (before.isEmpty() ? "" : "\n\n") + text + "\n";
+        }
+        List<String> result = new ArrayList<>();
+        for (int i = 0, next = 0; i < lines.length; i++) {
+            if (next < tables.size() && i == tables.get(next).header) {
+                if (next == 0) result.add(text);
+                i = tables.get(next++).end - 1;
+            } else {
+                result.add(lines[i]);
+            }
+        }
+        return String.join("\n", result);
+    }
+
+    /** 용어 표의 내용이 바뀌었는지 비교할 값. 편집기가 칸 너비를 맞추며 바꾼 공백은 무시한다. */
+    public static String hash(String markdown) {
+        String[] lines = lines(markdown);
+        StringBuilder content = new StringBuilder();
+        for (Table table : tables(lines)) {
+            for (int i = table.header; i < table.end; i++) if (i != table.header + 1) content.append(rawCells(lines[i])).append('\n');
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, 6);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** 첫 번째 용어 표의 모든 행. 꾸밈 기호는 그대로 두고, 행마다 칸 수를 머리글에 맞춘다. */
+    public static List<List<String>> rows(String markdown) {
+        String[] lines = lines(markdown);
+        Table table = tables(lines).getFirst();
+        List<List<String>> rows = new ArrayList<>();
+        for (int i = table.header; i < table.end; i++) {
+            if (i == table.header + 1) continue;
+            List<String> cells = rawCells(lines[i]);
+            while (cells.size() < table.names.size()) cells.add("");
+            cells.replaceAll(cell -> cell.replace("\\|", "|"));
+            rows.add(List.copyOf(cells.subList(0, table.names.size())));
+        }
+        return rows;
     }
 
     private static Table tableAt(List<Table> tables, int line) {

@@ -5,10 +5,12 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.ui.components.JBCheckBox;
+import com.intellij.ui.components.JBPasswordField;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.util.ui.FormBuilder;
 import io.github.ubiquitous.ai.AiClient;
 import io.github.ubiquitous.ai.Provider;
+import io.github.ubiquitous.source.google.GoogleClient;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -26,7 +28,9 @@ public final class AiConfigurable implements Configurable {
     private ComboBox<Language> language;
     private ComboBox<Provider> provider;
     private JBCheckBox renameAi;
-    private JBTextField claudePath, claudeModel, codexPath, codexModel;
+    private JBTextField claudePath, claudeModel, codexPath, codexModel, googleClientId;
+    /** 저장된 값은 보여 주지 않는다. 적으면 새 값으로 바꾼다. */
+    private JBPasswordField googleSecret;
 
     @Override
     public String getDisplayName() {
@@ -42,6 +46,9 @@ public final class AiConfigurable implements Configurable {
         claudeModel = field(Texts.get("settings.auto.model"));
         codexPath = field(Texts.get("settings.auto.path"));
         codexModel = field(Texts.get("settings.auto.model"));
+        googleClientId = field("");
+        googleSecret = new JBPasswordField();
+        googleSecret.getEmptyText().setText(Texts.get("settings.google.secret.hint"));
         renameAi = new JBCheckBox(Texts.get("settings.rename"));
         return FormBuilder.createFormBuilder()
                 .addLabeledComponent(Texts.get("settings.provider"), provider)
@@ -54,6 +61,10 @@ public final class AiConfigurable implements Configurable {
                 .addSeparator()
                 .addLabeledComponent(Texts.get("settings.executable", "Codex"), codexPath)
                 .addLabeledComponent(Texts.get("settings.model", "Codex"), codexModel)
+                .addSeparator()
+                .addLabeledComponent(Texts.get("settings.google.id"), googleClientId)
+                .addLabeledComponent(Texts.get("settings.google.secret"), googleSecret)
+                .addTooltip(Texts.get("settings.google.hint"))
                 .addSeparator()
                 .addLabeledComponent(Texts.get("settings.language"), language)
                 .addTooltip(Texts.get("settings.language.hint"))
@@ -72,7 +83,8 @@ public final class AiConfigurable implements Configurable {
         AiSettings.Data data = AiSettings.getInstance().getState();
         return provider.getItem() != data.provider || !language.getItem().code.equals(data.language) || renameAi.isSelected() != data.renameAi
                 || !claudePath.getText().equals(data.claudePath) || !claudeModel.getText().equals(data.claudeModel)
-                || !codexPath.getText().equals(data.codexPath) || !codexModel.getText().equals(data.codexModel);
+                || !codexPath.getText().equals(data.codexPath) || !codexModel.getText().equals(data.codexModel)
+                || !googleClientId.getText().equals(data.googleClientId) || googleSecret.getPassword().length > 0;
     }
 
     @Override
@@ -86,7 +98,16 @@ public final class AiConfigurable implements Configurable {
         data.claudeModel = claudeModel.getText();
         data.codexPath = codexPath.getText();
         data.codexModel = codexModel.getText();
-        ApplicationManager.getApplication().executeOnPooledThread(AiClient::warmUp);
+        boolean changed = !data.googleClientId.equals(googleClientId.getText());
+        data.googleClientId = googleClientId.getText();
+        String secret = new String(googleSecret.getPassword()).strip();
+        googleSecret.setText("");
+        ApplicationManager.getApplication().executeOnPooledThread(() -> {
+            // 다른 클라이언트로 받은 로그인은 쓸 수 없다
+            if (changed) GoogleClient.getInstance().signOut();
+            if (!secret.isEmpty()) GoogleClient.saveSecret(secret);
+            AiClient.warmUp();
+        });
     }
 
     @Override
@@ -101,5 +122,7 @@ public final class AiConfigurable implements Configurable {
         claudeModel.setText(data.claudeModel);
         codexPath.setText(data.codexPath);
         codexModel.setText(data.codexModel);
+        googleClientId.setText(data.googleClientId);
+        googleSecret.setText("");
     }
 }

@@ -2,16 +2,23 @@ package io.github.ubiquitous.glossary;
 
 import io.github.ubiquitous.Texts;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.command.CommandProcessor;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.components.Service;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectUtil;
+import com.intellij.openapi.util.ThrowableComputable;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import io.github.ubiquitous.settings.GlossarySettings;
+import io.github.ubiquitous.source.GlossarySource;
+import io.github.ubiquitous.source.SourceLink;
+import io.github.ubiquitous.source.TableChange;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -23,7 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
-/** 프로젝트의 용어 사전 파일을 찾고 읽고 쓴다. 마크다운 파일이 유일한 원본이다. */
+/** 프로젝트의 용어 사전 파일을 찾고 읽고 쓴다. 다른 원본을 연결하지 않았으면 마크다운 파일이 유일한 원본이다. */
 @Service(Service.Level.PROJECT)
 public final class GlossaryService {
 
@@ -32,7 +39,8 @@ public final class GlossaryService {
 
     private static final Glossary EMPTY = new Glossary(List.of());
 
-    private record Cached(VirtualFile file, long stamp, Glossary glossary, List<String> columns, Map<String, String> titles) {
+    private record Cached(VirtualFile file, long stamp, Glossary glossary, List<String> columns, Map<String, String> titles,
+                          @Nullable SourceLink link, boolean edited) {
     }
 
     private final Project project;
@@ -77,8 +85,10 @@ public final class GlossaryService {
                 return last.glossary;
             }
             Glossary glossary = new Glossary(GlossaryMarkdown.parse(document.getText()));
+            SourceLink link = SourceLink.of(document.getText());
             cached = new Cached(file, document.getModificationStamp(), glossary,
-                    GlossaryMarkdown.columns(document.getText()), GlossaryMarkdown.titles(document.getText()));
+                    GlossaryMarkdown.columns(document.getText()), GlossaryMarkdown.titles(document.getText()),
+                    link, link != null && link.edited(document.getText()));
             return glossary;
         });
     }
@@ -96,6 +106,34 @@ public final class GlossaryService {
         Cached last = cached;
         Map<String, String> titles = findFile() == null || last == null ? GlossaryMarkdown.titles("") : last.titles;
         return titles.getOrDefault(column, column);
+    }
+
+    /** 파일 대신 원본으로 쓰는 곳. 파일이 원본이면 null이다. */
+    public @Nullable SourceLink link() {
+        glossary();
+        Cached last = cached;
+        return findFile() == null || last == null ? null : last.link;
+    }
+
+    /** 원본에서 가져온 뒤 누가 파일의 표를 직접 고쳤다. */
+    public boolean copyEdited() {
+        return link() != null && cached.edited;
+    }
+
+    /** 표를 원본의 내용으로 바꾸고, 용어로 읽지 못한 행의 수를 돌려준다. rows의 첫 행은 머리글이다. */
+    public int pull(GlossarySource source, String location, List<List<String>> rows) throws IOException {
+        writeFile(Texts.get("command.pull"), markdown -> {
+            String result = SourceLink.pull(markdown, source, location, rows);
+            // 원본을 잘못 고쳐 용어를 하나도 읽지 못하면 지금의 사본을 지킨다
+            if (GlossaryMarkdown.parse(result).isEmpty()) throw new IllegalArgumentException(Texts.get("source.no.terms"));
+            return result;
+        });
+        return rows.size() - 1 - terms().size();
+    }
+
+    /** 파일을 다시 원본으로 쓴다. */
+    public void disconnect() throws IOException {
+        writeFile(Texts.get("source.change"), SourceLink::remove);
     }
 
     public List<String> newTermColumns() {
@@ -160,7 +198,70 @@ public final class GlossaryService {
         if (file != null) file.refresh(async, false);
     }
 
+    /** 원본에 저장한다. 원본이 다른 곳에 있으면 그곳에 먼저 저장하고 파일의 사본을 맞춘다. */
     private void write(String name, UnaryOperator<String> edit) throws IOException {
+        refresh(false);
+        SourceLink link = link();
+        if (link == null) {
+            writeFile(name, edit);
+            return;
+        }
+        GlossarySource source = link.source();
+        if (copyEdited()) throw new IOException(Texts.get("source.edited", source.name()));
+        // 그사이 다른 사람이 고친 내용 위에 저장하도록 지금의 원본을 먼저 읽는다
+        GlossarySource.Table before = progress(Texts.get("source.reading", source.name()), true, () -> source.read(link.location()));
+        String latest = SourceLink.pull(text(), source, link.location(), before.rows());
+        TableChange change;
+        List<List<String>> expected;
+        try {
+            expected = GlossaryMarkdown.rows(edit.apply(latest));
+            change = TableChange.between(GlossaryMarkdown.rows(latest), expected);
+        } catch (IllegalArgumentException e) {
+            // 고치려던 용어가 원본에서 바뀌었다. 바뀐 내용을 보고 다시 고칠 수 있게 사본을 맞춰 둔다
+            copy(link, latest);
+            throw new IOException(e.getMessage(), e);
+        }
+        if (change.isEmpty()) {
+            copy(link, latest);
+            return;
+        }
+        List<List<String>> after = progress(Texts.get("source.saving", source.name()), false, () -> {
+            source.write(link.location(), before, change);
+            try {
+                return source.read(link.location()).rows();
+            } catch (IOException e) {
+                // 저장은 끝났으므로 오류로 알리면 두 번 저장하게 된다
+                return expected;
+            }
+        });
+        copy(link, SourceLink.pull(text(), source, link.location(), after));
+    }
+
+    private <T> T progress(String title, boolean cancelable, ThrowableComputable<T, IOException> work) throws IOException {
+        return ProgressManager.getInstance().runProcessWithProgressSynchronously(work, title, cancelable, project);
+    }
+
+    private String text() {
+        return ReadAction.computeBlocking(() -> {
+            VirtualFile file = findFile();
+            Document document = file == null ? null : FileDocumentManager.getInstance().getDocument(file);
+            return document == null ? "" : document.getText();
+        });
+    }
+
+    /** 원본에 저장한 내용은 파일만 되돌릴 수 없으므로 실행 취소에 남기지 않는다. */
+    private void copy(SourceLink link, String markdown) throws IOException {
+        VirtualFile file = findFile();
+        Document document = file == null ? null : FileDocumentManager.getInstance().getDocument(file);
+        if (document == null || !link.sameAs(link())) throw new IOException(Texts.get("error.changed"));
+        if (markdown.equals(document.getText())) return;
+        CommandProcessor.getInstance().runUndoTransparentAction(() -> WriteAction.run(() -> {
+            document.setText(markdown);
+            FileDocumentManager.getInstance().saveDocument(document);
+        }));
+    }
+
+    private void writeFile(String name, UnaryOperator<String> edit) throws IOException {
         String configured = GlossarySettings.getInstance(project).path();
         VirtualFile current = findFile();
         if (current == null && !configured.isEmpty()) {
@@ -179,7 +280,9 @@ public final class GlossaryService {
                 }
                 Document document = FileDocumentManager.getInstance().getDocument(file);
                 if (document == null) throw new IOException(Texts.get("error.glossary.open", file.getPath()));
-                document.setText(edit.apply(document.getText()));
+                String result = edit.apply(document.getText());
+                if (result.equals(document.getText())) return;
+                document.setText(result);
                 FileDocumentManager.getInstance().saveDocument(document);
             });
         } catch (IllegalArgumentException e) {

@@ -2,6 +2,7 @@ package io.github.ubiquitous.ui;
 
 import io.github.ubiquitous.Texts;
 import com.intellij.icons.AllIcons;
+import com.intellij.ide.BrowserUtil;
 import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.Disposable;
@@ -20,6 +21,7 @@ import com.intellij.openapi.fileChooser.FileSaverDescriptor;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.DumbAwareAction;
+import com.intellij.openapi.project.DumbAwareToggleAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.InputValidator;
 import com.intellij.openapi.ui.Messages;
@@ -30,6 +32,7 @@ import com.intellij.openapi.vfs.VirtualFileWrapper;
 import com.intellij.openapi.vfs.newvfs.BulkFileListener;
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
 import com.intellij.ui.DocumentAdapter;
+import com.intellij.ui.EditorNotificationPanel;
 import com.intellij.ui.PopupHandler;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.components.JBScrollPane;
@@ -43,7 +46,11 @@ import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.replace.TermChange;
 import io.github.ubiquitous.replace.TermReplacer;
+import io.github.ubiquitous.source.GlossarySource;
+import io.github.ubiquitous.source.SourceLink;
+import io.github.ubiquitous.source.SourceSync;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import javax.swing.Icon;
 import javax.swing.JPanel;
@@ -54,6 +61,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 final class GlossaryPanel extends SimpleToolWindowPanel {
@@ -73,6 +81,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         }
     };
     private final JBTable table = new JBTable(model);
+    private final EditorNotificationPanel sourceBanner = new EditorNotificationPanel(EditorNotificationPanel.Status.Info);
     private List<String> columns = List.of();
     private List<String> shownTitles = List.of();
     private List<Term> all = List.of();
@@ -109,7 +118,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
                 action(Texts.get("command.column"), AllIcons.Nodes.DataColumn, this::addColumn),
                 action(Texts.get("panel.import"), AllIcons.ToolbarDecorator.Import, this::importTerms),
                 action(Texts.get("panel.export"), AllIcons.ToolbarDecorator.Export, this::exportTerms),
-                action(Texts.get("panel.refresh"), AllIcons.Actions.Refresh, this::refresh),
+                sources(),
+                action(Texts.get("panel.refresh"), AllIcons.Actions.Refresh, this::refreshAll),
                 source,
                 action(Texts.get("guide.title"), AllIcons.Actions.IntentionBulb, this::addGuide));
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar("UbiquitousLanguage", actions, true);
@@ -117,6 +127,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         JPanel header = new JPanel(new BorderLayout());
         header.add(toolbar.getComponent(), BorderLayout.WEST);
         header.add(search, BorderLayout.CENTER);
+        header.add(sourceBanner, BorderLayout.SOUTH);
+        sourceBanner.createActionLabel(Texts.get("source.open"), this::openSource);
         setToolbar(header);
         setContent(new JBScrollPane(table));
 
@@ -138,6 +150,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         });
         reload();
         glossary.refresh(true);
+        SourceSync.sync(project, false);
     }
 
     private static DumbAwareAction action(String text, Icon icon, Runnable runnable) {
@@ -149,6 +162,69 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         };
     }
 
+    /** 용어 사전의 원본을 고르는 버튼. 원본은 언제나 하나다. */
+    private DefaultActionGroup sources() {
+        DefaultActionGroup group = new DefaultActionGroup(Texts.get("source.change"), null, AllIcons.General.Web) {
+            @Override
+            public AnAction @NotNull [] getChildren(AnActionEvent event) {
+                List<AnAction> actions = new ArrayList<>(List.of(sourceAction(null)));
+                for (GlossarySource source : GlossarySource.EP.getExtensionList()) actions.add(sourceAction(source));
+                return actions.toArray(AnAction.EMPTY_ARRAY);
+            }
+        };
+        group.setPopup(true);
+        return group;
+    }
+
+    /** source가 null이면 프로젝트의 파일이다. */
+    private AnAction sourceAction(@Nullable GlossarySource source) {
+        return new DumbAwareToggleAction(source == null ? Texts.get("source.file") : source.name()) {
+            @Override
+            public boolean isSelected(@NotNull AnActionEvent event) {
+                SourceLink link = glossary.link();
+                return link == null ? source == null : source != null && link.sourceId().equals(source.id());
+            }
+
+            @Override
+            public void setSelected(@NotNull AnActionEvent event, boolean selected) {
+                if (selected) change(source);
+            }
+
+            @Override
+            public @NotNull ActionUpdateThread getActionUpdateThread() {
+                return ActionUpdateThread.BGT;
+            }
+        };
+    }
+
+    private void change(@Nullable GlossarySource source) {
+        if (source != null) {
+            SourceSync.connect(project, source);
+        } else if (Messages.showOkCancelDialog(project, Texts.get("source.disconnect.question"), Texts.get("source.change"),
+                Texts.get("source.disconnect"), Texts.get("panel.cancel"), Messages.getQuestionIcon()) == Messages.OK) {
+            try {
+                glossary.disconnect();
+            } catch (IOException e) {
+                Messages.showErrorDialog(project, e.getMessage(), Texts.get("source.change"));
+            }
+        }
+        reload();
+    }
+
+    private void openSource() {
+        try {
+            SourceLink link = glossary.link();
+            if (link != null) BrowserUtil.browse(link.source().url(link.location()));
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), Texts.get("source.change"));
+        }
+    }
+
+    private void refreshAll() {
+        refresh();
+        SourceSync.sync(project, true);
+    }
+
     /** 디스크의 최신 내용으로 다시 보여 준다. */
     private void refresh() {
         glossary.refresh(false);
@@ -158,6 +234,9 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     private void reload() {
         if (table.isEditing()) table.getCellEditor().cancelCellEditing();
         all = glossary.terms();
+        SourceLink link = glossary.link();
+        sourceBanner.setVisible(link != null);
+        if (link != null) sourceBanner.setText(Texts.get("source.banner", sourceName(link)));
         List<String> latest = glossary.columns();
         if (!latest.equals(columns)) {
             columns = latest;
@@ -171,6 +250,14 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         table.getEmptyText().setText(glossary.findFile() == null
                 ? Texts.get("panel.no.file", Texts.get("glossary.file")) : Texts.get("panel.no.terms"));
         filter();
+    }
+
+    private static String sourceName(SourceLink link) {
+        try {
+            return link.source().name();
+        } catch (IOException e) {
+            return link.sourceId();
+        }
     }
 
     private void filter() {
@@ -204,10 +291,14 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             glossary.update(term, column, value);
         } catch (IOException e) {
             Messages.showErrorDialog(project, e.getMessage(), Texts.get("command.edit"));
+            reload();
+            return;
         }
         reload();
         if (!name) return;
-        glossary.terms().stream().filter(now -> now.line() == term.line() && now.get(column).equals(value)).findFirst()
+        glossary.terms().stream().filter(now -> now.get(column).equals(value))
+                // 원본에서 다른 사람이 행을 더했으면 줄 번호가 조금 달라진다
+                .min(Comparator.comparingInt(now -> Math.abs(now.line() - term.line())))
                 .ifPresent(now -> TermReplacer.offer(project, TermChange.of(term, column, value, now)));
     }
 
