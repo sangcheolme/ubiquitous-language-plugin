@@ -1,5 +1,6 @@
 package io.github.ubiquitous.ai;
 
+import io.github.ubiquitous.Texts;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -100,7 +101,7 @@ final class ClaudeSession implements AutoCloseable {
                     return answer.get(50, TimeUnit.MILLISECONDS);
                 } catch (TimeoutException e) {
                     if (System.nanoTime() > deadline) {
-                        throw new ExecutionException("Claude Code 응답 시간이 초과되었습니다.");
+                        throw new ExecutionException(Texts.get("ai.timeout", "Claude Code"));
                     }
                 }
             }
@@ -140,7 +141,7 @@ final class ClaudeSession implements AutoCloseable {
         } catch (IOException e) {
             other.append(e.getMessage());
         }
-        throw new ProcessEndedException("Claude Code가 답하지 않고 끝났습니다: " + Cli.tail(other.toString()));
+        throw new ProcessEndedException(Texts.get("ai.ended", Cli.tail(other.toString())));
     }
 
     private static JsonObject parse(String line) {
@@ -157,7 +158,7 @@ final class ClaudeSession implements AutoCloseable {
         if (structured != null && structured.isJsonObject()) return structured.toString();
         JsonElement result = event.get("result");
         throw new ExecutionException("Claude Code: "
-                + (result != null && result.isJsonPrimitive() ? result.getAsString() : "결과가 없습니다."));
+                + (result != null && result.isJsonPrimitive() ? result.getAsString() : Texts.get("ai.no.result")));
     }
 
     @Override

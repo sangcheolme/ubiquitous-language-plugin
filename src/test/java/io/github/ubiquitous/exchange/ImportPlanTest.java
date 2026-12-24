@@ -2,11 +2,13 @@ package io.github.ubiquitous.exchange;
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import io.github.ubiquitous.exchange.ImportPlan.Status;
+import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class ImportPlanTest extends BasePlatformTestCase {
 
@@ -27,14 +29,14 @@ public class ImportPlanTest extends BasePlatformTestCase {
             List.of("회원", "member", "", "가입한  사람"), List.of("협력사", "Party", "제휴팀", ""),
             List.of("강의", "Course", "콘텐츠팀"), List.of("쿠폰", "Coupon", "마케팅", "할인권"),
             List.of("쿠폰", "Coupon"), List.of("이름 없음", ""), List.of("주문", "PurchaseOrder"), List.of()));
-    private static final List<String> MAPPING = List.of("한국어", "영어", "담당", "설명");
+    private static final List<String> MAPPING = List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, "담당", GlossaryMarkdown.DESCRIPTION);
 
     private static List<Status> statuses(ImportPlan plan) {
         return plan.rows().stream().map(ImportPlan.Row::status).toList();
     }
 
     public void test행마다_할_일을_정한다() {
-        List<Term> terms = io.github.ubiquitous.glossary.GlossaryMarkdown.parse(GLOSSARY);
+        List<Term> terms = GlossaryMarkdown.parse(GLOSSARY);
         assertEquals(1, SHEET.header());
         ImportPlan keep = ImportPlan.of(terms, SHEET, MAPPING, false);
         // 영어의 대소문자만 다르면 고칠 것이 있다고 본다
@@ -42,7 +44,7 @@ public class ImportPlanTest extends BasePlatformTestCase {
         assertTrue(keep.changes().isEmpty());
         ImportPlan overwrite = ImportPlan.of(terms, SHEET, MAPPING, true);
         assertEquals(3, overwrite.count(Status.CHANGE));
-        assertEquals("영어: Vendor → Party, 담당: (없음) → 제휴팀", overwrite.rows().get(1).detail());
+        assertEquals(Map.of(GlossaryMarkdown.CODE, "Party", "담당", "제휴팀"), overwrite.rows().get(1).changes());
         assertEquals(List.of(3, 4, 5, 6, 7, 8, 9), overwrite.rows().stream().map(ImportPlan.Row::number).toList());
     }
 
@@ -74,7 +76,7 @@ public class ImportPlanTest extends BasePlatformTestCase {
         GlossaryService service = GlossaryService.getInstance(getProject());
         ImportPlan plan = ImportPlan.of(service.terms(), SHEET, MAPPING, false);
         service.merge(plan.changes(), plan.newTerms());
-        assertEquals(List.of("회원", "협력사", "강의", "쿠폰", "주문"), service.terms().stream().map(Term::korean).toList());
+        assertEquals(List.of("회원", "협력사", "강의", "쿠폰", "주문"), service.terms().stream().map(Term::word).toList());
         assertEquals("제휴팀", service.terms().get(1).get("담당"));
     }
 
@@ -83,8 +85,8 @@ public class ImportPlanTest extends BasePlatformTestCase {
         for (int i = 0; i < 10_000; i++) rows.add(List.of("용어" + i, "Term" + i, "메모" + i));
         myFixture.addFileToProject("용어사전.md", "| 한국어 | 영어 | 메모 |\n|---|---|---|\n");
         GlossaryService service = GlossaryService.getInstance(getProject());
-        List<String> mapping = List.of("한국어", "영어", "메모");
-        service.merge(java.util.Map.of(), ImportPlan.of(service.terms(), new Sheet("a", rows), mapping, true).newTerms());
+        List<String> mapping = List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, "메모");
+        service.merge(Map.of(), ImportPlan.of(service.terms(), new Sheet("a", rows), mapping, true).newTerms());
         for (int i = 1; i < rows.size(); i++) rows.set(i, List.of("용어" + (i - 1), "Term" + (i - 1), "바뀜" + i));
         long start = System.nanoTime();
         ImportPlan plan = ImportPlan.of(service.terms(), new Sheet("a", rows), mapping, true);

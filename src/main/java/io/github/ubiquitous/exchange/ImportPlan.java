@@ -1,5 +1,6 @@
 package io.github.ubiquitous.exchange;
 
+import io.github.ubiquitous.Texts;
 import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.Term;
 
@@ -16,22 +17,16 @@ import java.util.Set;
 public record ImportPlan(List<Row> rows) {
 
     public enum Status {
-        ADD("추가"), CHANGE("수정"), SAME("같음"), KEEP("유지"), SKIP("건너뜀");
-
-        private final String label;
-
-        Status(String label) {
-            this.label = label;
-        }
+        ADD, CHANGE, SAME, KEEP, SKIP;
 
         @Override
         public String toString() {
-            return label;
+            return Texts.get("status." + name().toLowerCase());
         }
     }
 
-    /** number는 파일에서 보이는 1부터의 행 번호다. existing과 changes는 겹치는 용어가 있을 때만 채운다. */
-    public record Row(int number, Status status, Term term, Term existing, Map<String, String> changes, String detail) {
+    /** number는 파일에서 보이는 1부터의 행 번호다. existing과 changes는 겹치는 용어가 있을 때만, reason은 건너뛸 때만 채운다. */
+    public record Row(int number, Status status, Term term, Term existing, Map<String, String> changes, String reason) {
     }
 
     /**
@@ -39,11 +34,11 @@ public record ImportPlan(List<Row> rows) {
      * overwrite가 false면 이미 있는 용어는 그대로 둔다. true여도 파일의 빈 칸으로 기존 값을 지우지 않는다.
      */
     public static ImportPlan of(List<Term> glossary, Sheet sheet, List<String> mapping, boolean overwrite) {
-        Map<String, List<Term>> byPair = new HashMap<>(), byKorean = new HashMap<>(), byEnglish = new HashMap<>();
+        Map<String, List<Term>> byPair = new HashMap<>(), byWord = new HashMap<>(), byCode = new HashMap<>();
         for (Term term : glossary) {
             byPair.computeIfAbsent(pair(term), key -> new ArrayList<>()).add(term);
-            byKorean.computeIfAbsent(key(term.korean()), key -> new ArrayList<>()).add(term);
-            byEnglish.computeIfAbsent(key(term.english()), key -> new ArrayList<>()).add(term);
+            byWord.computeIfAbsent(key(term.word()), key -> new ArrayList<>()).add(term);
+            byCode.computeIfAbsent(key(term.code()), key -> new ArrayList<>()).add(term);
         }
         Set<String> seen = new HashSet<>();
         Set<Term> used = new HashSet<>();
@@ -56,23 +51,23 @@ public record ImportPlan(List<Row> rows) {
                 if (!mapping.get(j).isEmpty()) values.put(mapping.get(j), j < cells.size() ? clean(cells.get(j)) : "");
             }
             Term term = term(values);
-            if (term.korean().isEmpty() || term.english().isEmpty()) {
-                rows.add(skip(i, term, (term.korean().isEmpty() ? "한국어" : "영어") + " 표기가 비어 있음"));
+            if (term.word().isEmpty() || term.code().isEmpty()) {
+                rows.add(skip(i, term, Texts.get(term.word().isEmpty() ? "import.no.word" : "import.no.code")));
                 continue;
             }
             if (!seen.add(pair(term))) {
-                rows.add(skip(i, term, "파일 안에서 겹침"));
+                rows.add(skip(i, term, Texts.get("import.repeated")));
                 continue;
             }
             List<Term> same = byPair.getOrDefault(pair(term), List.of());
-            if (same.isEmpty()) same = byKorean.getOrDefault(key(term.korean()), List.of());
-            if (same.isEmpty()) same = byEnglish.getOrDefault(key(term.english()), List.of());
+            if (same.isEmpty()) same = byWord.getOrDefault(key(term.word()), List.of());
+            if (same.isEmpty()) same = byCode.getOrDefault(key(term.code()), List.of());
             if (same.isEmpty()) {
                 rows.add(new Row(i + 1, Status.ADD, term, null, Map.of(), ""));
                 continue;
             }
             if (same.size() > 1) {
-                rows.add(skip(i, term, "사전에 겹치는 용어가 " + same.size() + "개라 정할 수 없음"));
+                rows.add(skip(i, term, Texts.get("import.ambiguous", same.size())));
                 continue;
             }
             Term existing = same.getFirst();
@@ -80,15 +75,12 @@ public record ImportPlan(List<Row> rows) {
             values.forEach((column, value) -> {
                 if (!value.isEmpty() && !value.equals(clean(existing.get(column)))) changes.put(column, value);
             });
-            List<String> detail = new ArrayList<>();
-            changes.forEach((column, value) -> detail.add(column + ": "
-                    + (existing.get(column).isEmpty() ? "(없음)" : existing.get(column)) + " → " + value));
             if (changes.isEmpty()) {
                 rows.add(new Row(i + 1, Status.SAME, term, existing, changes, ""));
             } else if (overwrite && !used.add(existing)) {
-                rows.add(skip(i, term, "앞의 행이 같은 용어를 고침"));
+                rows.add(skip(i, term, Texts.get("import.taken")));
             } else {
-                rows.add(new Row(i + 1, overwrite ? Status.CHANGE : Status.KEEP, term, existing, changes, String.join(", ", detail)));
+                rows.add(new Row(i + 1, overwrite ? Status.CHANGE : Status.KEEP, term, existing, changes, ""));
             }
         }
         return new ImportPlan(rows);
@@ -100,9 +92,8 @@ public record ImportPlan(List<Row> rows) {
 
     private static Term term(Map<String, String> values) {
         Map<String, String> extras = new LinkedHashMap<>(values);
-        List.of(GlossaryMarkdown.KOREAN, GlossaryMarkdown.ENGLISH, GlossaryMarkdown.DESCRIPTION, GlossaryMarkdown.AVOID)
-                .forEach(extras::remove);
-        return new Term(values.getOrDefault(GlossaryMarkdown.KOREAN, ""), values.getOrDefault(GlossaryMarkdown.ENGLISH, ""),
+        GlossaryMarkdown.ROLES.forEach(extras::remove);
+        return new Term(values.getOrDefault(GlossaryMarkdown.TERM, ""), values.getOrDefault(GlossaryMarkdown.CODE, ""),
                 values.getOrDefault(GlossaryMarkdown.DESCRIPTION, ""), values.getOrDefault(GlossaryMarkdown.AVOID, ""), -1, extras);
     }
 
@@ -117,7 +108,7 @@ public record ImportPlan(List<Row> rows) {
     }
 
     private static String pair(Term term) {
-        return key(term.korean()) + "\n" + key(term.english());
+        return key(term.word()) + "\n" + key(term.code());
     }
 
     public long count(Status status) {

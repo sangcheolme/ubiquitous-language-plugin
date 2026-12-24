@@ -7,6 +7,8 @@
     and proposes new glossary terms when a concept is missing. Uses your own signed-in Claude Code or Codex CLI.
     ]]></description>
 
+    <resource-bundle>messages.UbiquitousBundle</resource-bundle>
+
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
     <!-- 없어도 이름 추천은 그대로 쓸 수 있다 -->
@@ -17,9 +19,9 @@
                                  displayName="Ubiquitous Language"
                                  instance="io.github.ubiquitous.settings.AiConfigurable"/>
         <projectConfigurable parentId="io.github.ubiquitous.settings" id="io.github.ubiquitous.settings.project"
-                             displayName="용어 사전 파일"
+                             key="settings.glossary.title" bundle="messages.UbiquitousBundle"
                              instance="io.github.ubiquitous.settings.GlossaryConfigurable"/>
-        <toolWindow id="용어 사전" anchor="right" icon="AllIcons.Nodes.PpLib"
+        <toolWindow id="UbiquitousLanguage" anchor="right" icon="AllIcons.Nodes.PpLib"
                     factoryClass="io.github.ubiquitous.ui.GlossaryToolWindowFactory"/>
         <nameSuggestionProvider order="last" implementation="io.github.ubiquitous.rename.GlossaryNameSuggestionProvider"/>
         <postStartupActivity implementation="io.github.ubiquitous.WarmUpActivity"/>
@@ -35,9 +37,7 @@
     <actions>
         <action id="UbiquitousLanguage.SuggestNames"
                 class="io.github.ubiquitous.action.SuggestNamesAction"
-                icon="/icons/suggestion.svg"
-                text="용어 사전으로 이름 추천"
-                description="용어 사전을 기준으로 이름과 추가할 용어를 추천한다">
+                icon="/icons/suggestion.svg">
             <add-to-group group-id="EditorPopupMenu" anchor="first"/>
             <keyboard-shortcut keymap="$default" first-keystroke="alt shift U"/>
         </action>

@@ -1,5 +1,6 @@
 package io.github.ubiquitous.ai;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.openapi.util.SystemInfo;
@@ -40,7 +41,7 @@ final class Cli {
         if (!configuredPath.isBlank()) {
             File file = new File(configuredPath.strip());
             if (file.canExecute()) return file.getPath();
-            throw new ExecutionException(provider + " 실행 파일을 찾을 수 없습니다: " + configuredPath);
+            throw new ExecutionException(Texts.get("cli.path", provider, configuredPath));
         }
         // Dock에서 실행한 IDE는 셸의 PATH를 물려받지 못할 수 있어 흔한 설치 위치도 확인한다
         List<String> directories = new ArrayList<>();
@@ -53,8 +54,7 @@ final class Cli {
                 if (file.isFile() && file.canExecute()) return file.getPath();
             }
         }
-        throw new ExecutionException(provider + " CLI가 설치되어 있지 않습니다. 터미널에서 '" + provider.executable()
-                + "'를 설치하고 로그인하거나, 설정에서 실행 파일 경로를 지정하세요.");
+        throw new ExecutionException(Texts.get("cli.missing", provider, provider.executable()));
     }
 
     static String tail(String output) {

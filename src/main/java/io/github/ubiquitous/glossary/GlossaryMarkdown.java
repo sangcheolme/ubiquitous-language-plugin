@@ -1,10 +1,13 @@
 package io.github.ubiquitous.glossary;
 
+import io.github.ubiquitous.Texts;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -14,21 +17,23 @@ import java.util.stream.Collectors;
 /** 마크다운 표로 작성한 용어 사전을 읽고 고친다. 고치는 행 외의 내용은 그대로 둔다. */
 public final class GlossaryMarkdown {
 
-    /** 파일의 열 제목이 '기준 용어'나 '의미'처럼 달라도 역할이 같으면 이 이름으로 부른다. */
-    public static final String KOREAN = "한국어";
-    public static final String ENGLISH = "영어";
-    public static final String DESCRIPTION = "설명";
-    public static final String AVOID = "비권장";
+    /** 열의 역할. 파일의 열 제목이 '한국어', 'Term', '用語'처럼 달라도 역할이 같으면 이 이름으로 부른다. */
+    public static final String TERM = "@term";
+    public static final String CODE = "@code";
+    public static final String DESCRIPTION = "@description";
+    public static final String AVOID = "@avoid";
+    public static final List<String> ROLES = List.of(TERM, CODE, DESCRIPTION, AVOID);
 
-    private static final String NEW_TABLE = "| 한국어 | 영어 | 설명 |\n|---|---|---|\n";
+    /** 영어를 뺀 모든 언어의 이름. 그 언어, 영어, 한국어로 적은 이름(Deutsch, German, 독일어)을 모두 넣는다. */
+    private static final Set<String> LANGUAGES = languages();
     /** 셀 전체를 감싼 강조와 코드 표시. */
     private static final Pattern DECORATED = Pattern.compile("(\\*\\*`|\\*\\*|`)([^`*]+)(`\\*\\*|\\*\\*|`)");
 
     private GlossaryMarkdown() {
     }
 
-    /** 용어 표 하나. names는 열 순서대로 적은 이름이며, end는 마지막 행의 다음 줄이다. */
-    private record Table(int header, int end, List<String> names) {
+    /** 용어 표 하나. names는 열 순서대로 적은 역할이나 제목이고, titles는 파일에 적힌 제목이다. end는 마지막 행의 다음 줄이다. */
+    private record Table(int header, int end, List<String> names, List<String> titles) {
 
         int index(String name) {
             return names.indexOf(name);
@@ -39,21 +44,28 @@ public final class GlossaryMarkdown {
     public record Edit(int line, String column, String value) {
     }
 
-    /** 표 머리글의 열 이름. 한국어와 영어 열이 없으면 용어 표가 아니므로 null이다. */
-    private static List<String> names(List<String> header) {
-        List<String> names = columnNames(header);
-        return names.contains(KOREAN) && names.contains(ENGLISH) ? names : null;
+    private static Set<String> languages() {
+        Set<String> names = new HashSet<>();
+        for (String code : Locale.getISOLanguages()) {
+            if (code.equals("en")) continue;
+            Locale language = Locale.of(code);
+            for (Locale in : List.of(language, Locale.ENGLISH, Locale.KOREAN)) names.add(language.getDisplayLanguage(in).toLowerCase());
+        }
+        return names;
     }
 
-    /** 제목의 표현이 달라도 역할을 알 수 있으면 기본 열 이름으로 바꾼다. */
+    /** 제목의 표현이 달라도 역할을 알 수 있으면 역할로 바꾼다. */
     public static List<String> columnNames(List<String> header) {
         List<String> names = new ArrayList<>();
         for (String title : header) {
             String name = title.toLowerCase();
-            if (!names.contains(AVOID) && has(name, "비권장", "혼용", "금지", "avoid")) names.add(AVOID);
-            else if (!names.contains(ENGLISH) && has(name, "영어", "영문", "코드", "english", "code")) names.add(ENGLISH);
-            else if (!names.contains(DESCRIPTION) && has(name, "설명", "의미", "정의", "description", "definition")) names.add(DESCRIPTION);
-            else if (!names.contains(KOREAN) && has(name, "한국어", "한글", "용어", "korean", "term")) names.add(KOREAN);
+            if (!names.contains(AVOID) && has(name, "비권장", "혼용", "금지", "avoid", "非推奨", "禁止", "避免", "vermeiden", "éviter", "evitar")) names.add(AVOID);
+            else if (!names.contains(CODE) && has(name, "영어", "영문", "코드", "english", "code", "identifier",
+                    "英語", "英文", "英语", "コード", "代码", "代碼", "englisch", "anglais", "inglés")) names.add(CODE);
+            else if (!names.contains(DESCRIPTION) && has(name, "설명", "의미", "정의", "description", "definition", "meaning",
+                    "説明", "意味", "定義", "说明", "含义", "定义", "beschreibung", "bedeutung", "définition", "descripción", "definición")) names.add(DESCRIPTION);
+            else if (!names.contains(TERM) && (LANGUAGES.contains(name) || has(name, "한국어", "한글", "용어", "korean", "term",
+                    "用語", "术语", "術語", "用语", "begriff", "término"))) names.add(TERM);
             else names.add(title);
         }
         return names;
@@ -69,14 +81,50 @@ public final class GlossaryMarkdown {
         for (int i = 0; i + 1 < lines.length; i++) {
             if (!isRow(lines[i]) || !lines[i + 1].contains("|")
                     || !lines[i + 1].strip().matches("\\|?[\\s:|-]*-[\\s:|-]*")) continue;
-            List<String> names = names(cells(lines[i]));
-            if (names == null) continue;
+            List<String> titles = cells(lines[i]), names = columnNames(titles);
             int end = i + 2;
             while (end < lines.length && isRow(lines[end])) end++;
-            tables.add(new Table(i, end, names));
+            if (!isGlossary(names, lines, i + 2, end)) continue;
+            tables.add(new Table(i, end, names, titles));
             i = end - 1;
         }
         return tables;
+    }
+
+    /** 코드 이름 열이 없으면, 용어가 모두 영어라서 코드 이름을 만들 수 있는 표만 용어 표로 본다. */
+    private static boolean isGlossary(List<String> names, String[] lines, int from, int end) {
+        if (!names.contains(TERM)) return false;
+        if (names.contains(CODE)) return true;
+        if (!names.contains(DESCRIPTION) || from == end) return false;
+        for (int row = from; row < end; row++) {
+            List<String> cells = cells(lines[row]);
+            int term = names.indexOf(TERM);
+            if (term >= cells.size() || Term.codeOf(cells.get(term)).isEmpty()) return false;
+        }
+        return true;
+    }
+
+    /** 화면에 보여 줄 열 제목. 파일에 적힌 제목을 쓰고, 파일에 없는 열은 기본 제목을 쓴다. */
+    public static Map<String, String> titles(String markdown) {
+        List<Table> tables = tables(lines(markdown));
+        Map<String, String> titles = new LinkedHashMap<>();
+        for (String role : ROLES) titles.put(role, defaultTitle(tables, role));
+        for (Table table : tables.reversed()) {
+            for (String role : ROLES) if (table.index(role) >= 0) titles.put(role, table.titles.get(table.index(role)));
+        }
+        return titles;
+    }
+
+    /** 새로 만드는 열의 제목은 파일에 이미 있는 제목의 언어를 따른다. */
+    private static String defaultTitle(List<Table> tables, String role) {
+        boolean korean = tables.isEmpty() ? Texts.korean()
+                : tables.stream().flatMap(table -> table.titles.stream()).anyMatch(title -> title.matches(".*[가-힣].*"));
+        return Texts.in(korean ? "ko" : "en", "column." + role.substring(1));
+    }
+
+    private static String newTable() {
+        return row(List.of(defaultTitle(List.of(), TERM), defaultTitle(List.of(), CODE), defaultTitle(List.of(), DESCRIPTION)))
+                + "\n|---|---|---|\n";
     }
 
     public static List<Term> parse(String markdown) {
@@ -89,12 +137,12 @@ public final class GlossaryMarkdown {
                 for (int i = 0; i < table.names.size(); i++) {
                     values.putIfAbsent(table.names.get(i), i < cells.size() ? cells.get(i) : "");
                 }
-                String korean = values.remove(KOREAN), english = values.remove(ENGLISH);
+                String word = values.remove(TERM), code = values.remove(CODE);
                 String description = values.remove(DESCRIPTION), avoid = values.remove(AVOID);
                 values.remove("");
-                if (korean.isEmpty() || english.isEmpty()) continue;
-                terms.add(new Term(korean, english, description == null ? "" : description,
-                        avoid == null ? "" : avoid, row, values));
+                Term term = new Term(word, code == null ? "" : code, description == null ? "" : description,
+                        avoid == null ? "" : avoid, row, values);
+                if (!term.word().isEmpty() && !term.code().isEmpty()) terms.add(term);
             }
         }
         return terms;
@@ -102,17 +150,22 @@ public final class GlossaryMarkdown {
 
     /** 모든 용어 표에 있는 열을 합친 목록. 기본 네 열은 표에 없어도 넣는다. */
     public static List<String> columns(String markdown) {
-        Set<String> columns = new LinkedHashSet<>(List.of(KOREAN, ENGLISH, DESCRIPTION, AVOID));
+        Set<String> columns = new LinkedHashSet<>(ROLES);
         for (Table table : tables(lines(markdown))) columns.addAll(table.names);
         columns.remove("");
         return List.copyOf(columns);
     }
 
-    /** 새 용어가 들어갈 첫 번째 용어 표의 열. */
+    /** 새 용어에 적을 수 있는 첫 번째 용어 표의 열. 표에 코드 이름 열이 없어도 적을 수 있게 넣는다. */
     public static List<String> newTermColumns(String markdown) {
         List<Table> tables = tables(lines(markdown));
-        return tables.isEmpty() ? List.of(KOREAN, ENGLISH, DESCRIPTION)
-                : tables.getFirst().names.stream().filter(name -> !name.isEmpty()).distinct().toList();
+        if (tables.isEmpty()) return List.of(TERM, CODE, DESCRIPTION);
+        Set<String> columns = new LinkedHashSet<>();
+        for (String name : tables.getFirst().names) {
+            if (!name.isEmpty()) columns.add(name);
+            if (name.equals(TERM) && tables.getFirst().index(CODE) < 0) columns.add(CODE);
+        }
+        return List.copyOf(columns);
     }
 
     /** 첫 번째 용어 표의 끝에 용어를 추가한다. 용어 표가 없으면 문서 끝에 새 표를 만든다. */
@@ -122,17 +175,17 @@ public final class GlossaryMarkdown {
         List<Table> tables = tables(lines);
         if (tables.isEmpty()) {
             String before = markdown.stripTrailing();
-            return append(before + (before.isEmpty() ? "" : "\n\n") + NEW_TABLE, newTerms);
+            return append(before + (before.isEmpty() ? "" : "\n\n") + newTable(), newTerms);
         }
         Table table = tables.getFirst();
-        boolean codeStyle = table.end > table.header + 2
-                && rawCell(lines[table.header + 2], table.index(ENGLISH)).startsWith("`");
+        boolean codeStyle = table.index(CODE) >= 0 && table.end > table.header + 2
+                && rawCell(lines[table.header + 2], table.index(CODE)).startsWith("`");
         List<String> result = new ArrayList<>(List.of(lines));
         int at = table.end;
         for (Term term : newTerms) {
             result.add(at++, row(table.names.stream().map(name -> {
                 String value = escape(term.get(name));
-                return codeStyle && name.equals(ENGLISH) ? "`" + value + "`" : value;
+                return codeStyle && name.equals(CODE) ? "`" + value + "`" : value;
             }).toList()));
         }
         return String.join("\n", result);
@@ -150,7 +203,7 @@ public final class GlossaryMarkdown {
             Table table = tableAt(tables, edit.line);
             int index = table.index(edit.column);
             if (index < 0) {
-                throw new IllegalArgumentException("이 용어가 있는 표에는 '" + edit.column + "' 열이 없습니다. 먼저 열을 추가하세요.");
+                throw new IllegalArgumentException(Texts.get("error.no.column", ROLES.contains(edit.column) ? defaultTitle(tables, edit.column) : edit.column));
             }
             List<String> cells = rawCells(lines[edit.line]);
             while (cells.size() < table.names.size()) cells.add("");
@@ -167,8 +220,9 @@ public final class GlossaryMarkdown {
         List<Table> tables = tables(lines(markdown));
         Set<String> missing = new LinkedHashSet<>();
         for (Edit edit : edits) if (tableAt(tables, edit.line).index(edit.column) < 0) missing.add(edit.column);
-        List<String> target = newTermColumns(markdown);
+        List<String> target = tables.isEmpty() ? List.of(TERM, CODE, DESCRIPTION) : tables.getFirst().names;
         for (Term term : newTerms) {
+            if (!term.code().equals(Term.codeOf(term.word()))) missing.add(CODE);
             for (String column : List.of(DESCRIPTION, AVOID)) if (!term.get(column).isEmpty()) missing.add(column);
             term.extras().forEach((column, value) -> { if (!value.isEmpty()) missing.add(column); });
         }
@@ -191,18 +245,18 @@ public final class GlossaryMarkdown {
     }
 
     /** 어느 용어에나 값을 적을 수 있도록 모든 용어 표에 열을 더한다. 이미 있는 표는 건너뛴다. */
-    public static String addColumn(String markdown, String title) {
+    public static String addColumn(String markdown, String column) {
         String[] lines = lines(markdown);
         List<Table> tables = tables(lines);
         if (tables.isEmpty()) {
             String before = markdown.stripTrailing();
-            return addColumn(before + (before.isEmpty() ? "" : "\n\n") + NEW_TABLE, title);
+            return addColumn(before + (before.isEmpty() ? "" : "\n\n") + newTable(), column);
         }
-        String name = escape(title);
+        String name = escape(ROLES.contains(column) ? defaultTitle(tables, column) : column);
         for (Table table : tables) {
             List<String> header = cells(lines[table.header]);
             header.add(name.replace("\\|", "|"));
-            String added = names(header).getLast();
+            String added = columnNames(header).getLast();
             if (table.names.contains(added)) continue;
             for (int i = table.header; i < table.end; i++) {
                 List<String> cells = rawCells(lines[i]);
@@ -217,7 +271,7 @@ public final class GlossaryMarkdown {
 
     private static Table tableAt(List<Table> tables, int line) {
         for (Table table : tables) if (line >= table.header + 2 && line < table.end) return table;
-        throw new IllegalArgumentException("용어 표의 행이 아닙니다: " + (line + 1));
+        throw new IllegalArgumentException(Texts.get("error.not.row", line + 1));
     }
 
     private static String[] lines(String markdown) {

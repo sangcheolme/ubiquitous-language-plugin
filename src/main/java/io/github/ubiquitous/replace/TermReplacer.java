@@ -1,5 +1,6 @@
 package io.github.ubiquitous.replace;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.execution.ExecutionException;
 import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
@@ -26,13 +27,12 @@ public final class TermReplacer {
     private static final int MAX_FILES = 100;
     /** AI가 빠뜨린 곳을 다시 고치게 하는 횟수. */
     private static final int RETRIES = 2;
-    private static final String TITLE = "용어 변경 반영";
 
     private TermReplacer() {
     }
 
     public static void offer(Project project, TermChange change) {
-        new Task.Backgroundable(project, "이전 용어가 쓰인 곳 찾는 중: " + change.from()) {
+        new Task.Backgroundable(project, Texts.get("replace.searching", change.from())) {
             private Map<String, ProjectCopy.Source> sources = Map.of();
 
             @Override
@@ -44,11 +44,10 @@ public final class TermReplacer {
             public void onSuccess() {
                 if (sources.isEmpty()) return;
                 if (sources.size() > MAX_FILES) {
-                    TermReplacer.notify(project, "'" + change.from() + "'이(가) 나오는 파일이 " + sources.size() + "개입니다. "
-                            + MAX_FILES + "개까지만 AI로 함께 바꿀 수 있어 코드는 그대로 두었습니다.", NotificationType.WARNING);
+                    TermReplacer.notify(project, Texts.get("replace.too.many", change.from(), sources.size(), MAX_FILES), NotificationType.WARNING);
                     return;
                 }
-                if (Messages.showYesNoDialog(project, question(change, sources), TITLE, "AI로 수정", "사전만 수정",
+                if (Messages.showYesNoDialog(project, question(change, sources), Texts.get("replace.title"), Texts.get("replace.yes"), Texts.get("replace.no"),
                         Messages.getQuestionIcon()) == Messages.YES) edit(project, change, sources);
             }
         }.queue();
@@ -57,13 +56,12 @@ public final class TermReplacer {
     private static String question(TermChange change, Map<String, ProjectCopy.Source> sources) {
         List<String> paths = List.copyOf(sources.keySet());
         int more = paths.size() - 3;
-        return "'" + change.from() + "' → '" + change.to() + "'\n이전 용어가 파일 " + paths.size() + "개에 남아 있습니다. AI로 함께 바꿀까요?\n"
-                + "이 파일들이 " + AiSettings.getInstance().getState().provider + "로 전송되며, 결과는 적용 전에 확인합니다.\n\n"
-                + String.join("\n", paths.subList(0, Math.min(3, paths.size()))) + (more > 0 ? "\n외 " + more + "개" : "");
+        return Texts.get("replace.question", change.from(), change.to(), paths.size(), AiSettings.getInstance().getState().provider) + "\n\n"
+                + String.join("\n", paths.subList(0, Math.min(3, paths.size()))) + (more > 0 ? "\n" + Texts.get("replace.more", more) : "");
     }
 
     private static void edit(Project project, TermChange change, Map<String, ProjectCopy.Source> sources) {
-        new Task.Backgroundable(project, "AI가 용어를 바꾸는 중: " + change.from() + " → " + change.to(), true) {
+        new Task.Backgroundable(project, Texts.get("replace.running", change.from(), change.to()), true) {
             private ProjectCopy.Result result;
 
             @Override
@@ -92,8 +90,8 @@ public final class TermReplacer {
             for (int i = 0; i < RETRIES; i++) {
                 List<String> left = copy.leftovers(change.pattern());
                 if (left.isEmpty()) break;
-                copy.answer(AiClient.edit(copy.dir(), prompt + "\n앞선 작업 뒤에도 이전 용어가 아래에 남아 있다. 이미 고친 파일의 선언과 맞는지 확인해"
-                        + " 빠뜨린 곳은 지금 고치고, 일부러 둔 곳은 skipped에 적는다.\n" + String.join("\n", left) + "\n", indicator));
+                copy.answer(AiClient.edit(copy.dir(), prompt + "\nThe old term is still in the places below after the previous pass. Check them against the declarations "
+                        + "you already changed, fix what was missed now, and list what you left on purpose in skipped.\n" + String.join("\n", left) + "\n", indicator));
             }
             return copy.result(change.pattern());
         }
@@ -103,26 +101,27 @@ public final class TermReplacer {
         Pattern pattern = change.pattern();
         // '주문'을 바꿀 때 사전에 따로 있는 '주문 상품'까지 바꾸지 않게 한다
         String separate = String.join("\n", terms.stream()
-                .filter(term -> pattern.matcher(term.korean()).find() || pattern.matcher(term.english()).find())
-                .filter(term -> !term.korean().equals(change.to()) && !term.english().equals(change.to()))
+                .filter(term -> pattern.matcher(term.word()).find() || pattern.matcher(term.code()).find())
+                .filter(term -> !term.word().equals(change.to()) && !term.code().equals(change.to()))
                 .map(Term::toLine).toList());
-        return "이전 용어: " + change.from() + "\n새 용어: " + change.to() + "\n바뀌지 않은 표기(같은 용어): " + change.other()
-                + (separate.isEmpty() ? "" : "\n\n별개의 용어:\n" + separate)
-                + "\n\n고칠 파일:\n" + String.join("\n", paths) + "\n";
+        return "Old term: " + change.from() + "\nNew term: " + change.to()
+                + (change.other().isEmpty() ? "" : "\nUnchanged spelling of the same term: " + change.other())
+                + (separate.isEmpty() ? "" : "\n\nSeparate terms:\n" + separate)
+                + "\n\nFiles to edit:\n" + String.join("\n", paths) + "\n";
     }
 
     private static void review(Project project, ProjectCopy.Result result) {
-        String skipped = result.skipped().isEmpty() ? "" : "\n그대로 둔 곳: " + String.join(" / ", result.skipped());
+        String skipped = result.skipped().isEmpty() ? "" : "\n" + Texts.get("replace.kept", String.join(" / ", result.skipped()));
         if (result.changes().isEmpty()) {
-            notify(project, "AI가 바꿀 곳을 찾지 못했습니다." + skipped, NotificationType.INFORMATION);
+            notify(project, Texts.get("replace.none") + skipped, NotificationType.INFORMATION);
             return;
         }
         ReviewDialog dialog = new ReviewDialog(project, result);
         if (!dialog.showAndGet()) return;
         List<ProjectCopy.Change> selected = dialog.selected();
         List<String> failed = ProjectCopy.apply(project, selected);
-        notify(project, failed.isEmpty() ? "파일 " + selected.size() + "개에 용어 변경을 반영했습니다."
-                        : "일부를 반영하지 못했습니다.\n" + String.join("\n", failed),
+        notify(project, failed.isEmpty() ? Texts.get("replace.done", selected.size())
+                        : Texts.get("replace.partial") + "\n" + String.join("\n", failed),
                 failed.isEmpty() ? NotificationType.INFORMATION : NotificationType.WARNING);
     }
 

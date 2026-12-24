@@ -24,7 +24,7 @@ public class AgentGuideTest extends BasePlatformTestCase {
         var file = myFixture.addFileToProject("CLAUDE.md", "# 규칙\n- 한국어로 답한다\n\n\n").getVirtualFile();
         assertEquals(List.of("CLAUDE.md"), recommended());
         AgentGuide.add(getProject(), recommended());
-        assertEquals("# 규칙\n- 한국어로 답한다\n\n" + AgentGuide.TEXT, VfsUtilCore.loadText(file));
+        assertEquals("# 규칙\n- 한국어로 답한다\n\n" + AgentGuide.text(), VfsUtilCore.loadText(file));
     }
 
     public void test불러오는_파일이_있으면_그_파일에만_넣는다() throws Exception {

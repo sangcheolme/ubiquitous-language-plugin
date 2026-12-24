@@ -78,25 +78,25 @@ public class GlossaryMarkdownTest {
     public void 정해지지_않은_열도_읽고_새_용어에_적는다() {
         Term vendor = GlossaryMarkdown.parse(FREE).getFirst();
         assertEquals(java.util.Map.of("담당", "정산팀", "메모", "a|b"), vendor.extras());
-        assertEquals(List.of("한국어", "영어", "설명", "비권장", "담당", "메모"), GlossaryMarkdown.columns(FREE));
-        assertEquals(List.of("담당", "한국어", "영어", "메모"), GlossaryMarkdown.newTermColumns(FREE));
+        assertEquals(List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, GlossaryMarkdown.DESCRIPTION, GlossaryMarkdown.AVOID, "담당", "메모"), GlossaryMarkdown.columns(FREE));
+        assertEquals(List.of("담당", GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, "메모"), GlossaryMarkdown.newTermColumns(FREE));
         String added = GlossaryMarkdown.append(FREE, List.of(new Term("쿠폰", "Coupon", "", "", -1, java.util.Map.of("담당", "마케팅"))));
         assertTrue(added, added.contains("| 회원팀 | 회원 | `Member` |\n| 마케팅 | 쿠폰 | Coupon |  |\n"));
     }
 
     @Test
     public void 한_칸만_고치고_꾸밈과_나머지_줄은_지킨다() {
-        String english = GlossaryMarkdown.update(FREE, 2, "영어", "Party");
+        String english = GlossaryMarkdown.update(FREE, 2, GlossaryMarkdown.CODE, "Party");
         assertEquals(FREE.replace("Vendor", "Party"), english);
         assertTrue(GlossaryMarkdown.update(FREE, 3, "메모", "x|y").contains("| 회원팀 | 회원 | `Member` | x\\|y |\n"));
         org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> GlossaryMarkdown.update(FREE, 9, "메모", "x"));
-        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> GlossaryMarkdown.update(FREE, 0, "영어", "x"));
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> GlossaryMarkdown.update(FREE, 0, GlossaryMarkdown.CODE, "x"));
     }
 
     @Test
     public void 고른_행만_지운다() {
         assertEquals(List.of("회원"), GlossaryMarkdown.parse(GlossaryMarkdown.delete(FREE, List.of(2, 9)))
-                .stream().map(Term::korean).toList());
+                .stream().map(Term::word).toList());
     }
 
     @Test
@@ -107,6 +107,6 @@ public class GlossaryMarkdownTest {
         assertEquals(result, GlossaryMarkdown.addColumn(result, "예시"));
         assertEquals(3, GlossaryMarkdown.parse(result).size());
         assertEquals("새 뜻", GlossaryMarkdown.parse(GlossaryMarkdown.update(
-                GlossaryMarkdown.addColumn(FREE, "의미"), 9, "설명", "새 뜻")).getLast().description());
+                GlossaryMarkdown.addColumn(FREE, "의미"), 9, GlossaryMarkdown.DESCRIPTION, "새 뜻")).getLast().description());
     }
 }

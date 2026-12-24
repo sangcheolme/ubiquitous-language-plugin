@@ -1,5 +1,6 @@
 package io.github.ubiquitous.replace;
 
+import io.github.ubiquitous.Texts;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -138,7 +139,7 @@ public final class ProjectCopy implements AutoCloseable {
                 skipped.put(path(skip), skip.get("reason").getAsString());
             }
         } catch (RuntimeException e) {
-            throw new IOException("AI의 응답을 해석하지 못했습니다.", e);
+            throw new IOException(Texts.get("copy.answer"), e);
         }
     }
 
@@ -159,7 +160,7 @@ public final class ProjectCopy implements AutoCloseable {
                 if (pattern.matcher(lines[i]).find()) left.add(path + ":" + (i + 1) + ": " + StringUtil.shortenTextWithEllipsis(lines[i].strip(), 160, 0));
             }
             if (!names.containsKey(path) && pattern.matcher(entry.getValue().file.getNameWithoutExtension()).find()) {
-                left.add(path + ": 파일 이름");
+                left.add(path + ": " + Texts.get("copy.file.name"));
             }
         }
         return left;
@@ -174,7 +175,7 @@ public final class ProjectCopy implements AutoCloseable {
             Source source = entry.getValue();
             Path edited = dir.resolve(entry.getKey());
             if (!Files.isRegularFile(edited)) {
-                kept.add(entry.getKey() + ": AI가 사본을 지워서 원본을 그대로 두었습니다.");
+                kept.add(entry.getKey() + ": " + Texts.get("copy.deleted"));
                 continue;
             }
             String after = StringUtil.convertLineSeparators(Files.readString(edited));
@@ -190,13 +191,13 @@ public final class ProjectCopy implements AutoCloseable {
     /** EDT에서 호출한다. 한 번의 실행 취소로 되돌릴 수 있게 묶어서 적용하고, 적용하지 못한 이유를 돌려준다. */
     public static List<String> apply(Project project, List<Change> changes) {
         List<String> failed = new ArrayList<>();
-        WriteCommandAction.writeCommandAction(project).withName("용어 변경 반영").withGlobalUndo().run(() -> {
+        WriteCommandAction.writeCommandAction(project).withName(Texts.get("replace.title")).withGlobalUndo().run(() -> {
             for (Change change : changes) {
                 VirtualFile file = change.file;
                 Document document = file.isValid() && file.isWritable()
                         ? FileDocumentManager.getInstance().getDocument(file) : null;
                 if (document == null || !document.getText().equals(change.before)) {
-                    failed.add(change.path + ": 그사이 파일이 바뀌었습니다.");
+                    failed.add(change.path + ": " + Texts.get("copy.changed"));
                     continue;
                 }
                 document.setText(change.after);
@@ -204,10 +205,10 @@ public final class ProjectCopy implements AutoCloseable {
                 if (change.newName == null) continue;
                 try {
                     VirtualFile existing = file.getParent().findChild(change.newName);
-                    if (existing != null && !existing.equals(file)) throw new IOException("같은 이름의 파일이 있습니다.");
+                    if (existing != null && !existing.equals(file)) throw new IOException(Texts.get("copy.exists"));
                     file.rename(ProjectCopy.class, change.newName);
                 } catch (IOException e) {
-                    failed.add(change.path + ": 파일 이름을 바꾸지 못했습니다. " + e.getMessage());
+                    failed.add(change.path + ": " + Texts.get("copy.rename", e.getMessage()));
                 }
             }
         });

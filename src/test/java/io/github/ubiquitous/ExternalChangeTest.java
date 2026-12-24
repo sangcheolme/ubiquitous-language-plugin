@@ -39,11 +39,11 @@ public class ExternalChangeTest extends HeavyPlatformTestCase {
         Files.writeString(file, "| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n");
         GlossarySettings.getInstance(getProject()).getState().path = file.toString();
         GlossaryService service = GlossaryService.getInstance(getProject());
-        assertEquals("Member", service.terms().getFirst().english());
+        assertEquals("Member", service.terms().getFirst().code());
 
         Files.writeString(file, "| 한국어 | 영어 |\n|---|---|\n| 회원 | Customer |\n");
         service.refresh(false);
-        assertEquals("Customer", service.terms().getFirst().english());
+        assertEquals("Customer", service.terms().getFirst().code());
     }
 
     private static String text(Path file) {

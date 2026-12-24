@@ -1,5 +1,6 @@
 package io.github.ubiquitous.ai;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.process.CapturingProcessHandler;
 import com.intellij.execution.process.ProcessOutput;
@@ -54,7 +55,7 @@ public final class AiClient {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         String prompt = Prompt.user(request, glossary.relevant(request), glossary.terms().size());
         if (settings.provider == Provider.CODEX) {
-            return new Names(correct(parse(runCodex(settings, Prompt.ALL + "\n도구나 명령은 실행하지 말고 바로 답한다.", Prompt.SCHEMA,
+            return new Names(correct(parse(runCodex(settings, Prompt.all() + "\nAnswer right away without running tools or commands.", Prompt.SCHEMA,
                     prompt, null, indicator), glossary), request, glossary), true);
         }
         ClaudeSession.Spec spec = namesSpec(settings);
@@ -81,9 +82,9 @@ public final class AiClient {
         NamingRequest search = new NamingRequest(request.kind(), request.currentName(),
                 request.intent() + "\n" + recommended, request.language(), request.fileName(), request.code(), request.focus());
         String prompt = Prompt.user(request, glossary.relevant(search), glossary.terms().size())
-                + "\n추천한 이름: " + recommended + "\n";
+                + "\nRecommended names: " + recommended + "\n";
         ClaudeSession session = ClaudeSession.start(new ClaudeSession.Spec(
-                Cli.resolve(Provider.CLAUDE, settings.claudePath), settings.claudeModel, Prompt.DETAILS, Prompt.SCHEMA));
+                Cli.resolve(Provider.CLAUDE, settings.claudePath), settings.claudeModel, Prompt.details(), Prompt.SCHEMA));
         return parse(session.ask(prompt, indicator), glossary);
     }
 
@@ -91,10 +92,10 @@ public final class AiClient {
     public static String edit(Path dir, String prompt, ProgressIndicator indicator) throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         if (settings.provider == Provider.CODEX) {
-            return runCodex(settings, Prompt.EDIT, Prompt.EDIT_SCHEMA, prompt, dir, indicator);
+            return runCodex(settings, Prompt.edit(), Prompt.EDIT_SCHEMA, prompt, dir, indicator);
         }
         return ClaudeSession.startEditing(new ClaudeSession.Spec(Cli.resolve(Provider.CLAUDE, settings.claudePath),
-                settings.claudeModel, Prompt.EDIT, Prompt.EDIT_SCHEMA), dir).ask(prompt, indicator);
+                settings.claudeModel, Prompt.edit(), Prompt.EDIT_SCHEMA), dir).ask(prompt, indicator);
     }
 
     /** 보내지 않은 용어의 비권장 표현을 AI가 썼을 수 있으므로 전체 사전으로 다시 확인한다. */
@@ -151,10 +152,10 @@ public final class AiClient {
                             editDir == null ? workDir : editDir).withInput(input.toFile()))
                     .runProcessWithProgressIndicator(indicator, editDir == null ? CODEX_TIMEOUT_MS : CODEX_EDIT_TIMEOUT_MS);
             if (output.isCancelled()) throw new ProcessCanceledException();
-            if (output.isTimeout()) throw new ExecutionException("Codex 응답 시간이 초과되었습니다.");
+            if (output.isTimeout()) throw new ExecutionException(Texts.get("ai.timeout", "Codex"));
             if (output.getExitCode() != 0 || !Files.exists(answer)) {
-                throw new ExecutionException("Codex 실행 실패 (종료 코드 " + output.getExitCode() + "): "
-                        + Cli.tail(output.getStderr().isBlank() ? output.getStdout() : output.getStderr()));
+                throw new ExecutionException(Texts.get("ai.codex.failed", output.getExitCode(),
+                        Cli.tail(output.getStderr().isBlank() ? output.getStdout() : output.getStderr())));
             }
             return Files.readString(answer);
         } catch (IOException e) {

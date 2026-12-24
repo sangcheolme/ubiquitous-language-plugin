@@ -1,5 +1,6 @@
 package io.github.ubiquitous.action;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.codeInsight.TargetElementUtil;
 import com.intellij.lang.LanguageNamesValidation;
 import com.intellij.openapi.command.WriteCommandAction;
@@ -111,7 +112,7 @@ final class NamingTarget {
             return true;
         }
         if (!range.isValid()) return false;
-        WriteCommandAction.runWriteCommandAction(project, "추천 이름 입력", null,
+        WriteCommandAction.runWriteCommandAction(project, Texts.get("command.insert"), null,
                 () -> range.getDocument().replaceString(range.getStartOffset(), range.getEndOffset(), name), file);
         return true;
     }

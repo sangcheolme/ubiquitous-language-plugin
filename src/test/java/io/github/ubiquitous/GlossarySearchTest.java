@@ -140,7 +140,7 @@ public class GlossarySearchTest {
     public static List<Term> large(int size) {
         List<Term> core = core();
         List<Term> result = new ArrayList<>(core);
-        List<String[]> bases = new ArrayList<>(core.stream().map(term -> new String[]{term.korean(), term.english()}).toList());
+        List<String[]> bases = new ArrayList<>(core.stream().map(term -> new String[]{term.word(), term.code()}).toList());
         for (String base : MODIFIERS.split(",")) bases.add(base.split(" "));
         Set<String> seen = new HashSet<>();
         String[] suffixes = SUFFIXES.split(",");
@@ -202,7 +202,7 @@ public class GlossarySearchTest {
                 searching += System.nanoTime() - start;
                 assertEquals(100, picked.size());
                 chars = Math.max(chars, picked.stream().mapToInt(t -> t.toString().length()).sum());
-                int rank = picked.stream().map(Term::korean).toList().indexOf(cells[1]);
+                int rank = picked.stream().map(Term::word).toList().indexOf(cells[1]);
                 int[] count = found.computeIfAbsent(cells[0], key -> new int[3]);
                 count[0]++;
                 if (rank >= 0) count[1]++;

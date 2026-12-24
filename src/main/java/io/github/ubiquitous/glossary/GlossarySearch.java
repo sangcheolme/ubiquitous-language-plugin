@@ -15,13 +15,13 @@ import java.util.stream.IntStream;
 
 /**
  * 대상과 글자가 겹치는 용어를 찾는다. 드문 단어가 겹칠수록, 용어 이름 전체가 겹칠수록 점수가 높다.
- * 한국어는 조사와 어미가 붙으므로 두 글자씩 나누어 비교한다.
+ * 한국어는 조사와 어미가 붙고 일본어와 중국어는 띄어 쓰지 않으므로, 대소문자가 없는 글자는 두 글자씩 나누어 비교한다.
  */
 final class GlossarySearch {
 
     private static final double DESCRIPTION = 0.35;
     private static final double CODE = 0.3;
-    private static final Pattern WORD = Pattern.compile("[가-힣]+|[A-Z]+(?![a-z])|[A-Z]?[a-z]+");
+    private static final Pattern WORD = Pattern.compile("\\p{Lo}[\\p{Lo}\\p{Lm}\\p{M}]*|\\p{Lu}+(?!\\p{Ll})|\\p{Lu}?\\p{Ll}+");
     /** 어느 코드에나 나와 대상을 구별해 주지 못하는 예약어. */
     private static final Set<String> KEYWORDS = Set.of("abstract", "boolean", "class", "const", "def", "double",
             "else", "enum", "extend", "extends", "final", "float", "for", "fun", "function", "if", "implements",
@@ -45,7 +45,7 @@ final class GlossarySearch {
         for (int i = 0; i < terms.size(); i++) {
             Term term = terms.get(i);
             Set<String> all = new HashSet<>();
-            List<String> names = new ArrayList<>(List.of(term.korean(), term.english()));
+            List<String> names = new ArrayList<>(List.of(term.word(), term.code()));
             names.addAll(List.of(term.avoid().split("[,/]")));
             for (String name : names) addField(tokens, owners, all, i, name, false);
             addField(tokens, owners, all, i, term.description(), true);
@@ -112,7 +112,7 @@ final class GlossarySearch {
         Set<String> result = new HashSet<>();
         WORD.matcher(text).results().forEach(match -> {
             String word = match.group().toLowerCase();
-            if (word.charAt(0) < '가') {
+            if (!Character.isIdeographic(word.codePointAt(0)) && Character.getType(word.charAt(0)) != Character.OTHER_LETTER) {
                 if (word.length() > 1) result.add(singular(word));
                 return;
             }

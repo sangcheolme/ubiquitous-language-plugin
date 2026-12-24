@@ -1,5 +1,6 @@
 package io.github.ubiquitous.action;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.codeInsight.completion.PlainPrefixMatcher;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
@@ -68,7 +69,7 @@ public final class RenameRecommender {
         // IDE가 기본 안내문을 넣은 뒤에 바꾼다
         update(lookup, () -> {
             if (lookup.isCalculating()) {
-                message(lookup, AiSettings.getInstance().getState().provider + "가 이름을 추천하는 중…");
+                message(lookup, Texts.get("rename.loading", AiSettings.getInstance().getState().provider));
             }
         });
         ApplicationManager.getApplication().executeOnPooledThread(() -> load(project, lookup, target, indicator));
@@ -89,7 +90,7 @@ public final class RenameRecommender {
         } catch (ExecutionException e) {
             update(lookup, () -> {
                 lookup.setCalculating(false);
-                message(lookup, "AI 추천을 가져오지 못했습니다");
+                message(lookup, Texts.get("rename.failed"));
                 lookup.refreshUi(false, false);
                 // Rename은 자주 쓰므로 자세한 알림은 한 번만 띄운다
                 if (project.getUserData(ERROR_SHOWN) != null) return;
@@ -106,11 +107,11 @@ public final class RenameRecommender {
         Set<LookupElement> added = new HashSet<>();
         for (String name : names) {
             if (!shown.add(name)) continue;
-            LookupElement item = LookupElementBuilder.create(name).withIcon(RenameMarks.ICON).withTypeText(RenameMarks.AI);
+            LookupElement item = LookupElementBuilder.create(name).withIcon(RenameMarks.ICON).withTypeText(RenameMarks.ai());
             added.add(item);
             lookup.addItem(item, new PlainPrefixMatcher(""));
         }
-        message(lookup, added.isEmpty() ? "더 추천할 이름이 없습니다" : "AI 추천은 용어 사전을 기준으로 만들었습니다");
+        message(lookup, added.isEmpty() ? Texts.get("rename.empty") : Texts.get("rename.done"));
         lookup.addLookupListener(new LookupListener() {
             @Override
             public void itemSelected(@NotNull LookupEvent event) {
@@ -141,14 +142,14 @@ public final class RenameRecommender {
         project.putUserData(QUESTION_SHOWN, true);
         AiSettings.Data settings = AiSettings.getInstance().getState();
         NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language Question")
-                .createNotification("Rename 목록에서 AI 추천을 받을까요?",
-                        "⇧F6마다 용어 사전과 주변 코드를 " + settings.provider + "로 보내고<br>계정 사용량을 씁니다.", NotificationType.INFORMATION)
-                .addAction(NotificationAction.createSimpleExpiring("켜기", () -> {
+                .createNotification(Texts.get("rename.question"),
+                        Texts.get("rename.question.detail", settings.provider), NotificationType.INFORMATION)
+                .addAction(NotificationAction.createSimpleExpiring(Texts.get("rename.on"), () -> {
                     settings.renameAi = true;
                     settings.renameAiAnswered = true;
-                    SuggestNamesAction.notify(project, "다음 ⇧F6부터 AI 추천이 목록에 나옵니다.", NotificationType.INFORMATION);
+                    SuggestNamesAction.notify(project, Texts.get("rename.enabled"), NotificationType.INFORMATION);
                 }))
-                .addAction(NotificationAction.createSimpleExpiring("켜지 않기", () -> settings.renameAiAnswered = true))
+                .addAction(NotificationAction.createSimpleExpiring(Texts.get("rename.off"), () -> settings.renameAiAnswered = true))
                 .notify(project);
     }
 }

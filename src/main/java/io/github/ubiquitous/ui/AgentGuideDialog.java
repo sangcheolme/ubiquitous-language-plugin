@@ -1,5 +1,6 @@
 package io.github.ubiquitous.ui;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.ui.components.JBCheckBox;
@@ -22,14 +23,14 @@ public final class AgentGuideDialog extends DialogWrapper {
     public AgentGuideDialog(Project project) {
         super(project);
         for (AgentGuide.Target target : AgentGuide.targets(project)) {
-            String state = target.added() ? "이미 추가됨" : target.exists() ? "파일 끝에 추가" : "새로 만듦";
+            String state = target.added() ? Texts.get("guide.added") : target.exists() ? Texts.get("guide.append") : Texts.get("guide.create");
             JBCheckBox box = new JBCheckBox(target.file() + " (" + target.agents() + ") - " + state, target.recommended());
             box.setEnabled(!target.added());
             box.addActionListener(event -> update());
             files.put(target.file(), box);
         }
-        setTitle("에이전트 지침 추가");
-        setOKButtonText("추가");
+        setTitle(Texts.get("guide.title"));
+        setOKButtonText(Texts.get("guide.ok"));
         init();
         update();
     }
@@ -45,14 +46,14 @@ public final class AgentGuideDialog extends DialogWrapper {
 
     @Override
     protected JComponent createCenterPanel() {
-        JBTextArea text = new JBTextArea(AgentGuide.TEXT.strip(), 5, 60);
+        JBTextArea text = new JBTextArea(AgentGuide.text().strip(), 5, 60);
         text.setEditable(false);
         text.setLineWrap(true);
         text.setBorder(JBUI.Borders.empty(6));
         FormBuilder form = FormBuilder.createFormBuilder()
-                .addLabeledComponent("아래 문장을 프로젝트의 지침 파일에 넣습니다.", new JBScrollPane(text), true);
+                .addLabeledComponent(Texts.get("guide.message"), new JBScrollPane(text), true);
         files.values().forEach(form::addComponent);
-        return form.addTooltip("IDE 밖에서 실행한 에이전트는 Settings > Tools > MCP Server를 켜고 연결해야 도구를 쓸 수 있습니다.")
+        return form.addTooltip(Texts.get("guide.hint"))
                 .getPanel();
     }
 }

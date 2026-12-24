@@ -1,5 +1,6 @@
 package io.github.ubiquitous.settings;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.project.Project;
 import com.intellij.ui.components.JBTextField;
@@ -19,16 +20,16 @@ public final class GlossaryConfigurable implements Configurable {
 
     @Override
     public String getDisplayName() {
-        return "용어 사전 파일";
+        return Texts.get("settings.glossary.title");
     }
 
     @Override
     public JComponent createComponent() {
         path = new JBTextField();
-        path.getEmptyText().setText("비워 두면 프로젝트 루트와 docs 폴더에서 찾음");
+        path.getEmptyText().setText(Texts.get("settings.glossary.auto"));
         return FormBuilder.createFormBuilder()
-                .addLabeledComponent("파일 경로:", path)
-                .addTooltip("프로젝트 기준 상대 경로 또는 절대 경로. 예: docs/용어사전.md")
+                .addLabeledComponent(Texts.get("settings.glossary.path"), path)
+                .addTooltip(Texts.get("settings.glossary.hint"))
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
     }

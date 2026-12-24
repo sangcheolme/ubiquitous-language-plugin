@@ -25,11 +25,11 @@ final class GlossaryTools {
         List<Term> found = all.size() <= LIMIT ? all
                 : glossary.search(new NamingRequest("", "", text, "", "", "", ""), LIMIT);
         if (found.isEmpty()) {
-            return "No matching term among " + all.size() + " terms. Try again with synonyms in Korean or English. "
+            return "No matching term among " + all.size() + " terms. Try again with synonyms, also in the language of the glossary. "
                     + "If the concept is really missing, tell the user which term could be added.";
         }
-        StringBuilder answer = new StringBuilder("Use the English spelling of these terms in names. "
-                + "Never use a word marked 비권장. Ignore terms that are not related.\n");
+        StringBuilder answer = new StringBuilder("Use the spelling after '=' in names. "
+                + "Never use a word marked 'avoid'. Ignore terms that are not related.\n");
         for (Term term : found) answer.append(term.toLine()).append('\n');
         return answer.toString();
     }

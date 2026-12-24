@@ -1,5 +1,6 @@
 package io.github.ubiquitous.ui;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.ValidationInfo;
@@ -16,6 +17,8 @@ import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
 import io.github.ubiquitous.ai.NamingRequest;
 import io.github.ubiquitous.ai.Suggestion;
+import io.github.ubiquitous.glossary.GlossaryMarkdown;
+import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -37,10 +40,11 @@ import java.util.stream.Collectors;
 /** 위에서는 적용할 이름을 고르고, 아래에서는 사전에 추가할 용어를 고르고 다듬는다. */
 public final class SuggestionDialog extends DialogWrapper {
 
+    private final GlossaryService glossary;
     private final CollectionListModel<Suggestion.Name> nameModel;
     private final JBList<Suggestion.Name> names;
     private final JBLabel termMessage = new JBLabel();
-    private final JBCheckBox applyName = new JBCheckBox("선택한 이름 적용", true);
+    private final JBCheckBox applyName = new JBCheckBox(Texts.get("dialog.apply.name"), true);
     private final DefaultTableModel terms;
     private final JBTable termTable;
     private final Set<String> known = new HashSet<>();
@@ -50,6 +54,7 @@ public final class SuggestionDialog extends DialogWrapper {
     /** 이름을 기다리는 상태로 만든다. 도착하면 {@link #showNames}로 채운다. */
     public SuggestionDialog(Project project, NamingRequest request, String provider) {
         super(project);
+        glossary = GlossaryService.getInstance(project);
 
         nameModel = new CollectionListModel<>();
         names = new JBList<>(nameModel);
@@ -58,10 +63,11 @@ public final class SuggestionDialog extends DialogWrapper {
         names.getEmptyText().setText("");
         applyName.setEnabled(false);
         namesPanel.add(new JBScrollPane(names), BorderLayout.CENTER);
-        namesPanel.setLoadingText(provider + "가 이름을 추천하는 중…");
+        namesPanel.setLoadingText(Texts.get("rename.loading", provider));
         namesPanel.startLoading();
 
-        terms = new DefaultTableModel(new Object[]{"추가", "한국어", "영어", "설명", "제안 이유"}, 0) {
+        terms = new DefaultTableModel(new Object[]{Texts.get("status.add"), title(GlossaryMarkdown.TERM),
+                title(GlossaryMarkdown.CODE), title(GlossaryMarkdown.DESCRIPTION), Texts.get("dialog.column.reason")}, 0) {
             @Override
             public Class<?> getColumnClass(int column) {
                 return column == 0 ? Boolean.class : String.class;
@@ -80,15 +86,19 @@ public final class SuggestionDialog extends DialogWrapper {
             termTable.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(widths[i]));
         }
 
-        termMessage.setText("이름을 추천받은 뒤 추가할 용어를 확인합니다.");
-        setTitle(request.currentName().isEmpty() ? "이름 추천" : "이름 추천: " + request.currentName());
-        setOKButtonText("적용");
+        termMessage.setText(Texts.get("dialog.wait"));
+        setTitle(Texts.get("dialog.title") + (request.currentName().isEmpty() ? "" : ": " + request.currentName()));
+        setOKButtonText(Texts.get("dialog.apply"));
         init();
         setOKActionEnabled(false);
     }
 
-    public void showNames(Suggestion suggestion, List<Term> glossary, boolean loadingDetails) {
-        glossary.forEach(term -> known.add(term.korean()));
+    private String title(String column) {
+        return glossary.title(column);
+    }
+
+    public void showNames(Suggestion suggestion, List<Term> glossaryTerms, boolean loadingDetails) {
+        glossaryTerms.forEach(term -> known.add(term.word()));
         namesPanel.stopLoading();
         nameModel.add(suggestion.names());
         names.setSelectedIndex(0);
@@ -97,7 +107,7 @@ public final class SuggestionDialog extends DialogWrapper {
         setOKActionEnabled(true);
         if (loadingDetails) {
             termMessage.setIcon(new AnimatedIcon.Default());
-            termMessage.setText("추천 이유와 추가할 용어를 확인하는 중입니다. 기다리지 않고 바로 적용해도 됩니다.");
+            termMessage.setText(Texts.get("dialog.details"));
         } else {
             showTerms(suggestion.newTerms());
         }
@@ -132,19 +142,19 @@ public final class SuggestionDialog extends DialogWrapper {
 
     public void showDetailsError(String message) {
         termMessage.setIcon(null);
-        termMessage.setText("추천 이유와 추가할 용어를 가져오지 못했습니다. 이름은 적용할 수 있습니다.");
+        termMessage.setText(Texts.get("dialog.details.failed"));
         termMessage.setToolTipText(message);
     }
 
     private void showTerms(List<Suggestion.NewTerm> newTerms) {
         for (Suggestion.NewTerm term : newTerms) {
-            proposed.add(term.korean());
+            proposed.add(term.word());
             // 사전은 팀의 합의이므로 기본값은 추가하지 않음이다
-            terms.addRow(new Object[]{false, term.korean(), term.english(), term.description(), term.reason()});
+            terms.addRow(new Object[]{false, term.word(), term.code(), term.description(), term.reason()});
         }
         termMessage.setIcon(null);
-        termMessage.setText(newTerms.isEmpty() ? "용어 사전에 추가할 개념이 없습니다."
-                : "용어 사전에 없는 개념입니다. 추가할 용어를 선택하세요. 셀을 눌러 고칠 수 있습니다.");
+        termMessage.setText(newTerms.isEmpty() ? Texts.get("dialog.no.terms")
+                : Texts.get("dialog.new.terms"));
     }
 
     @Override
@@ -166,8 +176,8 @@ public final class SuggestionDialog extends DialogWrapper {
     @Override
     protected @Nullable ValidationInfo doValidate() {
         for (Term term : selectedTerms()) {
-            if (term.korean().isBlank() || term.english().isBlank()) {
-                return new ValidationInfo("추가할 용어에는 한국어와 영어가 모두 필요합니다.", termTable);
+            if (term.word().isBlank() || term.code().isBlank()) {
+                return new ValidationInfo(Texts.get("dialog.incomplete", title(GlossaryMarkdown.TERM), title(GlossaryMarkdown.CODE)), termTable);
             }
         }
         return null;
@@ -201,9 +211,9 @@ public final class SuggestionDialog extends DialogWrapper {
             // AI의 주장을 그대로 믿지 않고 실제 사전과 대조해 표시한다
             List<String> inGlossary = value.terms().stream().filter(known::contains).toList();
             List<String> isNew = value.terms().stream().filter(proposed::contains).toList();
-            if (!inGlossary.isEmpty()) append("  사전: " + String.join(", ", inGlossary));
+            if (!inGlossary.isEmpty()) append("  " + Texts.get("dialog.known", String.join(", ", inGlossary)));
             if (!isNew.isEmpty()) {
-                append("  신규: " + String.join(", ", isNew), SimpleTextAttributes.ERROR_ATTRIBUTES);
+                append("  " + Texts.get("dialog.new", String.join(", ", isNew)), SimpleTextAttributes.ERROR_ATTRIBUTES);
             }
             append("  " + value.reason(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
             setToolTipText(value.reason());

@@ -8,12 +8,12 @@ import java.util.Map;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
-/** AI 없이 사전만으로 이름 후보를 만든다. 이름 속의 비권장 표현과 한국어 용어를 사전의 영어 표기로 바꾼다. */
+/** AI 없이 사전만으로 이름 후보를 만든다. 이름 속의 비권장 표현과 팀의 용어를 사전의 코드 이름으로 바꾼다. */
 public final class GlossaryNames {
 
-    private static final Pattern WORD = Pattern.compile("[가-힣]+|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+");
+    private static final Pattern WORD = Pattern.compile("\\p{Lo}[\\p{Lo}\\p{Lm}\\p{M}]*|\\p{Lu}+(?!\\p{Ll})|\\p{Lu}?\\p{Ll}+|[0-9]+");
 
-    /** standard는 사전의 영어 표기 자체를 뜻하며, 다른 용어의 비권장 표현과 겹쳐도 바꾸지 않게 한다. */
+    /** standard는 사전의 코드 이름 자체를 뜻하며, 다른 용어의 비권장 표현과 겹쳐도 바꾸지 않게 한다. */
     private record Replacement(List<String> from, List<String> to, boolean standard, Term term) {
     }
 
@@ -23,10 +23,10 @@ public final class GlossaryNames {
     GlossaryNames(List<Term> glossary) {
         for (Term term : glossary) {
             // employee.id 같은 필드 경로나 enum 상수는 이름의 일부로 끼워 넣을 수 없다
-            if (!term.english().matches("[A-Za-z]*[a-z][A-Za-z0-9]*")) continue;
-            List<String> to = words(term.english());
-            add(term.english(), to, true, term);
-            add(term.korean(), to, false, term);
+            if (!term.code().matches("[A-Za-z]*[a-z][A-Za-z0-9]*")) continue;
+            List<String> to = words(term.code());
+            add(term.code(), to, true, term);
+            add(term.word(), to, false, term);
             for (String avoid : term.avoid().replaceAll("\\([^)]*\\)", "").split("[,/]")) {
                 add(avoid, to, false, term);
             }
@@ -40,7 +40,7 @@ public final class GlossaryNames {
     }
 
     private void add(String from, List<String> to, boolean standard, Term term) {
-        List<String> words = words(from.replaceAll("(?<=[가-힣])\\s+(?=[가-힣])", ""));
+        List<String> words = words(from.replaceAll("(?<=\\p{Lo})\\s+(?=\\p{Lo})", ""));
         if (words.isEmpty()) return;
         replacements.computeIfAbsent(words.getFirst(), key -> new ArrayList<>())
                 .add(new Replacement(words, to, standard, term));

@@ -1,5 +1,6 @@
 package io.github.ubiquitous.rename;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.codeInsight.lookup.Lookup;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementPresentation;
@@ -19,8 +20,11 @@ import java.util.Map;
 /** Rename 목록에서 플러그인이 더한 이름에 아이콘과 출처를 붙인다. 내부 API인 ItemPresentationCustomizer는 여기서만 쓴다. */
 public final class RenameMarks implements LookupManagerListener {
 
-    public static final String AI = "AI 추천";
     public static final Icon ICON = IconLoader.getIcon("/icons/suggestion.svg", RenameMarks.class);
+
+    public static String ai() {
+        return Texts.get("rename.mark.ai");
+    }
 
     @Override
     public void activeLookupChanged(@Nullable Lookup oldLookup, @Nullable Lookup newLookup) {
@@ -32,7 +36,7 @@ public final class RenameMarks implements LookupManagerListener {
         if (element == null) return;
         lookup.addPresentationCustomizer(new Marker(offer.origins()));
         // 이미 받아 둔 추천이 있으면 다시 요청하지 않는다
-        if (!offer.origins().containsValue(AI)) RenameRecommender.start(lookup, element);
+        if (!offer.origins().containsValue(ai())) RenameRecommender.start(lookup, element);
     }
 
     record Marker(Map<String, String> origins) implements LookupCellRenderer.ItemPresentationCustomizer {

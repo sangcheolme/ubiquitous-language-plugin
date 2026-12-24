@@ -1,5 +1,6 @@
 package io.github.ubiquitous.ui;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /** 파일의 열을 사전의 열과 연결하고, 사전이 어떻게 바뀔지 미리 보여 준다. */
 final class ImportDialog extends DialogWrapper {
@@ -37,35 +39,37 @@ final class ImportDialog extends DialogWrapper {
         }
     }
 
-    private static final Target NONE = new Target("", "가져오지 않음");
-
     private final List<Sheet> sheets;
     private final List<Term> terms;
     private final List<String> columns;
     private final ComboBox<String> sheet;
     private final List<ComboBox<Target>> mapping = new ArrayList<>();
     private final JPanel mappingPanel = new JPanel(new BorderLayout());
-    private final JBCheckBox overwrite = new JBCheckBox("이미 있는 용어는 파일의 값으로 고치기 (빈 칸은 무시)");
+    private final JBCheckBox overwrite = new JBCheckBox(Texts.get("import.overwrite"));
     private final JBLabel summary = new JBLabel();
-    private final DefaultTableModel model = new DefaultTableModel(new Object[]{"행", "결과", "한국어", "영어", "내용"}, 0) {
+    private final DefaultTableModel model = new DefaultTableModel() {
         @Override
         public boolean isCellEditable(int row, int column) {
             return false;
         }
     };
+    private final UnaryOperator<String> titles;
     private ImportPlan plan;
 
-    ImportDialog(Project project, List<Sheet> sheets, List<Term> terms, List<String> columns) {
+    ImportDialog(Project project, List<Sheet> sheets, List<Term> terms, List<String> columns, UnaryOperator<String> titles) {
         super(project);
         this.sheets = sheets;
         this.terms = terms;
         this.columns = columns;
+        this.titles = titles;
+        model.setColumnIdentifiers(new Object[]{Texts.get("import.row"), Texts.get("import.result"),
+                titles.apply(GlossaryMarkdown.TERM), titles.apply(GlossaryMarkdown.CODE), Texts.get("import.detail")});
         sheet = new ComboBox<>(sheets.stream().map(Sheet::name).toArray(String[]::new));
         for (int i = sheets.size() - 1; i >= 0; i--) if (sheets.get(i).hasGlossary()) sheet.setSelectedIndex(i);
         sheet.addActionListener(event -> showSheet());
         overwrite.addActionListener(event -> update());
-        setTitle("용어 가져오기");
-        setOKButtonText("가져오기");
+        setTitle(Texts.get("command.import"));
+        setOKButtonText(Texts.get("import.ok"));
         showSheet();
         init();
     }
@@ -75,24 +79,25 @@ final class ImportDialog extends DialogWrapper {
     }
 
     private void showSheet() {
-        List<String> titles = selected().rows().get(selected().header());
-        List<String> names = GlossaryMarkdown.columnNames(titles.stream().map(String::strip).toList());
+        List<String> headers = selected().rows().get(selected().header());
+        List<String> names = GlossaryMarkdown.columnNames(headers.stream().map(String::strip).toList());
         mapping.clear();
         FormBuilder form = FormBuilder.createFormBuilder();
         Set<String> used = new HashSet<>();
-        for (int i = 0; i < titles.size(); i++) {
-            String title = titles.get(i).replaceAll("\\s+", " ").strip();
+        for (int i = 0; i < headers.size(); i++) {
+            String title = headers.get(i).replaceAll("\\s+", " ").strip();
             ComboBox<Target> targets = new ComboBox<>();
-            targets.addItem(NONE);
-            for (String column : columns) targets.addItem(new Target(column, column));
-            if (!title.isEmpty() && !columns.contains(title)) targets.addItem(new Target(title, "새 열: " + title));
+            targets.addItem(new Target("", Texts.get("import.none")));
+            for (String column : columns) targets.addItem(new Target(column, titles.apply(column)));
+            if (!title.isEmpty() && !columns.contains(title)
+                    && columns.stream().noneMatch(column -> titles.apply(column).equals(title))) targets.addItem(new Target(title, Texts.get("import.new.column", title)));
             String name = names.get(i).replaceAll("\\s+", " ");
             for (int j = 1; j < targets.getItemCount(); j++) {
                 if (targets.getItemAt(j).name().equals(name) && used.add(name)) targets.setSelectedIndex(j);
             }
             targets.addActionListener(event -> update());
             mapping.add(targets);
-            form.addLabeledComponent((title.isEmpty() ? "(제목 없음 " + (i + 1) + "열)" : title) + " →", targets);
+            form.addLabeledComponent((title.isEmpty() ? Texts.get("import.untitled", i + 1) : title) + " →", targets);
         }
         mappingPanel.removeAll();
         mappingPanel.add(form.getPanel(), BorderLayout.NORTH);
@@ -114,22 +119,31 @@ final class ImportDialog extends DialogWrapper {
         } else {
             plan = ImportPlan.of(terms, selected(), names(), overwrite.isSelected());
             for (ImportPlan.Row row : plan.rows()) {
-                model.addRow(new Object[]{row.number(), row.status(), row.term().korean(), row.term().english(), row.detail()});
+                model.addRow(new Object[]{row.number(), row.status(), row.term().word(), row.term().code(), detail(row)});
             }
             List<String> counts = new ArrayList<>();
-            for (Status status : Status.values()) if (plan.count(status) > 0) counts.add(status + " " + plan.count(status) + "개");
-            summary.setText(counts.isEmpty() ? "가져올 용어가 없습니다." : String.join(", ", counts));
+            for (Status status : Status.values()) if (plan.count(status) > 0) counts.add(Texts.get("import.count", status, plan.count(status)));
+            summary.setText(counts.isEmpty() ? Texts.get("import.empty") : String.join(", ", counts));
         }
         setOKActionEnabled(plan != null && plan.count(Status.ADD) + plan.count(Status.CHANGE) > 0);
     }
 
+    private String detail(ImportPlan.Row row) {
+        if (row.changes().isEmpty()) return row.reason();
+        List<String> details = new ArrayList<>();
+        row.changes().forEach((column, value) -> {
+            String before = row.existing().get(column);
+            details.add(titles.apply(column) + ": " + (before.isEmpty() ? Texts.get("import.blank") : before) + " → " + value);
+        });
+        return String.join(", ", details);
+    }
+
     private String problem() {
         List<String> names = names().stream().filter(name -> !name.isEmpty()).toList();
-        for (String required : List.of(GlossaryMarkdown.KOREAN, GlossaryMarkdown.ENGLISH)) {
-            if (!names.contains(required)) return "'" + required + "'에 연결할 열을 고르세요.";
-        }
+        // 코드 이름은 영어로 적은 용어에서 만들 수 있으므로, 없으면 행마다 판단한다
+        if (!names.contains(GlossaryMarkdown.TERM)) return Texts.get("import.choose", titles.apply(GlossaryMarkdown.TERM));
         Set<String> seen = new HashSet<>();
-        for (String name : names) if (!seen.add(name)) return "두 개 이상의 열이 '" + name + "'에 연결되어 있습니다.";
+        for (String name : names) if (!seen.add(name)) return Texts.get("import.twice", titles.apply(name));
         return null;
     }
 
@@ -155,8 +169,8 @@ final class ImportDialog extends DialogWrapper {
         JBScrollPane tableScroll = new JBScrollPane(table);
         tableScroll.setPreferredSize(JBUI.size(780, 260));
         FormBuilder form = FormBuilder.createFormBuilder();
-        if (sheets.size() > 1) form.addLabeledComponent("시트:", sheet);
-        return form.addComponent(new JBLabel("파일의 열을 사전의 어느 열에 넣을지 고르세요."))
+        if (sheets.size() > 1) form.addLabeledComponent(Texts.get("import.sheet"), sheet);
+        return form.addComponent(new JBLabel(Texts.get("import.message")))
                 .addComponent(mappingScroll).addComponent(overwrite).addVerticalGap(4).addComponent(summary)
                 .addComponentFillVertically(tableScroll, 4).getPanel();
     }

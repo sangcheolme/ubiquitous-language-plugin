@@ -1,5 +1,6 @@
 package io.github.ubiquitous.glossary;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.components.Service;
@@ -26,12 +27,12 @@ import java.util.function.UnaryOperator;
 @Service(Service.Level.PROJECT)
 public final class GlossaryService {
 
-    private static final String DEFAULT_FILE = "용어사전.md";
-    private static final List<String> NAME_HINTS = List.of("용어사전", "용어집", "glossary", "ubiquitous");
+    private static final List<String> NAME_HINTS = List.of("용어사전", "용어집", "glossary", "ubiquitous",
+            "用語集", "用語辞書", "术语表", "術語表", "glossar", "glosario");
 
     private static final Glossary EMPTY = new Glossary(List.of());
 
-    private record Cached(VirtualFile file, long stamp, Glossary glossary, List<String> columns) {
+    private record Cached(VirtualFile file, long stamp, Glossary glossary, List<String> columns, Map<String, String> titles) {
     }
 
     private final Project project;
@@ -77,7 +78,7 @@ public final class GlossaryService {
             }
             Glossary glossary = new Glossary(GlossaryMarkdown.parse(document.getText()));
             cached = new Cached(file, document.getModificationStamp(), glossary,
-                    GlossaryMarkdown.columns(document.getText()));
+                    GlossaryMarkdown.columns(document.getText()), GlossaryMarkdown.titles(document.getText()));
             return glossary;
         });
     }
@@ -87,6 +88,14 @@ public final class GlossaryService {
         glossary();
         Cached last = cached;
         return findFile() == null || last == null ? GlossaryMarkdown.columns("") : last.columns;
+    }
+
+    /** 화면에 보여 줄 열 제목. 사용자가 더한 열은 이름이 곧 제목이다. */
+    public String title(String column) {
+        glossary();
+        Cached last = cached;
+        Map<String, String> titles = findFile() == null || last == null ? GlossaryMarkdown.titles("") : last.titles;
+        return titles.getOrDefault(column, column);
     }
 
     public List<String> newTermColumns() {
@@ -100,27 +109,28 @@ public final class GlossaryService {
     /** EDT에서 호출한다. 자동 탐색으로 찾은 파일이 없으면 프로젝트 루트에 새로 만든다. */
     public void add(List<Term> terms) throws IOException {
         if (terms.isEmpty()) return;
-        write("용어 사전에 추가", markdown -> GlossaryMarkdown.append(markdown, terms));
+        write(Texts.get("command.add"), markdown -> GlossaryMarkdown.merge(markdown, List.of(), terms));
     }
 
-    /** 용어의 한 칸을 고친다. */
+    /** 용어의 한 칸을 고친다. 표에 없는 열이면 더한다. */
     public void update(Term term, String column, String value) throws IOException {
-        write("용어 수정", markdown -> GlossaryMarkdown.update(markdown, lineOf(markdown, term), column, value));
+        write(Texts.get("command.edit"), markdown -> GlossaryMarkdown.merge(markdown,
+                List.of(new GlossaryMarkdown.Edit(lineOf(markdown, term), column, value)), List.of()));
     }
 
     public void delete(List<Term> terms) throws IOException {
         if (terms.isEmpty()) return;
-        write("용어 삭제", markdown -> GlossaryMarkdown.delete(markdown,
+        write(Texts.get("command.delete"), markdown -> GlossaryMarkdown.delete(markdown,
                 terms.stream().map(term -> lineOf(markdown, term)).toList()));
     }
 
     /** 가져오기 한 번을 실행 취소 한 번으로 되돌릴 수 있게 묶는다. changes의 값은 열 이름과 새 값이다. */
     public void merge(Map<Term, Map<String, String>> changes, List<Term> newTerms) throws IOException {
-        write("용어 가져오기", markdown -> {
+        write(Texts.get("command.import"), markdown -> {
             // 미리보기를 보는 동안 파일이 바뀌었으면 엉뚱한 행을 고칠 수 있다
             Set<Term> current = new HashSet<>(GlossaryMarkdown.parse(markdown));
             if (!current.containsAll(changes.keySet())) {
-                throw new IllegalArgumentException("사전 파일이 바뀌었습니다. 다시 가져오세요.");
+                throw new IllegalArgumentException(Texts.get("error.changed.import"));
             }
             List<GlossaryMarkdown.Edit> edits = new ArrayList<>();
             changes.forEach((term, values) -> values.forEach((column, value) ->
@@ -130,16 +140,16 @@ public final class GlossaryService {
     }
 
     public void addColumn(String title) throws IOException {
-        write("열 추가", markdown -> GlossaryMarkdown.addColumn(markdown, title));
+        write(Texts.get("command.column"), markdown -> GlossaryMarkdown.addColumn(markdown, title));
     }
 
     /** 창에 보이는 줄 번호는 오래되었을 수 있으므로, 지금 파일에서 같은 용어인지 확인한다. */
     private static int lineOf(String markdown, Term term) {
         List<Term> terms = GlossaryMarkdown.parse(markdown);
         if (terms.contains(term)) return term.line();
-        List<Term> same = terms.stream().filter(other -> new Term(other.korean(), other.english(), other.description(),
+        List<Term> same = terms.stream().filter(other -> new Term(other.word(), other.code(), other.description(),
                 other.avoid(), term.line(), other.extras()).equals(term)).toList();
-        if (same.size() != 1) throw new IllegalArgumentException("사전 파일이 바뀌었습니다. 새로고침한 뒤 다시 시도하세요.");
+        if (same.size() != 1) throw new IllegalArgumentException(Texts.get("error.changed"));
         return same.getFirst().line();
     }
 
@@ -154,7 +164,7 @@ public final class GlossaryService {
         String configured = GlossarySettings.getInstance(project).path();
         VirtualFile current = findFile();
         if (current == null && !configured.isEmpty()) {
-            throw new IOException("설정한 용어 사전 파일을 찾을 수 없습니다: " + configured);
+            throw new IOException(Texts.get("error.file.missing", configured));
         }
         // git pull처럼 IDE 밖에서 바뀐 내용을 먼저 읽어야 저장할 때 충돌하지 않는다
         if (current != null) current.refresh(false, false);
@@ -163,12 +173,12 @@ public final class GlossaryService {
                 VirtualFile file = findFile();
                 if (file == null) {
                     VirtualFile root = ProjectUtil.guessProjectDir(project);
-                    if (root == null) throw new IOException("프로젝트 폴더를 찾을 수 없습니다.");
-                    file = root.createChildData(this, DEFAULT_FILE);
-                    file.setBinaryContent("# 용어 사전\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    if (root == null) throw new IOException(Texts.get("error.no.root"));
+                    file = root.createChildData(this, Texts.get("glossary.file"));
+                    file.setBinaryContent(("# " + Texts.get("glossary.heading") + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 }
                 Document document = FileDocumentManager.getInstance().getDocument(file);
-                if (document == null) throw new IOException("용어 사전 파일을 열 수 없습니다: " + file.getPath());
+                if (document == null) throw new IOException(Texts.get("error.glossary.open", file.getPath()));
                 document.setText(edit.apply(document.getText()));
                 FileDocumentManager.getInstance().saveDocument(document);
             });

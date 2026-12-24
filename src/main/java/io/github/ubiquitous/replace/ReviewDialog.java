@@ -1,5 +1,6 @@
 package io.github.ubiquitous.replace;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.diff.DiffContentFactory;
 import com.intellij.diff.DiffManager;
 import com.intellij.diff.DiffRequestPanel;
@@ -39,8 +40,8 @@ final class ReviewDialog extends DialogWrapper {
         files.addListSelectionListener(event -> showDiff());
         files.setCheckBoxListListener((index, value) -> setOKActionEnabled(!selected().isEmpty()));
         files.setSelectedIndex(0);
-        setTitle("용어 변경 확인");
-        setOKButtonText("적용");
+        setTitle(Texts.get("review.title"));
+        setOKButtonText(Texts.get("review.apply"));
         init();
     }
 
@@ -50,7 +51,7 @@ final class ReviewDialog extends DialogWrapper {
         DiffContentFactory contents = DiffContentFactory.getInstance();
         diff.setRequest(new SimpleDiffRequest(change.path(),
                 contents.create(project, change.before(), change.file().getFileType()),
-                contents.create(project, change.after(), change.file().getFileType()), "현재", "바뀐 내용"));
+                contents.create(project, change.after(), change.file().getFileType()), Texts.get("review.before"), Texts.get("review.after")));
     }
 
     List<ProjectCopy.Change> selected() {
@@ -67,11 +68,11 @@ final class ReviewDialog extends DialogWrapper {
         panel.add(splitter, BorderLayout.CENTER);
         List<String> notes = new ArrayList<>();
         if (!result.leftovers().isEmpty()) {
-            notes.add("⚠ 이전 용어가 설명 없이 남아 있습니다. 적용하면 코드가 맞지 않을 수 있으니 확인하세요.");
+            notes.add(Texts.get("review.left"));
             result.leftovers().forEach(line -> notes.add("- " + line));
         }
         if (!result.skipped().isEmpty()) {
-            notes.add("AI가 이전 용어를 남겨 둔 곳");
+            notes.add(Texts.get("review.kept"));
             result.skipped().forEach(line -> notes.add("- " + line));
         }
         if (!notes.isEmpty()) {

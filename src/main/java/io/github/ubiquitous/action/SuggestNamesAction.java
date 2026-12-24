@@ -1,5 +1,6 @@
 package io.github.ubiquitous.action;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.execution.ExecutionException;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnAction;
@@ -45,6 +46,8 @@ public final class SuggestNamesAction extends AnAction {
 
     @Override
     public void update(@NotNull AnActionEvent event) {
+        // plugin.xml의 문구는 IDE 언어만 따르므로, 설정에서 고른 언어로 다시 적는다
+        event.getPresentation().setText(Texts.get("action.UbiquitousLanguage.SuggestNames.text"));
         event.getPresentation().setEnabledAndVisible(event.getProject() != null
                 && event.getData(CommonDataKeys.EDITOR) != null && event.getData(CommonDataKeys.PSI_FILE) != null);
     }
@@ -56,22 +59,22 @@ public final class SuggestNamesAction extends AnAction {
         PsiFile file = event.getData(CommonDataKeys.PSI_FILE);
         if (project == null || editor == null || file == null) return;
         if (DumbService.isDumb(project)) {
-            notify(project, "인덱싱이 끝난 뒤 다시 실행하세요.", NotificationType.INFORMATION);
+            notify(project, Texts.get("suggest.dumb"), NotificationType.INFORMATION);
             return;
         }
         PsiDocumentManager.getInstance(project).commitAllDocuments();
 
         PsiElement element = NamingTarget.findElement(editor);
         if (element != null && !element.isWritable()) {
-            notify(project, "라이브러리나 읽기 전용 파일에 선언된 이름은 바꿀 수 없습니다.", NotificationType.WARNING);
+            notify(project, Texts.get("suggest.readonly"), NotificationType.WARNING);
             return;
         }
         String intent = "";
         if (element == null) {
             String selected = editor.getSelectionModel().getSelectedText();
             intent = selected != null && !selected.isBlank() ? selected.strip()
-                    : Messages.showInputDialog(project, "어떤 대상의 이름이 필요한가요?\n예: 회원이 강의를 신청하는 메서드",
-                    "용어 사전으로 이름 추천", null);
+                    : Messages.showInputDialog(project, Texts.get("suggest.ask"),
+                    Texts.get("action.UbiquitousLanguage.SuggestNames.text"), null);
             if (intent == null || intent.isBlank()) return;
         }
         request(project, NamingTarget.of(project, editor, file, element, intent));
@@ -95,11 +98,11 @@ public final class SuggestNamesAction extends AnAction {
         }
         String name = dialog.selectedName();
         if (name != null && !target.apply(name)) {
-            notify(project, "코드가 바뀌어 이름을 적용하지 못했습니다: " + name, NotificationType.WARNING);
+            notify(project, Texts.get("suggest.stale", name), NotificationType.WARNING);
         }
         if (!terms.isEmpty()) {
-            notify(project, "용어 사전에 추가했습니다: "
-                    + String.join(", ", terms.stream().map(Term::korean).toList()), NotificationType.INFORMATION);
+            notify(project, Texts.get("suggest.added",
+                    String.join(", ", terms.stream().map(Term::word).toList())), NotificationType.INFORMATION);
         }
     }
 
@@ -125,7 +128,7 @@ public final class SuggestNamesAction extends AnAction {
         }
         List<Suggestion.NewTerm> newTerms = answer.suggestion().newTerms();
         if (names.isEmpty() && newTerms.isEmpty()) {
-            fail(project, dialog, "추천할 이름을 찾지 못했습니다.", NotificationType.INFORMATION);
+            fail(project, dialog, Texts.get("suggest.none"), NotificationType.INFORMATION);
             return;
         }
         onDialog(dialog, () -> dialog.showNames(new Suggestion(names, newTerms), glossary.terms(), !answer.detailed()));
@@ -155,7 +158,7 @@ public final class SuggestNamesAction extends AnAction {
         var notification = NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
                 .createNotification(message, type);
         if (type == NotificationType.ERROR) {
-            notification.addAction(NotificationAction.createSimple("설정 열기",
+            notification.addAction(NotificationAction.createSimple(Texts.get("settings.open"),
                     () -> ShowSettingsUtil.getInstance().showSettingsDialog(project, AiConfigurable.class)));
         }
         notification.notify(project);

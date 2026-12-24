@@ -1,5 +1,6 @@
 package io.github.ubiquitous.glossary;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
@@ -19,12 +20,6 @@ import java.util.List;
  */
 public final class AgentGuide {
 
-    public static final String TEXT = """
-            ## 용어 사전
-
-            이 프로젝트의 클래스, 메서드, 필드 이름을 짓기 전에 `find_glossary_terms` 도구로 용어를 확인하고, \
-            작성한 뒤 `check_names`로 검사한다.
-            """;
     private static final String MARK = "find_glossary_terms";
     private static final String CLAUDE = "CLAUDE.md";
     private static final String AGENTS = "AGENTS.md";
@@ -34,6 +29,10 @@ public final class AgentGuide {
     }
 
     private AgentGuide() {
+    }
+
+    public static String text() {
+        return Texts.get("guide.text");
     }
 
     public static List<Target> targets(Project project) {
@@ -46,24 +45,24 @@ public final class AgentGuide {
         return List.of(
                 new Target(CLAUDE, "Claude Code", claude != null, claudeAdded,
                         !claudeAdded && !imported && (none || claude != null)),
-                new Target(AGENTS, "Codex 등", agents != null, agentsAdded,
+                new Target(AGENTS, Texts.get("guide.codex"), agents != null, agentsAdded,
                         !agentsAdded && (none || agents != null || imported)));
     }
 
     /** EDT에서 호출한다. 이미 지침이 있는 파일은 건너뛰고, 실제로 바꾼 파일을 돌려준다. */
     public static List<String> add(Project project, List<String> files) throws IOException {
         List<String> changed = new ArrayList<>();
-        WriteCommandAction.writeCommandAction(project).withName("에이전트 지침 추가").run(() -> {
+        WriteCommandAction.writeCommandAction(project).withName(Texts.get("guide.title")).run(() -> {
             VirtualFile root = ProjectUtil.guessProjectDir(project);
-            if (root == null) throw new IOException("프로젝트 폴더를 찾을 수 없습니다.");
+            if (root == null) throw new IOException(Texts.get("error.no.root"));
             for (String name : files) {
                 VirtualFile file = root.findChild(name);
                 if (file == null) file = root.createChildData(AgentGuide.class, name);
                 Document document = FileDocumentManager.getInstance().getDocument(file);
-                if (document == null) throw new IOException("파일을 열 수 없습니다: " + file.getPath());
+                if (document == null) throw new IOException(Texts.get("error.open", file.getPath()));
                 if (document.getText().contains(MARK)) continue;
                 String before = document.getText().stripTrailing();
-                document.setText(before.isEmpty() ? TEXT : before + "\n\n" + TEXT);
+                document.setText(before.isEmpty() ? text() : before + "\n\n" + text());
                 FileDocumentManager.getInstance().saveDocument(document);
                 changed.add(name);
             }

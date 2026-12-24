@@ -1,5 +1,6 @@
 package io.github.ubiquitous.ai;
 
+import io.github.ubiquitous.Texts;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import io.github.ubiquitous.glossary.Term;
@@ -11,11 +12,11 @@ import java.util.Set;
 
 public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
 
-    /** terms는 이 이름의 근거가 된 한국어 용어다. */
+    /** terms는 이 이름의 근거가 된 용어다. */
     public record Name(String name, String reason, List<String> terms) {
     }
 
-    public record NewTerm(String korean, String english, String description, String reason) {
+    public record NewTerm(String word, String code, String description, String reason) {
     }
 
     private record NameList(List<String> names) {
@@ -27,9 +28,9 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
         try {
             raw = new Gson().fromJson(json, NameList.class);
         } catch (JsonParseException e) {
-            throw new IllegalArgumentException("AI 응답을 해석할 수 없습니다.", e);
+            throw new IllegalArgumentException(Texts.get("ai.unreadable"), e);
         }
-        if (raw == null || raw.names == null) throw new IllegalArgumentException("AI 응답에 추천 이름이 없습니다.");
+        if (raw == null || raw.names == null) throw new IllegalArgumentException(Texts.get("ai.no.names"));
         return new Suggestion(raw.names.stream().filter(name -> !blank(name)).distinct()
                 .map(name -> new Name(name, "", List.of())).toList(), List.of());
     }
@@ -40,9 +41,9 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
         try {
             raw = new Gson().fromJson(json, Suggestion.class);
         } catch (JsonParseException e) {
-            throw new IllegalArgumentException("AI 응답을 해석할 수 없습니다.", e);
+            throw new IllegalArgumentException(Texts.get("ai.unreadable"), e);
         }
-        if (raw == null || raw.names == null) throw new IllegalArgumentException("AI 응답에 추천 이름이 없습니다.");
+        if (raw == null || raw.names == null) throw new IllegalArgumentException(Texts.get("ai.no.names"));
 
         List<Name> names = new ArrayList<>();
         Set<String> seenNames = new HashSet<>();
@@ -53,16 +54,18 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
 
         Set<String> known = new HashSet<>();
         for (Term term : glossary) {
-            known.add(term.korean().toLowerCase());
-            known.add(term.english().toLowerCase());
+            known.add(term.word().toLowerCase());
+            known.add(term.code().toLowerCase());
         }
         List<NewTerm> newTerms = new ArrayList<>();
         for (NewTerm term : raw.newTerms == null ? List.<NewTerm>of() : raw.newTerms) {
-            if (term == null || blank(term.korean) || blank(term.english)) continue;
-            boolean newKorean = known.add(term.korean.toLowerCase());
-            boolean newEnglish = known.add(term.english.toLowerCase());
-            if (newKorean && newEnglish) {
-                newTerms.add(new NewTerm(term.korean, term.english, text(term.description), text(term.reason)));
+            if (term == null || blank(term.word) || blank(term.code)) continue;
+            // 영어로 적은 용어는 두 표기가 같을 수 있으므로 둘 다 확인한 뒤에 기억한다
+            String word = term.word.toLowerCase(), code = term.code.toLowerCase();
+            if (!known.contains(word) && !known.contains(code)) {
+                known.add(word);
+                known.add(code);
+                newTerms.add(new NewTerm(term.word, term.code, text(term.description), text(term.reason)));
             }
         }
         return new Suggestion(names, newTerms);

@@ -1,5 +1,6 @@
 package io.github.ubiquitous.exchange;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.openapi.util.text.StringUtil;
 
 import javax.xml.stream.XMLInputFactory;
@@ -36,7 +37,7 @@ final class Xlsx {
     static List<Sheet> read(byte[] bytes) throws IOException {
         Map<String, byte[]> files = unzip(bytes);
         if (!files.containsKey("xl/workbook.xml")) {
-            throw new IOException("엑셀 파일을 읽을 수 없습니다. 암호가 걸려 있거나 xlsx 형식이 아닙니다.");
+            throw new IOException(Texts.get("xlsx.not"));
         }
         try {
             Map<String, String> targets = new HashMap<>();
@@ -62,7 +63,7 @@ final class Xlsx {
             }
             return sheets;
         } catch (XMLStreamException | RuntimeException e) {
-            throw new IOException("엑셀 파일을 읽을 수 없습니다: " + e.getMessage(), e);
+            throw new IOException(Texts.get("xlsx.failed", e.getMessage()), e);
         }
     }
 
@@ -74,7 +75,7 @@ final class Xlsx {
                 if (!entry.getName().matches("xl/.*\\.(xml|rels)")) continue;
                 byte[] content = zip.readNBytes((int) left + 1);
                 left -= content.length;
-                if (left < 0) throw new IOException("엑셀 파일의 내용이 너무 큽니다.");
+                if (left < 0) throw new IOException(Texts.get("xlsx.large"));
                 files.put(entry.getName(), content);
             }
         }

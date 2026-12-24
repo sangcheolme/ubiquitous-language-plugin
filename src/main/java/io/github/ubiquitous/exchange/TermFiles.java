@@ -1,5 +1,6 @@
 package io.github.ubiquitous.exchange;
 
+import io.github.ubiquitous.Texts;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -20,7 +21,7 @@ public final class TermFiles {
     }
 
     public static List<Sheet> read(Path file) throws IOException {
-        if (Files.size(file) > MAX_SIZE) throw new IOException("20MB보다 큰 파일은 가져올 수 없습니다.");
+        if (Files.size(file) > MAX_SIZE) throw new IOException(Texts.get("file.large"));
         byte[] bytes = Files.readAllBytes(file);
         return switch (extension(file)) {
             case "xlsx" -> Xlsx.read(bytes);
@@ -28,7 +29,7 @@ public final class TermFiles {
                 List<List<String>> rows = parseCsv(decode(bytes));
                 yield rows.isEmpty() ? List.of() : List.of(new Sheet(file.getFileName().toString(), rows));
             }
-            default -> throw new IOException("xlsx, csv, tsv 파일만 가져올 수 있습니다.");
+            default -> throw new IOException(Texts.get("file.type.read"));
         };
     }
 
@@ -37,7 +38,7 @@ public final class TermFiles {
             case "xlsx" -> Files.write(file, Xlsx.write(sheet));
             // BOM이 없으면 엑셀이 한글을 깨뜨린다
             case "csv" -> Files.writeString(file, "\uFEFF" + formatCsv(sheet.rows()));
-            default -> throw new IOException("파일 이름을 .xlsx 또는 .csv로 끝내세요.");
+            default -> throw new IOException(Texts.get("file.type.write"));
         }
     }
 

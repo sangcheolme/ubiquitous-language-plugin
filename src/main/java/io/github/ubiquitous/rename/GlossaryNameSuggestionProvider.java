@@ -1,5 +1,6 @@
 package io.github.ubiquitous.rename;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiNamedElement;
@@ -24,9 +25,9 @@ public final class GlossaryNameSuggestionProvider implements NameSuggestionProvi
         RecentSuggestions recent = RecentSuggestions.getInstance(project);
         Map<String, String> origins = new LinkedHashMap<>();
         if (element instanceof PsiNamedElement named && named.getName() != null) {
-            recent.find(named).forEach(name -> origins.put(name, RenameMarks.AI));
+            recent.find(named).forEach(name -> origins.put(name, RenameMarks.ai()));
             GlossaryService.getInstance(project).glossary().names().suggest(named.getName())
-                    .forEach(name -> origins.putIfAbsent(name, "용어 사전"));
+                    .forEach(name -> origins.putIfAbsent(name, Texts.get("rename.mark.glossary")));
             origins.remove(named.getName());
         }
         // IDE도 같은 이름을 제안했다면 IDE의 제안으로 둔다

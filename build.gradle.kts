@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.ubiquitous"
-version = "0.7.0"
+version = "0.8.0"
 
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(25) }
@@ -47,6 +47,8 @@ intellijPlatform {
 
 tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
 tasks.test {
+    // 테스트의 기대값은 한국어 화면을 기준으로 적었다
+    jvmArgs("-Duser.language=ko")
     // 실제 Claude 계정을 호출하는 테스트는 LIVE_AI=1 일 때만 실행된다
     environment("LIVE_AI", providers.environmentVariable("LIVE_AI").getOrElse(""))
     testLogging { events("passed", "failed", "skipped"); showStandardStreams = false }

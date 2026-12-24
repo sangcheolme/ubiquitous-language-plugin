@@ -15,12 +15,12 @@ public class SuggestionTest {
     public void 이미_있는_용어와_중복을_걸러낸다() {
         Suggestion result = Suggestion.parse("""
                 {"names":[{"name":"enroll","reason":"r","terms":["수강"]},{"name":"enroll","reason":"r","terms":[]}],
-                 "newTerms":[{"korean":"회원","english":"User","description":"","reason":""},
-                             {"korean":"수강생","english":"member","description":"","reason":""},
-                             {"korean":"쿠폰","english":"Coupon","description":"할인권","reason":"없음"}]}
+                 "newTerms":[{"word":"회원","code":"User","description":"","reason":""},
+                             {"word":"수강생","code":"member","description":"","reason":""},
+                             {"word":"쿠폰","code":"Coupon","description":"할인권","reason":"없음"}]}
                 """, List.of(new Term("회원", "Member", "")));
         assertEquals(1, result.names().size());
-        assertEquals(List.of("쿠폰"), result.newTerms().stream().map(Suggestion.NewTerm::korean).toList());
+        assertEquals(List.of("쿠폰"), result.newTerms().stream().map(Suggestion.NewTerm::word).toList());
     }
 
     @Test

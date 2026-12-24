@@ -67,7 +67,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         GlossaryService service = GlossaryService.getInstance(getProject());
         assertEquals(3, service.terms().size());
         service.add(List.of(new Term("쿠폰", "Coupon", "할인권")));
-        assertEquals("Coupon", service.terms().getLast().english());
+        assertEquals("Coupon", service.terms().getLast().code());
         assertTrue(VfsUtilCore.loadText(file).contains("| 쿠폰 | Coupon | 할인권 |"));
     }
 
@@ -78,11 +78,11 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         Term old = service.terms().getFirst();
         service.update(old, "담당 팀", "회원팀");
         assertEquals("회원팀", service.terms().getFirst().get("담당 팀"));
-        assertEquals(List.of("한국어", "영어", "설명", "비권장", "담당 팀"), service.columns());
+        assertEquals(List.of("한국어", "영어", "설명", "비권장", "담당 팀"), service.columns().stream().map(service::title).toList());
         // 창에 보이던 내용이 파일과 다르면 엉뚱한 행을 고치지 않는다
         assertThrows(java.io.IOException.class, () -> service.delete(List.of(old)));
         service.delete(service.terms().subList(0, 2));
-        assertEquals(List.of("수강"), service.terms().stream().map(Term::korean).toList());
+        assertEquals(List.of("수강"), service.terms().stream().map(Term::word).toList());
     }
 
     public void test사전이_없으면_새로_만든다() throws Exception {
@@ -270,12 +270,43 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         start = System.nanoTime();
         Suggestion missing = detailsFor(target, coupon);
         long detail = (System.nanoTime() - start) / 1_000_000;
+        // 같은 입력에도 용어 제안을 가끔 빠뜨리므로 세 번까지 묻는다
+        for (int i = 1; i < 3 && missing.newTerms().isEmpty(); i++) missing = detailsFor(target, coupon);
         Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "live-ai.txt"),
                 "names " + fast + "ms " + known + "\ndetails " + detail + "ms " + missing);
         assertTrue(known.suggestion().names().stream().anyMatch(name -> name.name().toLowerCase().contains("enroll")));
         assertEquals(coupon.suggestion().names().stream().map(Suggestion.Name::name).toList(),
                 missing.names().stream().map(Suggestion.Name::name).toList());
         assertFalse(missing.newTerms().isEmpty());
+    }
+
+    /** 일본어 사전과 영어 화면에서 이름은 사전을 따르고, 이유는 영어로, 새 용어는 일본어로 받는다. */
+    public void test실제_Claude가_일본어_사전을_지킨다() throws Exception {
+        if (!"1".equals(System.getenv("LIVE_AI"))) return;
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        settings.provider = Provider.CLAUDE;
+        settings.claudePath = "";
+        settings.language = "en";
+        Glossary glossary = new Glossary(io.github.ubiquitous.glossary.GlossaryMarkdown.parse("""
+                | 用語 | コード | 説明 | 非推奨 |
+                |---|---|---|---|
+                | 会員 | Member | 登録した人 | User |
+                | 受講申込 | Enrollment | 会員が講座を申し込むこと | Registration |
+                | 講座 | Course | 販売する学習商品 | Lecture |
+                """));
+        myFixture.configureByText("J.java", """
+                class CourseService {
+                    // 受講申込にクーポンを適用して割引する
+                    int pro<caret>cess(int price, long couponId) { return price - find(couponId); }
+                    int find(long id) { return 0; }
+                }""");
+        NamingTarget target = target("");
+        AiClient.Names answer = background(() -> AiClient.names(target.request(), glossary, new EmptyProgressIndicator()));
+        Suggestion details = background(() -> AiClient.details(target.request(), answer.suggestion().names(), glossary, new EmptyProgressIndicator()));
+        System.out.println("LIVE-JA " + details);
+        assertTrue(details.names().stream().allMatch(name -> name.reason().matches("(?s)[^가-힣]*[a-z]{3}[^가-힣]*")));
+        assertEquals(List.of("クーポン"), details.newTerms().stream().map(Suggestion.NewTerm::word).toList());
+        assertEquals("Coupon", details.newTerms().getFirst().code());
     }
 
     /** 용어가 만 개일 때 관련 용어만 보내고도 사전을 지키는지 실제로 확인한다. */
