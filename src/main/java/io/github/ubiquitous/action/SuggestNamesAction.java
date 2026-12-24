@@ -7,12 +7,12 @@ import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.options.ShowSettingsUtil;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
-import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
@@ -24,7 +24,6 @@ import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import io.github.ubiquitous.ai.AiClient;
-import io.github.ubiquitous.ai.NamingRequest;
 import io.github.ubiquitous.ai.Suggestion;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
@@ -77,45 +76,13 @@ public final class SuggestNamesAction extends AnAction {
         request(project, NamingTarget.of(project, editor, file, element, intent));
     }
 
+    /** 창을 바로 띄워 기다리는 중임을 보여 주고, 도착하는 대로 채운다. */
     private static void request(Project project, NamingTarget target) {
-        new Task.Backgroundable(project, AiSettings.getInstance().getState().provider + "에서 이름을 추천받는 중", true) {
-            private AiClient.Names answer;
-            private List<Term> glossary;
-            private String error;
-
-            @Override
-            public void run(@NotNull ProgressIndicator indicator) {
-                indicator.setIndeterminate(true);
-                glossary = GlossaryService.getInstance(project).terms();
-                try {
-                    answer = AiClient.names(target.request(), glossary, indicator);
-                } catch (ExecutionException e) {
-                    error = e.getMessage();
-                }
-            }
-
-            @Override
-            public void onSuccess() {
-                if (error != null) {
-                    SuggestNamesAction.notify(project, error, NotificationType.ERROR);
-                } else {
-                    show(project, target, answer, glossary);
-                }
-            }
-        }.queue();
-    }
-
-    private static void show(Project project, NamingTarget target, AiClient.Names answer, List<Term> glossary) {
-        Suggestion suggestion = answer.suggestion();
-        List<Suggestion.Name> names = suggestion.names().stream().filter(name -> target.accepts(name.name())).toList();
-        if (names.isEmpty() && suggestion.newTerms().isEmpty()) {
-            notify(project, "추천할 이름을 찾지 못했습니다.", NotificationType.INFORMATION);
-            return;
-        }
-        target.remember(names.stream().map(Suggestion.Name::name).toList());
         SuggestionDialog dialog = new SuggestionDialog(project, target.request(),
-                new Suggestion(names, suggestion.newTerms()), glossary, !answer.detailed());
-        if (!answer.detailed()) loadDetails(target.request(), names, glossary, dialog);
+                AiSettings.getInstance().getState().provider.toString());
+        ProgressIndicator indicator = new EmptyProgressIndicator();
+        Disposer.register(dialog.getDisposable(), indicator::cancel);
+        ApplicationManager.getApplication().executeOnPooledThread(() -> load(project, target, dialog, indicator));
         if (!dialog.showAndGet()) return;
 
         List<Term> terms = dialog.selectedTerms();
@@ -135,28 +102,52 @@ public final class SuggestNamesAction extends AnAction {
         }
     }
 
-    /** 창을 먼저 띄우고 이유와 용어 제안을 채운다. 창을 닫으면 요청도 취소한다. */
-    private static void loadDetails(NamingRequest request, List<Suggestion.Name> names, List<Term> glossary,
-                                    SuggestionDialog dialog) {
-        ProgressIndicator indicator = new EmptyProgressIndicator();
-        Disposer.register(dialog.getDisposable(), indicator::cancel);
-        ApplicationManager.getApplication().executeOnPooledThread(() -> {
-            Suggestion details = null;
-            String error = null;
-            try {
-                details = AiClient.details(request, names, glossary, indicator);
-            } catch (ProcessCanceledException e) {
-                return;
-            } catch (ExecutionException e) {
-                error = e.getMessage();
-            }
-            Suggestion loaded = details;
-            String message = error;
-            ApplicationManager.getApplication().invokeLater(() -> {
-                if (loaded != null) dialog.showDetails(loaded);
-                else dialog.showDetailsError(message);
-            }, ModalityState.any(), ignored -> dialog.isDisposed());
+    /** 백그라운드에서 이름을 먼저, 이유와 용어 제안을 나중에 가져온다. 창을 닫으면 indicator가 취소된다. */
+    private static void load(Project project, NamingTarget target, SuggestionDialog dialog, ProgressIndicator indicator) {
+        List<Term> glossary;
+        AiClient.Names answer;
+        List<Suggestion.Name> names;
+        try {
+            glossary = GlossaryService.getInstance(project).terms();
+            answer = AiClient.names(target.request(), glossary, indicator);
+            List<Suggestion.Name> all = answer.suggestion().names();
+            names = ReadAction.computeBlocking(() -> {
+                List<Suggestion.Name> accepted = all.stream().filter(name -> target.accepts(name.name())).toList();
+                if (!accepted.isEmpty()) target.remember(accepted.stream().map(Suggestion.Name::name).toList());
+                return accepted;
+            });
+        } catch (ProcessCanceledException e) {
+            return;
+        } catch (ExecutionException e) {
+            fail(project, dialog, e.getMessage(), NotificationType.ERROR);
+            return;
+        }
+        List<Suggestion.NewTerm> newTerms = answer.suggestion().newTerms();
+        if (names.isEmpty() && newTerms.isEmpty()) {
+            fail(project, dialog, "추천할 이름을 찾지 못했습니다.", NotificationType.INFORMATION);
+            return;
+        }
+        onDialog(dialog, () -> dialog.showNames(new Suggestion(names, newTerms), glossary, !answer.detailed()));
+        if (answer.detailed()) return;
+        try {
+            Suggestion details = AiClient.details(target.request(), names, glossary, indicator);
+            onDialog(dialog, () -> dialog.showDetails(details));
+        } catch (ProcessCanceledException ignored) {
+            // 창을 닫았다
+        } catch (ExecutionException e) {
+            onDialog(dialog, () -> dialog.showDetailsError(e.getMessage()));
+        }
+    }
+
+    private static void fail(Project project, SuggestionDialog dialog, String message, NotificationType type) {
+        onDialog(dialog, () -> {
+            dialog.doCancelAction();
+            notify(project, message, type);
         });
+    }
+
+    private static void onDialog(SuggestionDialog dialog, Runnable update) {
+        ApplicationManager.getApplication().invokeLater(update, ModalityState.any(), ignored -> dialog.isDisposed());
     }
 
     private static void notify(Project project, String message, NotificationType type) {

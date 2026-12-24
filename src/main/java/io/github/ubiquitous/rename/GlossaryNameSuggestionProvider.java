@@ -10,25 +10,30 @@ import io.github.ubiquitous.glossary.GlossaryService;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 
-/** Rename(⇧F6) 목록에 이름을 더한다. 목록이 바로 떠야 하므로 여기서는 AI를 호출하지 않는다. */
+/** Rename(⇧F6) 목록에서 IDE의 제안 아래에 이름을 더한다. 목록이 바로 떠야 하므로 여기서는 AI를 호출하지 않는다. */
 public final class GlossaryNameSuggestionProvider implements NameSuggestionProvider {
 
     @Override
     public @Nullable SuggestedNameInfo getSuggestedNames(@NotNull PsiElement element, @Nullable PsiElement context,
                                                          @NotNull Set<String> result) {
-        if (!(element instanceof PsiNamedElement named) || named.getName() == null) return null;
         Project project = element.getProject();
-        Set<String> names = new LinkedHashSet<>(RecentSuggestions.getInstance(project).find(named));
-        names.addAll(GlossaryNames.suggest(named.getName(), GlossaryService.getInstance(project).terms()));
-        names.remove(named.getName());
-        if (names.isEmpty()) return null;
-        // IDE가 먼저 넣은 후보보다 앞에 보여 준다
-        names.addAll(result);
-        result.clear();
-        result.addAll(names);
+        RecentSuggestions recent = RecentSuggestions.getInstance(project);
+        Map<String, String> origins = new LinkedHashMap<>();
+        if (element instanceof PsiNamedElement named && named.getName() != null) {
+            recent.find(named).forEach(name -> origins.put(name, "AI 추천"));
+            GlossaryNames.suggest(named.getName(), GlossaryService.getInstance(project).terms())
+                    .forEach(name -> origins.putIfAbsent(name, "용어 사전"));
+            origins.remove(named.getName());
+        }
+        // IDE도 같은 이름을 제안했다면 IDE의 제안으로 둔다
+        origins.keySet().removeAll(result);
+        recent.offer(origins);
+        if (origins.isEmpty()) return null;
+        result.addAll(origins.keySet());
         return SuggestedNameInfo.NULL_INFO;
     }
 }

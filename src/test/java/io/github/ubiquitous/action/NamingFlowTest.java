@@ -145,12 +145,13 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         var method = myFixture.getFile() instanceof com.intellij.psi.PsiJavaFile file ? file.getClasses()[0].getMethods()[0] : null;
         var names = new java.util.LinkedHashSet<String>();
         com.intellij.refactoring.rename.NameSuggestionProvider.suggestNames(method, method, names);
-        assertEquals(List.of("loadParty", "findParty"), names.stream().limit(2).toList());
+        // IDE의 제안을 먼저 두고 그 아래에 더한다
+        assertEquals(List.of("customer", "loadParty", "findParty"), List.copyOf(names));
 
         var fieldNames = new java.util.LinkedHashSet<String>();
         var field = method.getContainingClass().getFields()[0];
         com.intellij.refactoring.rename.NameSuggestionProvider.suggestNames(field, field, fieldNames);
-        assertEquals("party", fieldNames.getFirst());
+        assertEquals("party", fieldNames.getLast());
     }
 
     public void test인라인_Rename을_열면_후보가_목록에_뜬다() {
@@ -163,7 +164,8 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         myFixture.configureByText("A.java", "class A { Object find<caret>Customer() { return null; } }");
         target("").remember(List.of("loadParty"));
         myFixture.performEditorAction("RenameElement");
-        assertContainsElements(myFixture.getLookupElementStrings(), "loadParty", "findParty");
+        var shown = myFixture.getLookupElementStrings();
+        assertEquals(List.of("loadParty", "findParty"), shown.subList(shown.size() - 2, shown.size()));
     }
 
     public void test필드도_사용처까지_바꾼다() {

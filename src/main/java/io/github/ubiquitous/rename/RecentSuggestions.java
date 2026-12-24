@@ -10,6 +10,7 @@ import com.intellij.psi.SmartPsiElementPointer;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 
 /** 이번 실행에서 받은 AI 추천을 기억해 두었다가 Rename 목록에 다시 보여 준다. */
 @Service(Service.Level.PROJECT)
@@ -21,6 +22,7 @@ public final class RecentSuggestions {
     }
 
     private final Deque<Entry> entries = new ArrayDeque<>();
+    private volatile Map<String, String> offered = Map.of();
 
     public static RecentSuggestions getInstance(Project project) {
         return project.getService(RecentSuggestions.class);
@@ -41,5 +43,14 @@ public final class RecentSuggestions {
             return entry.originalName.equals(name) || entry.names.contains(name) ? entry.names : List.of();
         }
         return List.of();
+    }
+
+    /** 방금 연 Rename 목록에 플러그인이 더한 이름과 그 출처. */
+    void offer(Map<String, String> origins) {
+        offered = Map.copyOf(origins);
+    }
+
+    Map<String, String> offered() {
+        return offered;
     }
 }

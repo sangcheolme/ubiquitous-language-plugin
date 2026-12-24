@@ -17,11 +17,14 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
 
     public void test새_용어는_직접_선택해야_추가된다() throws Exception {
         SuggestionDialog dialog = new SuggestionDialog(getProject(),
-                new NamingRequest("method", "process", "", "JAVA", "A.java", ""),
-                new Suggestion(List.of(new Suggestion.Name("applyCoupon", "", List.of()),
-                        new Suggestion.Name("discountCourse", "", List.of())), List.of()),
-                List.of(new Term("강의", "Course", "교육과정")), true);
+                new NamingRequest("method", "process", "", "JAVA", "A.java", ""), "Claude Code");
         try {
+            assertFalse(dialog.isOKActionEnabled());
+            assertNull(dialog.selectedName());
+            dialog.showNames(new Suggestion(List.of(new Suggestion.Name("applyCoupon", "", List.of()),
+                        new Suggestion.Name("discountCourse", "", List.of())), List.of()),
+                    List.of(new Term("강의", "Course", "교육과정")), true);
+            assertTrue(dialog.isOKActionEnabled());
             assertEquals("applyCoupon", dialog.selectedName());
             // 이유가 다른 순서로 도착해도 이름 순서와 선택은 바뀌지 않는다
             dialog.showDetails(new Suggestion(List.of(

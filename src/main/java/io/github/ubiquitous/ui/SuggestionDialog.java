@@ -3,12 +3,14 @@ package io.github.ubiquitous.ui;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.ValidationInfo;
+import com.intellij.ui.AnimatedIcon;
 import com.intellij.ui.CollectionListModel;
 import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
+import com.intellij.ui.components.JBLoadingPanel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
@@ -41,22 +43,23 @@ public final class SuggestionDialog extends DialogWrapper {
     private final JBCheckBox applyName = new JBCheckBox("선택한 이름 적용", true);
     private final DefaultTableModel terms;
     private final JBTable termTable;
-    private final Set<String> known;
+    private final Set<String> known = new HashSet<>();
+    private final JBLoadingPanel namesPanel = new JBLoadingPanel(new BorderLayout(), getDisposable());
     private final Set<String> proposed = new HashSet<>();
 
-    public SuggestionDialog(Project project, NamingRequest request, Suggestion suggestion, List<Term> glossary,
-                            boolean loadingDetails) {
+    /** 이름을 기다리는 상태로 만든다. 도착하면 {@link #showNames}로 채운다. */
+    public SuggestionDialog(Project project, NamingRequest request, String provider) {
         super(project);
-        known = glossary.stream().map(Term::korean).collect(Collectors.toSet());
 
-        nameModel = new CollectionListModel<>(suggestion.names());
+        nameModel = new CollectionListModel<>();
         names = new JBList<>(nameModel);
         names.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         names.setCellRenderer(new NameRenderer());
-        names.setSelectedIndex(0);
-        names.setVisibleRowCount(Math.max(3, suggestion.names().size()));
-        applyName.setEnabled(!suggestion.names().isEmpty());
-        applyName.setSelected(!suggestion.names().isEmpty());
+        names.getEmptyText().setText("");
+        applyName.setEnabled(false);
+        namesPanel.add(new JBScrollPane(names), BorderLayout.CENTER);
+        namesPanel.setLoadingText(provider + "가 이름을 추천하는 중…");
+        namesPanel.startLoading();
 
         terms = new DefaultTableModel(new Object[]{"추가", "한국어", "영어", "설명", "제안 이유"}, 0) {
             @Override
@@ -77,12 +80,27 @@ public final class SuggestionDialog extends DialogWrapper {
             termTable.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(widths[i]));
         }
 
-        if (loadingDetails) termMessage.setText("추천 이유와 추가할 용어를 확인하는 중입니다. 기다리지 않고 바로 적용해도 됩니다.");
-        else showTerms(suggestion.newTerms());
-
+        termMessage.setText("이름을 추천받은 뒤 추가할 용어를 확인합니다.");
         setTitle(request.currentName().isEmpty() ? "이름 추천" : "이름 추천: " + request.currentName());
         setOKButtonText("적용");
         init();
+        setOKActionEnabled(false);
+    }
+
+    public void showNames(Suggestion suggestion, List<Term> glossary, boolean loadingDetails) {
+        glossary.forEach(term -> known.add(term.korean()));
+        namesPanel.stopLoading();
+        nameModel.add(suggestion.names());
+        names.setSelectedIndex(0);
+        applyName.setEnabled(!suggestion.names().isEmpty());
+        applyName.setSelected(!suggestion.names().isEmpty());
+        setOKActionEnabled(true);
+        if (loadingDetails) {
+            termMessage.setIcon(new AnimatedIcon.Default());
+            termMessage.setText("추천 이유와 추가할 용어를 확인하는 중입니다. 기다리지 않고 바로 적용해도 됩니다.");
+        } else {
+            showTerms(suggestion.newTerms());
+        }
     }
 
     @Override
@@ -90,7 +108,7 @@ public final class SuggestionDialog extends DialogWrapper {
         JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(12)));
         JPanel top = new JPanel(new BorderLayout(0, JBUI.scale(4)));
         top.add(applyName, BorderLayout.NORTH);
-        top.add(new JBScrollPane(names), BorderLayout.CENTER);
+        top.add(namesPanel, BorderLayout.CENTER);
         panel.add(top, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout(0, JBUI.scale(4)));
         bottom.add(termMessage, BorderLayout.NORTH);
@@ -113,6 +131,7 @@ public final class SuggestionDialog extends DialogWrapper {
     }
 
     public void showDetailsError(String message) {
+        termMessage.setIcon(null);
         termMessage.setText("추천 이유와 추가할 용어를 가져오지 못했습니다. 이름은 적용할 수 있습니다.");
         termMessage.setToolTipText(message);
     }
@@ -123,6 +142,7 @@ public final class SuggestionDialog extends DialogWrapper {
             // 사전은 팀의 합의이므로 기본값은 추가하지 않음이다
             terms.addRow(new Object[]{false, term.korean(), term.english(), term.description(), term.reason()});
         }
+        termMessage.setIcon(null);
         termMessage.setText(newTerms.isEmpty() ? "용어 사전에 추가할 개념이 없습니다."
                 : "용어 사전에 없는 개념입니다. 추가할 용어를 선택하세요. 셀을 눌러 고칠 수 있습니다.");
     }
@@ -130,6 +150,11 @@ public final class SuggestionDialog extends DialogWrapper {
     @Override
     public JComponent getPreferredFocusedComponent() {
         return names;
+    }
+
+    @Override
+    public void doCancelAction() {
+        super.doCancelAction();
     }
 
     @Override

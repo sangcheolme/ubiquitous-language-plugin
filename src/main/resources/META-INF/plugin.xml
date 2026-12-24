@@ -24,9 +24,15 @@
         <notificationGroup id="Ubiquitous Language" displayType="BALLOON"/>
     </extensions>
 
+    <projectListeners>
+        <listener class="io.github.ubiquitous.rename.RenameMarks"
+                  topic="com.intellij.codeInsight.lookup.LookupManagerListener"/>
+    </projectListeners>
+
     <actions>
         <action id="UbiquitousLanguage.SuggestNames"
                 class="io.github.ubiquitous.action.SuggestNamesAction"
+                icon="/icons/suggestion.svg"
                 text="용어 사전으로 이름 추천"
                 description="용어 사전을 기준으로 이름과 추가할 용어를 추천한다">
             <add-to-group group-id="EditorPopupMenu" anchor="first"/>
