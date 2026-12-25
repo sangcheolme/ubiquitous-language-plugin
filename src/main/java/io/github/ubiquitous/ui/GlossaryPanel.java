@@ -224,6 +224,11 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         SourceSync.sync(project, false);
     }
 
+    /** 이 창을 닫아도 되는지 확인한다. 상세에서 고치던 내용이 있으면 저장할지 묻는다. */
+    boolean canClose() {
+        return detail.canClose();
+    }
+
     private static DumbAwareAction action(String text, Icon icon, Runnable runnable) {
         return new DumbAwareAction(text, null, icon) {
             @Override

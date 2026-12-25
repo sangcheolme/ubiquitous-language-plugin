@@ -187,6 +187,13 @@ final class TermDetailPanel extends JBTabbedPane {
         show(next, false);
     }
 
+    boolean canClose() {
+        if (fields == null || editing == null || changes().isEmpty()) return true;
+        int answer = Messages.showYesNoCancelDialog(project, Texts.get("detail.unsaved", editing.word()), Texts.get("command.edit"),
+                Texts.get("agent.save"), Texts.get("detail.discard"), Texts.get("detail.keep"), Messages.getQuestionIcon());
+        return answer == Messages.NO || answer == Messages.YES && send();
+    }
+
     /** 고치는 동안 사전이 바뀌었으면, 손대지 않은 칸에만 새 값을 넣는다. 같은 칸을 고쳤으면 저장할 때 알린다. */
     private void rebase(Term now) {
         Map<String, String> mine = changes();

@@ -6,11 +6,16 @@ import com.intellij.openapi.components.Service;
 import com.intellij.openapi.components.State;
 import com.intellij.openapi.components.Storage;
 import io.github.ubiquitous.ai.Provider;
+import com.intellij.util.messages.Topic;
 import org.jetbrains.annotations.NotNull;
 
 @Service(Service.Level.APP)
 @State(name = "UbiquitousLanguageAi", storages = @Storage("ubiquitousLanguageAi.xml"))
 public final class AiSettings implements PersistentStateComponent<AiSettings.Data> {
+
+    /** 화면 언어를 바꿨다. 이미 열린 창은 이것을 듣고 다시 그린다. */
+    @Topic.AppLevel
+    public static final Topic<Runnable> LANGUAGE = new Topic<>("Ubiquitous Language display language", Runnable.class);
 
     public static class Data {
         public Provider provider = Provider.CLAUDE;

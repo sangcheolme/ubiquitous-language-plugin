@@ -94,17 +94,25 @@ final class ClaudeSession implements AutoCloseable {
         return process.isAlive();
     }
 
-    /** 스키마에 맞는 JSON을 돌려준다. */
-    String ask(String prompt, ProgressIndicator indicator) throws ExecutionException {
-        Future<String> answer = AppExecutorUtil.getAppExecutorService().submit(() -> exchange(prompt));
+    /** 스키마에 맞는 JSON을 돌려준다. 쓴 토큰은 실패하거나 취소했을 때도 meter에 적는다. */
+    String ask(String prompt, UsageLog.Meter meter, ProgressIndicator indicator) throws ExecutionException {
+        Future<JsonObject> answer = AppExecutorUtil.getAppExecutorService().submit(() -> exchange(prompt));
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
         try {
             while (true) {
-                indicator.checkCanceled();
+                if (indicator.isCanceled()) {
+                    meter.add(Provider.CLAUDE, TokenUsage.UNKNOWN);
+                    indicator.checkCanceled();
+                }
                 try {
-                    return answer.get(50, TimeUnit.MILLISECONDS);
+                    JsonObject event = answer.get(50, TimeUnit.MILLISECONDS);
+                    TokenUsage usage = TokenUsage.claude(event);
+                    // 로그인하지 않았을 때처럼 AI를 부르기 전에 실패했으면 세지 않는다
+                    if (usage.unknown() == 0 || event.has("structured_output")) meter.add(Provider.CLAUDE, usage);
+                    return result(event);
                 } catch (TimeoutException e) {
                     if (System.nanoTime() > deadline) {
+                        meter.add(Provider.CLAUDE, TokenUsage.UNKNOWN);
                         throw new ExecutionException(Texts.get("ai.timeout", "Claude Code"));
                     }
                 }
@@ -121,7 +129,7 @@ final class ClaudeSession implements AutoCloseable {
         }
     }
 
-    private String exchange(String prompt) throws ExecutionException {
+    private JsonObject exchange(String prompt) throws ExecutionException {
         StringBuilder other = new StringBuilder();
         try {
             JsonObject message = new JsonObject();
@@ -140,7 +148,7 @@ final class ClaudeSession implements AutoCloseable {
             for (String line; (line = reader.readLine()) != null; ) {
                 JsonObject event = parse(line);
                 if (event == null) other.append(line).append('\n');
-                else if (event.has("type") && "result".equals(event.get("type").getAsString())) return result(event);
+                else if (event.has("type") && "result".equals(event.get("type").getAsString())) return event;
             }
         } catch (IOException e) {
             other.append(e.getMessage());
@@ -148,7 +156,7 @@ final class ClaudeSession implements AutoCloseable {
         throw new ProcessEndedException(Texts.get("ai.ended", Cli.tail(other.toString())));
     }
 
-    private static JsonObject parse(String line) {
+    static JsonObject parse(String line) {
         try {
             JsonElement json = JsonParser.parseString(line);
             return json.isJsonObject() ? json.getAsJsonObject() : null;

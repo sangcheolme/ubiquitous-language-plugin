@@ -27,6 +27,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiNamedElement;
 import io.github.ubiquitous.ai.AiClient;
 import io.github.ubiquitous.ai.Suggestion;
+import io.github.ubiquitous.ai.UsageLog;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.rename.RenameMarks;
 import io.github.ubiquitous.settings.AiSettings;
@@ -84,7 +85,7 @@ public final class RenameRecommender {
     private static void load(Project project, LookupImpl lookup, NamingTarget target, ProgressIndicator indicator) {
         try {
             List<Suggestion.Name> all = AiClient.names(target.request(), GlossaryService.getInstance(project).glossary(),
-                    indicator).suggestion().names();
+                    new UsageLog.Meter(UsageLog.Feature.RENAME), indicator).suggestion().names();
             List<String> names = ReadAction.computeBlocking(() -> {
                 List<String> accepted = all.stream().map(Suggestion.Name::name).filter(target::accepts).toList();
                 if (!accepted.isEmpty()) target.remember(accepted);

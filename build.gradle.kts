@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.ubiquitous"
-version = "0.14.0"
+version = "0.15.0"
 
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(25) }

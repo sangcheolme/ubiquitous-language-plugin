@@ -16,6 +16,7 @@ import com.intellij.util.ui.JBUI;
 import io.github.ubiquitous.ProjectFiles;
 import io.github.ubiquitous.Texts;
 import io.github.ubiquitous.ai.AiClient;
+import io.github.ubiquitous.ai.TokenUsage;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.settings.AiSettings;
@@ -97,7 +98,8 @@ public final class TermDiscovery {
         text.setFont(JBUI.Fonts.label());
         text.setCaretPosition(0);
         JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(8)));
-        String message = Texts.get("discover.confirm", files, found, sent, AiSettings.getInstance().getState().provider);
+        String message = Texts.get("discover.confirm", files, found, sent, AiSettings.getInstance().getState().provider)
+                + "\n" + Texts.get("tokens.estimate", TokenUsage.rounded(AiClient.estimateDiscover(prompt)));
         panel.add(new JBLabel("<html>" + message.replace("\n", "<br>") + "</html>"), BorderLayout.NORTH);
         panel.add(new JBScrollPane(text), BorderLayout.CENTER);
         panel.setPreferredSize(JBUI.size(720, 420));

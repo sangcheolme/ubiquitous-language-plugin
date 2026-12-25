@@ -10,6 +10,7 @@ import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import io.github.ubiquitous.ai.AiClient;
+import io.github.ubiquitous.ai.TokenUsage;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.settings.AiSettings;
@@ -67,8 +68,9 @@ public final class TermReplacer {
     private static String question(TermChange change, Map<String, ProjectCopy.Source> sources) {
         List<String> paths = List.copyOf(sources.keySet());
         int more = paths.size() - 3;
-        return Texts.get("replace.question", change.from(), change.to(), paths.size(), AiSettings.getInstance().getState().provider) + "\n\n"
-                + String.join("\n", paths.subList(0, Math.min(3, paths.size()))) + (more > 0 ? "\n" + Texts.get("replace.more", more) : "");
+        return Texts.get("replace.question", change.from(), change.to(), paths.size(), AiSettings.getInstance().getState().provider,
+                TokenUsage.rounded(sources.values().stream().mapToLong(source -> TokenUsage.estimate(source.text())).sum())) + "\n\n"
+                + String.join("\n", paths.subList(0, Math.min(3, paths.size()))) + (more > 0 ? " " + Texts.get("replace.more", more) : "");
     }
 
     private static void edit(Project project, TermChange change, Map<String, ProjectCopy.Source> sources, Runnable next) {

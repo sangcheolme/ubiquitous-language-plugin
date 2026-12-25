@@ -9,6 +9,7 @@ import io.github.ubiquitous.ai.NamingRequest;
 import io.github.ubiquitous.ai.AiClient;
 import io.github.ubiquitous.ai.Provider;
 import io.github.ubiquitous.ai.Suggestion;
+import io.github.ubiquitous.ai.UsageLog;
 import io.github.ubiquitous.glossary.Glossary;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
@@ -19,6 +20,8 @@ import java.nio.file.Path;
 import java.util.List;
 
 public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
+
+    private static final UsageLog.Meter METER = new UsageLog.Meter(UsageLog.Feature.NAMES);
 
     private static final String GLOSSARY = """
             # 용어 사전
@@ -363,8 +366,8 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                     int find(long id) { return 0; }
                 }""");
         NamingTarget target = target("");
-        AiClient.Names answer = background(() -> AiClient.names(target.request(), glossary, new EmptyProgressIndicator()));
-        Suggestion details = background(() -> AiClient.details(target.request(), answer.suggestion().names(), glossary, new EmptyProgressIndicator()));
+        AiClient.Names answer = background(() -> AiClient.names(target.request(), glossary, METER, new EmptyProgressIndicator()));
+        Suggestion details = background(() -> AiClient.details(target.request(), answer.suggestion().names(), glossary, METER, new EmptyProgressIndicator()));
         System.out.println("LIVE-JA " + details);
         assertTrue(details.names().stream().allMatch(name -> name.reason().matches("(?s)[^가-힣]*[a-z]{3}[^가-힣]*")));
         assertEquals(List.of("クーポン"), details.newTerms().stream().map(Suggestion.NewTerm::word).toList());
@@ -393,7 +396,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                 NamingRequest request = com.intellij.openapi.application.ReadAction.computeBlocking(() -> new NamingRequest("method",
                         one[1].replaceAll(".* (\\w+)<caret>(\\w+)\\(.*", "$1$2"), "", "JAVA", "MemberService.java",
                         "class MemberService {\n    " + one[0] + "\n    " + one[1].replace("<caret>", "") + " {}\n}", one[0]));
-                asks.add(() -> AiClient.names(request, glossary, new EmptyProgressIndicator()).suggestion().names().stream().map(Suggestion.Name::name).toList());
+                asks.add(() -> AiClient.names(request, glossary, METER, new EmptyProgressIndicator()).suggestion().names().stream().map(Suggestion.Name::name).toList());
             }
             List<List<String>> all = new java.util.ArrayList<>();
             try (var pool = java.util.concurrent.Executors.newFixedThreadPool(3)) {
@@ -429,7 +432,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
             myFixture.configureByText("C.java", "class AppService {\n    " + one[0] + "\n    void " + one[1] + " {}\n}");
             NamingTarget target = target("");
             long start = System.nanoTime();
-            AiClient.Names answer = background(() -> AiClient.names(target.request(), large, new EmptyProgressIndicator()));
+            AiClient.Names answer = background(() -> AiClient.names(target.request(), large, METER, new EmptyProgressIndicator()));
             long took = (System.nanoTime() - start) / 1_000_000;
             List<String> names = answer.suggestion().names().stream().map(Suggestion.Name::name).toList();
             if (names.stream().anyMatch(name -> name.toLowerCase().contains(one[2]))) followed++;
@@ -449,7 +452,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     }
 
     private static AiClient.Names namesFor(NamingTarget target) throws Exception {
-        return background(() -> AiClient.names(target.request(), GLOSSARY_TERMS, new EmptyProgressIndicator()));
+        return background(() -> AiClient.names(target.request(), GLOSSARY_TERMS, METER, new EmptyProgressIndicator()));
     }
 
     private Suggestion details(AiClient.Names names) throws Exception {
@@ -457,7 +460,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     }
 
     private static Suggestion detailsFor(NamingTarget target, AiClient.Names names) throws Exception {
-        return background(() -> AiClient.details(target.request(), names.suggestion().names(), GLOSSARY_TERMS,
+        return background(() -> AiClient.details(target.request(), names.suggestion().names(), GLOSSARY_TERMS, METER,
                 new EmptyProgressIndicator()));
     }
 

@@ -1,6 +1,8 @@
 package io.github.ubiquitous.ai;
 
 import io.github.ubiquitous.Texts;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.process.CapturingProcessHandler;
 import com.intellij.execution.process.ProcessOutput;
@@ -19,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 터미널에서 로그인해 둔 Claude Code 또는 Codex CLI로 추천을 받는다.
@@ -30,6 +33,9 @@ public final class AiClient {
     private static final int CODEX_EDIT_TIMEOUT_MS = 900_000;
     /** 용어 수십 개를 한 번에 쓰므로 이름 추천보다 오래 걸린다. */
     private static final int DISCOVER_TIMEOUT_MS = 300_000;
+
+    /** Claude Code가 요청마다 붙이는 양이다. 두 글자만 보내도 1,300토큰쯤 쓴다. */
+    private static final int CLI_TOKENS = 1_300;
 
     /** detailed가 false면 names에 이름만 있고, 이유와 용어 제안은 {@link #details}로 받아야 한다. */
     public record Names(Suggestion suggestion, boolean detailed) {
@@ -52,19 +58,19 @@ public final class AiClient {
         }
     }
 
-    public static Names names(NamingRequest request, Glossary glossary, ProgressIndicator indicator)
+    public static Names names(NamingRequest request, Glossary glossary, UsageLog.Meter meter, ProgressIndicator indicator)
             throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         String prompt = Prompt.user(request, glossary.relevant(request), glossary.terms().size());
         if (settings.provider == Provider.CODEX) {
             return new Names(correct(parse(runCodex(settings, Prompt.all() + "\nAnswer right away without running tools or commands.", Prompt.SCHEMA,
-                    prompt, null, CODEX_TIMEOUT_MS, indicator), glossary), request, glossary), true);
+                    prompt, null, CODEX_TIMEOUT_MS, meter, indicator), glossary), request, glossary), true);
         }
         ClaudeSession.Spec spec = namesSpec(settings);
         String json;
         ClaudeSession standby = ClaudeStandby.getInstance().take(spec);
         try {
-            json = askStandby(standby, spec, prompt, indicator);
+            json = askStandby(standby, spec, prompt, meter, indicator);
         } finally {
             ApplicationManager.getApplication().executeOnPooledThread(AiClient::warmUp);
         }
@@ -77,7 +83,7 @@ public final class AiClient {
 
     /** 이미 추천한 이름들의 이유와, 사전에 추가할 용어를 받는다. */
     public static Suggestion details(NamingRequest request, List<Suggestion.Name> names, Glossary glossary,
-                                     ProgressIndicator indicator) throws ExecutionException {
+                                     UsageLog.Meter meter, ProgressIndicator indicator) throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         String recommended = String.join(", ", names.stream().map(Suggestion.Name::name).toList());
         // 추천한 이름에 쓰인 용어도 근거로 찾을 수 있게 검색에 넣는다
@@ -87,27 +93,34 @@ public final class AiClient {
                 + "\nRecommended names: " + recommended + "\n";
         ClaudeSession session = ClaudeSession.start(new ClaudeSession.Spec(
                 Cli.resolve(Provider.CLAUDE, settings.claudePath), settings.claudeModel, Prompt.details(), Prompt.SCHEMA));
-        return parse(session.ask(prompt, indicator), glossary);
+        return parse(session.ask(prompt, meter, indicator), glossary);
+    }
+
+    /** 용어 초안을 만들 때 보낼 토큰을 어림한다. */
+    public static long estimateDiscover(String prompt) {
+        return CLI_TOKENS + TokenUsage.estimate(Prompt.discover() + Prompt.DISCOVER_SCHEMA + prompt);
     }
 
     /** 코드에서 모은 이름으로 용어 초안을 만들게 하고, {@link Prompt#DISCOVER_SCHEMA} 형식의 결과를 받는다. */
     public static String discover(String prompt, ProgressIndicator indicator) throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
+        UsageLog.Meter meter = new UsageLog.Meter(UsageLog.Feature.DISCOVER);
         if (settings.provider == Provider.CODEX) {
-            return runCodex(settings, Prompt.discover(), Prompt.DISCOVER_SCHEMA, prompt, null, DISCOVER_TIMEOUT_MS, indicator);
+            return runCodex(settings, Prompt.discover(), Prompt.DISCOVER_SCHEMA, prompt, null, DISCOVER_TIMEOUT_MS, meter, indicator);
         }
         return ClaudeSession.start(new ClaudeSession.Spec(Cli.resolve(Provider.CLAUDE, settings.claudePath),
-                settings.claudeModel, Prompt.discover(), Prompt.DISCOVER_SCHEMA), DISCOVER_TIMEOUT_MS).ask(prompt, indicator);
+                settings.claudeModel, Prompt.discover(), Prompt.DISCOVER_SCHEMA), DISCOVER_TIMEOUT_MS).ask(prompt, meter, indicator);
     }
 
     /** dir 안의 파일에 용어 변경을 반영하게 하고, {@link Prompt#EDIT_SCHEMA} 형식의 결과를 받는다. */
     public static String edit(Path dir, String prompt, ProgressIndicator indicator) throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
+        UsageLog.Meter meter = new UsageLog.Meter(UsageLog.Feature.EDIT);
         if (settings.provider == Provider.CODEX) {
-            return runCodex(settings, Prompt.edit(), Prompt.EDIT_SCHEMA, prompt, dir, CODEX_EDIT_TIMEOUT_MS, indicator);
+            return runCodex(settings, Prompt.edit(), Prompt.EDIT_SCHEMA, prompt, dir, CODEX_EDIT_TIMEOUT_MS, meter, indicator);
         }
         return ClaudeSession.startEditing(new ClaudeSession.Spec(Cli.resolve(Provider.CLAUDE, settings.claudePath),
-                settings.claudeModel, Prompt.edit(), Prompt.EDIT_SCHEMA), dir).ask(prompt, indicator);
+                settings.claudeModel, Prompt.edit(), Prompt.EDIT_SCHEMA), dir).ask(prompt, meter, indicator);
     }
 
     /** AI가 코드 이름 대신 용어를 그대로 썼을 수 있으므로 전체 사전으로 다시 확인한다. */
@@ -121,15 +134,15 @@ public final class AiClient {
     }
 
     private static String askStandby(ClaudeSession standby, ClaudeSession.Spec spec, String prompt,
-                                     ProgressIndicator indicator) throws ExecutionException {
+                                     UsageLog.Meter meter, ProgressIndicator indicator) throws ExecutionException {
         if (standby != null) {
             try {
-                return standby.ask(prompt, indicator);
+                return standby.ask(prompt, meter, indicator);
             } catch (ClaudeSession.ProcessEndedException ignored) {
                 // 오래 기다리는 동안 끊긴 프로세스일 수 있으므로 새로 켜서 한 번 더 시도한다
             }
         }
-        return ClaudeSession.start(spec).ask(prompt, indicator);
+        return ClaudeSession.start(spec).ask(prompt, meter, indicator);
     }
 
     private static ClaudeSession.Spec namesSpec(AiSettings.Data settings) throws ExecutionException {
@@ -147,7 +160,8 @@ public final class AiClient {
 
     /** editDir이 있으면 그 폴더의 파일을 고칠 수 있고, 없으면 읽기만 한다. */
     private static String runCodex(AiSettings.Data settings, String system, String schemaJson, String prompt,
-                                   @Nullable Path editDir, int timeout, ProgressIndicator indicator) throws ExecutionException {
+                                   @Nullable Path editDir, int timeout, UsageLog.Meter meter,
+                                   ProgressIndicator indicator) throws ExecutionException {
         Path workDir = null;
         try {
             workDir = Files.createTempDirectory("ubiquitous-language");
@@ -156,18 +170,23 @@ public final class AiClient {
             Path input = Files.writeString(workDir.resolve("prompt.txt"),
                     system + "\n\n" + prompt);
             List<String> args = new ArrayList<>(List.of("exec", "--sandbox", editDir == null ? "read-only" : "workspace-write", "--skip-git-repo-check",
-                    "--ephemeral", "--output-schema", schema.toString(), "--output-last-message", answer.toString()));
+                    "--ephemeral", "--json", "--output-schema", schema.toString(), "--output-last-message", answer.toString()));
             if (!settings.codexModel.isBlank()) args.addAll(List.of("--model", settings.codexModel.strip()));
             args.add("-");
             ProcessOutput output = new CapturingProcessHandler(
                     Cli.command(Cli.resolve(Provider.CODEX, settings.codexPath), args,
                             editDir == null ? workDir : editDir).withInput(input.toFile()))
                     .runProcessWithProgressIndicator(indicator, timeout);
+            List<JsonObject> events = output.getStdoutLines().stream().map(ClaudeSession::parse).filter(Objects::nonNull).toList();
+            TokenUsage usage = events.stream().filter(event -> isType(event, "turn.completed")).map(TokenUsage::codex)
+                    .reduce(TokenUsage::plus).orElse(TokenUsage.UNKNOWN);
+            // 로그인하지 않았을 때처럼 AI를 부르기 전에 실패했으면 세지 않는다
+            if (usage.unknown() == 0 || output.isCancelled() || output.isTimeout() || output.getExitCode() == 0) meter.add(Provider.CODEX, usage);
             if (output.isCancelled()) throw new ProcessCanceledException();
             if (output.isTimeout()) throw new ExecutionException(Texts.get("ai.timeout", "Codex"));
             if (output.getExitCode() != 0 || !Files.exists(answer)) {
                 throw new ExecutionException(Texts.get("ai.codex.failed", output.getExitCode(),
-                        Cli.tail(output.getStderr().isBlank() ? output.getStdout() : output.getStderr())));
+                        Cli.tail(codexError(events, output))));
             }
             return Files.readString(answer);
         } catch (IOException e) {
@@ -175,5 +194,18 @@ public final class AiClient {
         } finally {
             if (workDir != null) FileUtil.delete(workDir.toFile());
         }
+    }
+
+    private static boolean isType(JsonObject event, String type) {
+        return event.get("type") instanceof JsonPrimitive value && value.getAsString().equals(type);
+    }
+
+    /** --json을 켜면 오류도 이벤트로 나온다. */
+    private static String codexError(List<JsonObject> events, ProcessOutput output) {
+        for (JsonObject event : events.reversed()) {
+            JsonObject error = isType(event, "error") ? event : isType(event, "turn.failed") && event.get("error") instanceof JsonObject inner ? inner : null;
+            if (error != null && error.get("message") instanceof JsonPrimitive message) return message.getAsString();
+        }
+        return output.getStderr().isBlank() ? output.getStdout() : output.getStderr();
     }
 }

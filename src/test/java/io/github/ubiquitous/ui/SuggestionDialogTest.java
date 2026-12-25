@@ -4,6 +4,7 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import io.github.ubiquitous.ai.NamingRequest;
 import io.github.ubiquitous.ai.Suggestion;
+import io.github.ubiquitous.ai.TokenUsage;
 import io.github.ubiquitous.glossary.Term;
 
 import javax.imageio.ImageIO;
@@ -40,6 +41,7 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
             assertEquals("- 쿠폰 = Coupon [엔티티] : 결제 금액을 할인하는 권리", dialog.selectedTerms().getFirst().toLine());
             rows.setValueAt(false, 0, 0);
 
+            dialog.showUsage(new TokenUsage(3210, 0, 180, 0));
             Component panel = dialog.createCenterPanel();
             panel.setSize(panel.getPreferredSize());
             layout(panel);

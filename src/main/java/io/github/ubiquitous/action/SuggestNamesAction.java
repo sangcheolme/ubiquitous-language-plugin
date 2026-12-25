@@ -25,7 +25,9 @@ import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import io.github.ubiquitous.ai.AiClient;
+import io.github.ubiquitous.ai.TokenUsage;
 import io.github.ubiquitous.ai.Suggestion;
+import io.github.ubiquitous.ai.UsageLog;
 import io.github.ubiquitous.glossary.Glossary;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
@@ -111,9 +113,10 @@ public final class SuggestNamesAction extends AnAction {
         Glossary glossary;
         AiClient.Names answer;
         List<Suggestion.Name> names;
+        UsageLog.Meter meter = new UsageLog.Meter(UsageLog.Feature.NAMES);
         try {
             glossary = GlossaryService.getInstance(project).glossary();
-            answer = AiClient.names(target.request(), glossary, indicator);
+            answer = AiClient.names(target.request(), glossary, meter, indicator);
             List<Suggestion.Name> all = answer.suggestion().names();
             names = ReadAction.computeBlocking(() -> {
                 List<Suggestion.Name> accepted = all.stream().filter(name -> target.accepts(name.name())).toList();
@@ -131,15 +134,25 @@ public final class SuggestNamesAction extends AnAction {
             fail(project, dialog, Texts.get("suggest.none"), NotificationType.INFORMATION);
             return;
         }
-        onDialog(dialog, () -> dialog.showNames(new Suggestion(names, newTerms), glossary.terms(), !answer.detailed()));
+        TokenUsage first = meter.total();
+        onDialog(dialog, () -> {
+            dialog.showUsage(first);
+            dialog.showNames(new Suggestion(names, newTerms), glossary.terms(), !answer.detailed());
+        });
         if (answer.detailed()) return;
         try {
-            Suggestion details = AiClient.details(target.request(), names, glossary, indicator);
-            onDialog(dialog, () -> dialog.showDetails(details));
+            Suggestion details = AiClient.details(target.request(), names, glossary, meter, indicator);
+            onDialog(dialog, () -> {
+                dialog.showUsage(meter.total());
+                dialog.showDetails(details);
+            });
         } catch (ProcessCanceledException ignored) {
             // 창을 닫았다
         } catch (ExecutionException e) {
-            onDialog(dialog, () -> dialog.showDetailsError(e.getMessage()));
+            onDialog(dialog, () -> {
+                dialog.showUsage(meter.total());
+                dialog.showDetailsError(e.getMessage());
+            });
         }
     }
 

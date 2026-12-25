@@ -17,6 +17,7 @@ import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
 import io.github.ubiquitous.ai.NamingRequest;
 import io.github.ubiquitous.ai.Suggestion;
+import io.github.ubiquitous.ai.TokenUsage;
 import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
@@ -43,7 +44,7 @@ public final class SuggestionDialog extends DialogWrapper {
     private final GlossaryService glossary;
     private final CollectionListModel<Suggestion.Name> nameModel;
     private final JBList<Suggestion.Name> names;
-    private final JBLabel termMessage = new JBLabel();
+    private final JBLabel termMessage = new JBLabel(), usage = new JBLabel(" ");
     private final JBCheckBox applyName = new JBCheckBox(Texts.get("dialog.apply.name"), true);
     private final DefaultTableModel terms;
     private final boolean typed;
@@ -118,6 +119,11 @@ public final class SuggestionDialog extends DialogWrapper {
         }
     }
 
+    /** 이번 추천에 쓴 토큰. 이유까지 받으면 합친 값으로 바꾼다. */
+    public void showUsage(TokenUsage total) {
+        usage.setText(Texts.get("tokens.this", total.text()));
+    }
+
     @Override
     protected JComponent createCenterPanel() {
         JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(12)));
@@ -128,8 +134,11 @@ public final class SuggestionDialog extends DialogWrapper {
         JPanel bottom = new JPanel(new BorderLayout(0, JBUI.scale(4)));
         bottom.add(termMessage, BorderLayout.NORTH);
         bottom.add(new JBScrollPane(termTable), BorderLayout.CENTER);
+        usage.setForeground(JBUI.CurrentTheme.ContextHelp.FOREGROUND);
+        usage.setToolTipText(Texts.get("tokens.hint"));
+        bottom.add(usage, BorderLayout.SOUTH);
         panel.add(bottom, BorderLayout.SOUTH);
-        panel.setPreferredSize(JBUI.size(800, 340));
+        panel.setPreferredSize(JBUI.size(800, 360));
         return panel;
     }
 

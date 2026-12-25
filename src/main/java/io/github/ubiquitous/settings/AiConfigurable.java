@@ -2,6 +2,7 @@ package io.github.ubiquitous.settings;
 
 import io.github.ubiquitous.Texts;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.ui.components.JBCheckBox;
@@ -28,6 +29,7 @@ public final class AiConfigurable implements Configurable {
     private ComboBox<Language> language;
     private ComboBox<Provider> provider;
     private JBCheckBox renameAi;
+    private UsagePanel usage;
     private JBTextField claudePath, claudeModel, codexPath, codexModel, googleClientId;
     /** 저장된 값은 보여 주지 않는다. 적으면 새 값으로 바꾼다. */
     private JBPasswordField googleSecret;
@@ -50,11 +52,15 @@ public final class AiConfigurable implements Configurable {
         googleSecret = new JBPasswordField();
         googleSecret.getEmptyText().setText(Texts.get("settings.google.secret.hint"));
         renameAi = new JBCheckBox(Texts.get("settings.rename"));
+        usage = new UsagePanel();
         return FormBuilder.createFormBuilder()
                 .addLabeledComponent(Texts.get("settings.provider"), provider)
                 .addTooltip(Texts.get("settings.provider.hint"))
                 .addComponent(renameAi)
                 .addTooltip(Texts.get("settings.rename.hint"))
+                .addSeparator()
+                .addComponent(usage)
+                .addTooltip(Texts.get("tokens.note"))
                 .addSeparator()
                 .addLabeledComponent(Texts.get("settings.executable", "Claude"), claudePath)
                 .addLabeledComponent(Texts.get("settings.model", "Claude"), claudeModel)
@@ -91,7 +97,12 @@ public final class AiConfigurable implements Configurable {
     public void apply() {
         AiSettings.Data data = AiSettings.getInstance().getState();
         data.provider = provider.getItem();
-        data.language = language.getItem().code;
+        if (!data.language.equals(language.getItem().code)) {
+            data.language = language.getItem().code;
+            // 고치던 내용을 물어볼 수 있으므로 설정 창을 닫은 뒤에 알린다
+            ApplicationManager.getApplication().invokeLater(() -> ApplicationManager.getApplication().getMessageBus()
+                    .syncPublisher(AiSettings.LANGUAGE).run(), ModalityState.nonModal());
+        }
         if (data.renameAi != renameAi.isSelected()) data.renameAiAnswered = true;
         data.renameAi = renameAi.isSelected();
         data.claudePath = claudePath.getText();
@@ -123,6 +134,7 @@ public final class AiConfigurable implements Configurable {
         codexPath.setText(data.codexPath);
         codexModel.setText(data.codexModel);
         googleClientId.setText(data.googleClientId);
+        usage.refresh();
         googleSecret.setText("");
     }
 }
