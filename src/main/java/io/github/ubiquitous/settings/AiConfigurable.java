@@ -55,12 +55,11 @@ public final class AiConfigurable implements Configurable {
         usage = new UsagePanel();
         return FormBuilder.createFormBuilder()
                 .addLabeledComponent(Texts.get("settings.provider"), provider)
-                .addTooltip(Texts.get("settings.provider.hint"))
+                .addComponentToRightColumn(new Hint(Texts.get("settings.provider.hint"), 300), 1)
                 .addComponent(renameAi)
-                .addTooltip(Texts.get("settings.rename.hint"))
+                .addComponentToRightColumn(new Hint(Texts.get("settings.rename.hint"), 300), 1)
                 .addSeparator()
                 .addComponent(usage)
-                .addTooltip(Texts.get("tokens.note"))
                 .addSeparator()
                 .addLabeledComponent(Texts.get("settings.executable", "Claude"), claudePath)
                 .addLabeledComponent(Texts.get("settings.model", "Claude"), claudeModel)
@@ -70,10 +69,10 @@ public final class AiConfigurable implements Configurable {
                 .addSeparator()
                 .addLabeledComponent(Texts.get("settings.google.id"), googleClientId)
                 .addLabeledComponent(Texts.get("settings.google.secret"), googleSecret)
-                .addTooltip(Texts.get("settings.google.hint"))
+                .addComponentToRightColumn(new Hint(Texts.get("settings.google.hint"), 300), 1)
                 .addSeparator()
                 .addLabeledComponent(Texts.get("settings.language"), language)
-                .addTooltip(Texts.get("settings.language.hint"))
+                .addComponentToRightColumn(new Hint(Texts.get("settings.language.hint"), 300), 1)
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
     }

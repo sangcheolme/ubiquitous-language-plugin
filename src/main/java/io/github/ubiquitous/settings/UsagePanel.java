@@ -18,12 +18,15 @@ import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.event.ActionListener;
 import java.time.LocalDate;
 import java.util.List;
 
 /** 기능별 토큰 사용량. 설정값이 아니므로 Apply와 상관없이 바로 보여 주고 지운다. */
 final class UsagePanel extends JPanel {
+
+    private static final int WIDTH = 380;
 
     private final ComboBox<String> period = new ComboBox<>(new String[]{Texts.get("tokens.today"), Texts.get("tokens.month", UsageLog.DAYS)});
     private final DefaultTableModel model = new DefaultTableModel(new Object[]{Texts.get("tokens.feature"), Texts.get("tokens.calls"),
@@ -33,7 +36,8 @@ final class UsagePanel extends JPanel {
             return false;
         }
     };
-    private final JBLabel unknown = new JBLabel();
+    private final JBTable table = new JBTable(model);
+    private final Hint hint = new Hint("", WIDTH);
 
     UsagePanel() {
         super(new BorderLayout(0, JBUI.scale(4)));
@@ -42,17 +46,15 @@ final class UsagePanel extends JPanel {
         top.add(period);
         top.add(new ActionLink(Texts.get("tokens.clear"), (ActionListener) event -> clear()));
         period.addActionListener(event -> refresh());
-        JBTable table = new JBTable(model);
-        table.setVisibleRowCount(5);
         table.getEmptyText().setText(Texts.get("tokens.empty"));
         DefaultTableCellRenderer right = new DefaultTableCellRenderer();
         right.setHorizontalAlignment(SwingConstants.RIGHT);
         for (int i = 1; i < table.getColumnCount(); i++) table.getColumnModel().getColumn(i).setCellRenderer(right);
-        table.getColumnModel().getColumn(0).setPreferredWidth(JBUI.scale(220));
-        unknown.setForeground(JBUI.CurrentTheme.ContextHelp.FOREGROUND);
+        // 좁은 설정 창에도 들어가게 작게 시작하고, 남는 폭은 열의 비율대로 나눠 갖는다
+        for (int i = 0; i < table.getColumnCount(); i++) table.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(i == 0 ? 140 : 60));
         add(top, BorderLayout.NORTH);
         add(new JBScrollPane(table), BorderLayout.CENTER);
-        add(unknown, BorderLayout.SOUTH);
+        add(hint, BorderLayout.SOUTH);
         refresh();
     }
 
@@ -67,7 +69,10 @@ final class UsagePanel extends JPanel {
             sum = sum.plus(total.usage());
         }
         if (totals.size() > 1) add(Texts.get("tokens.sum"), calls, sum);
-        unknown.setText(sum.unknown() == 0 ? " " : Texts.get("tokens.unknown.calls", sum.unknown()));
+        hint.setText((sum.unknown() == 0 ? "" : Texts.get("tokens.unknown.calls", sum.unknown()) + "\n") + Texts.get("tokens.note"));
+        int rows = Math.max(1, model.getRowCount());
+        table.setPreferredScrollableViewportSize(new Dimension(JBUI.scale(WIDTH), rows * table.getRowHeight()));
+        revalidate();
     }
 
     private void add(String name, int calls, TokenUsage usage) {
