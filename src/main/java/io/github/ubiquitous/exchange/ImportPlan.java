@@ -98,7 +98,7 @@ public record ImportPlan(List<Row> rows) {
     }
 
     /** 마크다운 표에서 다시 읽었을 때와 같은 모양으로 맞춘다. */
-    private static String clean(String text) {
+    public static String clean(String text) {
         return Normalizer.normalize(text, Normalizer.Form.NFC).replace("**", "").replace("`", "")
                 .replaceAll("[\\s\\u00A0]+", " ").strip();
     }

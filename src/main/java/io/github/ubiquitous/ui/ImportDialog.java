@@ -118,7 +118,7 @@ final class ImportDialog extends DialogWrapper {
         } else {
             plan = ImportPlan.of(terms, selected(), names(), overwrite.isSelected());
             for (ImportPlan.Row row : plan.rows()) {
-                model.addRow(new Object[]{row.number(), row.status(), row.term().word(), row.term().code(), detail(row)});
+                model.addRow(new Object[]{row.number(), row.status(), row.term().word(), row.term().code(), detail(row, titles)});
             }
             List<String> counts = new ArrayList<>();
             for (Status status : Status.values()) if (plan.count(status) > 0) counts.add(Texts.get("import.count", status, plan.count(status)));
@@ -127,7 +127,7 @@ final class ImportDialog extends DialogWrapper {
         setOKActionEnabled(plan != null && plan.count(Status.ADD) + plan.count(Status.CHANGE) > 0);
     }
 
-    private String detail(ImportPlan.Row row) {
+    static String detail(ImportPlan.Row row, UnaryOperator<String> titles) {
         if (row.changes().isEmpty()) return row.reason();
         List<String> details = new ArrayList<>();
         row.changes().forEach((column, value) -> {

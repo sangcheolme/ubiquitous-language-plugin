@@ -20,9 +20,13 @@ API 키 대신 터미널에서 로그인한 Claude Code 또는 Codex CLI를 실�
 
 ## 코딩 에이전트
 
-IDE의 MCP 서버에 도구를 등록한다. AI를 호출하지 않고 사전을 고치지 않는다.
+IDE의 MCP 서버에 도구를 등록한다. 도구는 AI를 호출하지 않는다.
 
 - `find_glossary_terms`: 하려는 일과 관련된 용어를 찾는다.
+- `add_glossary_terms`: 새 용어를 추가한다. 이미 있는 용어는 건너뛴다.
+- `update_glossary_term`: 용어 하나의 값을 고친다. 코드는 바꾸지 않는다.
+
+추가와 수정은 IDE에 뜨는 창에서 승인해야 저장되고, 구글 시트가 원본이면 시트에 저장한다. 삭제는 용어 사전 창에서만 한다.
 
 에이전트는 지침이 없으면 도구를 거의 부르지 않는다. `용어 사전` 창의 전구 버튼으로 `CLAUDE.md`, `AGENTS.md`에 지침을 넣는다.
 IDE 밖에서 실행한 에이전트는 Settings > Tools > MCP Server를 켜고 연결해야 한다.

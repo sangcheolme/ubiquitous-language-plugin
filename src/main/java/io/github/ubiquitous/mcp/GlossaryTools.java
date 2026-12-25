@@ -29,7 +29,7 @@ final class GlossaryTools {
         }
         if (found.isEmpty()) {
             return "No matching term among " + all.size() + " terms. Try again with synonyms, also in the language of the glossary. "
-                    + "If the concept is really missing, tell the user which term could be added."
+                    + "If the concept is really missing, tell the user which term could be added with add_glossary_terms."
                     + (verbs.isEmpty() ? "" : "\nVerbs the team agreed on for methods:\n" + verbs);
         }
         StringBuilder answer = new StringBuilder("Use the spelling after '=' in names. If an abbreviation is given, it is the only short form allowed. Ignore terms that are not related.\n");
