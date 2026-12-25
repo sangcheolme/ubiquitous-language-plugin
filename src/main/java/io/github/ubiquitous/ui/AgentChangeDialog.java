@@ -70,7 +70,7 @@ public final class AgentChangeDialog extends DialogWrapper {
     private static String added(Term term) {
         List<String> parts = new ArrayList<>();
         for (String column : List.of(GlossaryMarkdown.TYPE, GlossaryMarkdown.ABBREVIATION, GlossaryMarkdown.DESCRIPTION)) {
-            if (!term.get(column).isEmpty()) parts.add(term.get(column));
+            if (!term.get(column).isEmpty()) parts.add(GlossaryMarkdown.oneLine(term.get(column)));
         }
         return String.join(" · ", parts);
     }

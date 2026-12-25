@@ -41,6 +41,9 @@ public final class GlossaryMarkdown {
     /** 셀 전체를 감싼 강조와 코드 표시. */
     private static final Pattern DECORATED = Pattern.compile("(\\*\\*`|\\*\\*|`)([^`*]+)(`\\*\\*|\\*\\*|`)");
 
+    /** 표의 한 칸에서 줄을 바꾸는 표시. */
+    private static final Pattern BREAK = Pattern.compile("\\s*<br\\s*/?>\\s*", Pattern.CASE_INSENSITIVE);
+
     private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})");
 
     private GlossaryMarkdown() {
@@ -70,6 +73,16 @@ public final class GlossaryMarkdown {
             for (Locale in : List.of(language, Locale.ENGLISH, Locale.KOREAN)) names.add(language.getDisplayLanguage(in).toLowerCase());
         }
         return names;
+    }
+
+    /** 설명처럼 여러 줄로 적을 수 있는 열. 이름과 분류는 한 줄이어야 비교할 수 있다. */
+    public static boolean isMultiline(String column) {
+        return !Set.of(TERM, CODE, TYPE, ABBREVIATION).contains(column);
+    }
+
+    /** 표의 칸이나 AI에 보내는 한 줄처럼 줄을 바꿀 수 없는 곳에 쓴다. */
+    public static String oneLine(String text) {
+        return text.replaceAll("\\s+", " ").strip();
     }
 
     /** 제목의 표현이 달라도 역할을 알 수 있으면 역할로 바꾼다. */
@@ -170,7 +183,8 @@ public final class GlossaryMarkdown {
                 List<String> cells = cells(lines[row]);
                 Map<String, String> values = new LinkedHashMap<>();
                 for (int i = 0; i < table.names.size(); i++) {
-                    values.putIfAbsent(table.names.get(i), i < cells.size() ? cells.get(i) : "");
+                    String name = table.names.get(i), value = i < cells.size() ? cells.get(i) : "";
+                    values.putIfAbsent(name, BREAK.matcher(value).replaceAll(isMultiline(name) ? "\n" : " ").strip());
                 }
                 String word = values.remove(TERM), code = values.remove(CODE);
                 String description = values.remove(DESCRIPTION);
@@ -223,7 +237,7 @@ public final class GlossaryMarkdown {
         int at = table.end;
         for (Term term : newTerms) {
             result.add(at++, row(table.names.stream().map(name -> {
-                String value = escape(term.get(name));
+                String value = escape(name, term.get(name));
                 return codeStyle && name.equals(CODE) ? "`" + value + "`" : value;
             }).toList()));
         }
@@ -247,7 +261,7 @@ public final class GlossaryMarkdown {
             List<String> cells = rawCells(lines[edit.line]);
             while (cells.size() < table.names.size()) cells.add("");
             Matcher decorated = DECORATED.matcher(cells.get(index));
-            String text = escape(edit.value);
+            String text = escape(edit.column, edit.value);
             cells.set(index, decorated.matches() && !text.isEmpty() ? decorated.group(1) + text + decorated.group(3) : text);
             lines[edit.line] = row(cells);
         }
@@ -313,7 +327,13 @@ public final class GlossaryMarkdown {
         String[] lines = lines(markdown);
         List<Table> tables = tables(lines);
         List<String> table = new ArrayList<>();
-        for (List<String> cells : rows) table.add(row(cells.stream().map(GlossaryMarkdown::escape).toList()));
+        List<String> names = columnNames(rows.getFirst());
+        table.add(row(rows.getFirst().stream().map(GlossaryMarkdown::escape).toList()));
+        for (List<String> cells : rows.subList(1, rows.size())) {
+            List<String> texts = new ArrayList<>();
+            for (int i = 0; i < cells.size(); i++) texts.add(i < names.size() ? escape(names.get(i), cells.get(i)) : escape(cells.get(i)));
+            table.add(row(texts));
+        }
         table.add(1, row(rows.getFirst().stream().map(cell -> "---").toList()));
         String text = intro + String.join("\n", table);
         if (tables.isEmpty()) {
@@ -356,7 +376,7 @@ public final class GlossaryMarkdown {
             if (i == table.header + 1) continue;
             List<String> cells = rawCells(lines[i]);
             while (cells.size() < table.names.size()) cells.add("");
-            cells.replaceAll(cell -> cell.replace("\\|", "|"));
+            cells.replaceAll(cell -> BREAK.matcher(cell.replace("\\|", "|")).replaceAll("\n").strip());
             rows.add(List.copyOf(cells.subList(0, table.names.size())));
         }
         return rows;
@@ -380,7 +400,11 @@ public final class GlossaryMarkdown {
     }
 
     private static String escape(String text) {
-        return text.replaceAll("\\s+", " ").replace("|", "\\|").strip();
+        return oneLine(text).replace("|", "\\|");
+    }
+
+    private static String escape(String column, String text) {
+        return isMultiline(column) ? text.strip().lines().map(GlossaryMarkdown::escape).collect(Collectors.joining("<br>")) : escape(text);
     }
 
     private static List<String> rawCells(String line) {

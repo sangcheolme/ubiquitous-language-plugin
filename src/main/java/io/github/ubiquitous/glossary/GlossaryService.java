@@ -138,6 +138,11 @@ public final class GlossaryService {
         writeFile(Texts.get("source.change"), SourceLink::remove);
     }
 
+    /** 사전에서 이미 쓰는 분류. */
+    public List<String> types() {
+        return terms().stream().map(term -> term.get(GlossaryMarkdown.TYPE)).filter(type -> !type.isEmpty()).distinct().toList();
+    }
+
     public List<String> newTermColumns() {
         return ReadAction.computeBlocking(() -> {
             VirtualFile file = findFile();
@@ -154,8 +159,16 @@ public final class GlossaryService {
 
     /** 용어의 한 칸을 고친다. 표에 없는 열이면 더한다. */
     public void update(Term term, String column, String value) throws IOException {
-        write(Texts.get("command.edit"), markdown -> GlossaryMarkdown.merge(markdown,
-                List.of(new GlossaryMarkdown.Edit(lineOf(markdown, term), column, value)), List.of()));
+        update(term, Map.of(column, value));
+    }
+
+    /** 용어의 여러 칸을 한 번에 고친다. changes의 값은 열 이름과 새 값이다. */
+    public void update(Term term, Map<String, String> changes) throws IOException {
+        write(Texts.get("command.edit"), markdown -> {
+            int line = lineOf(markdown, term);
+            return GlossaryMarkdown.merge(markdown, changes.entrySet().stream()
+                    .map(change -> new GlossaryMarkdown.Edit(line, change.getKey(), change.getValue())).toList(), List.of());
+        });
     }
 
     public void delete(List<Term> terms) throws IOException {

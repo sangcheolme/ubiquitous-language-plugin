@@ -18,6 +18,7 @@ import io.github.ubiquitous.glossary.GlossaryService;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
@@ -26,7 +27,17 @@ public final class ProjectFiles {
 
     private static final int MAX_FILE_LENGTH = 1_000_000;
 
+    private static final Set<String> CODE = Set.of("java", "kt", "kts", "scala", "groovy", "ts", "tsx", "js", "jsx", "vue", "svelte",
+            "py", "go", "rb", "php", "cs", "swift", "rs", "dart", "sql");
+
     private ProjectFiles() {
+    }
+
+    /** 테스트와 생성된 코드를 뺀 소스 파일을 읽는다. 테스트의 이름은 업무 용어가 아니라 상황을 설명하는 경우가 많다. */
+    public static void readCode(Project project, BiConsumer<VirtualFile, String> reader) {
+        ProjectFileIndex index = ProjectFileIndex.getInstance(project);
+        read(project, file -> file.getExtension() != null && CODE.contains(file.getExtension().toLowerCase())
+                && !index.isInTestSourceContent(file) && !index.isInGeneratedSources(file), reader);
     }
 
     /** 백그라운드에서 호출한다. wanted와 reader는 읽기 잠금 안에서 부른다. */

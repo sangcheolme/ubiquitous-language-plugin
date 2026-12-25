@@ -32,7 +32,9 @@ import com.intellij.openapi.vfs.VirtualFileWrapper;
 import com.intellij.openapi.vfs.newvfs.BulkFileListener;
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
 import com.intellij.ui.DocumentAdapter;
+import com.intellij.ui.DoubleClickListener;
 import com.intellij.ui.EditorNotificationPanel;
+import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.PopupHandler;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.SimpleTextAttributes;
@@ -53,6 +55,7 @@ import io.github.ubiquitous.settings.GlossarySettings;
 import io.github.ubiquitous.source.GlossarySource;
 import io.github.ubiquitous.source.SourceLink;
 import io.github.ubiquitous.source.SourceSync;
+import io.github.ubiquitous.usage.TermUsages;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -61,15 +64,23 @@ import javax.swing.JPanel;
 import javax.swing.event.DocumentEvent;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 final class GlossaryPanel extends SimpleToolWindowPanel {
+
+    /** 이보다 긴 값은 표에서 잘려 보인다. */
+    private static final int LONG = 40;
 
     private final Project project;
     private final GlossaryService glossary;
@@ -81,16 +92,27 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             Term term = shown.get(row);
             String name = columns.get(column), text = value.toString().strip();
             if (!text.equals(term.get(name))) {
-                ApplicationManager.getApplication().invokeLater(() -> update(term, name, text), project.getDisposed());
+                ApplicationManager.getApplication().invokeLater(() -> update(term, Map.of(name, text)), project.getDisposed());
             }
+        }
+
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return !isLong(row, column);
         }
     };
     private final JBTable table = new JBTable(model);
     private final EditorNotificationPanel sourceBanner = new EditorNotificationPanel(EditorNotificationPanel.Status.Info);
+    /** 처음 용어를 고를 때 아래에 상세를 연다. 고를 때마다 여닫으면 표가 움직여 더블클릭이 빗나간다. */
+    private final OnePixelSplitter splitter = new OnePixelSplitter(true, "UbiquitousLanguage.Detail", 0.6f);
+    private final TermDetailPanel detail;
+    private boolean filtering;
     private List<String> columns = List.of();
     private List<String> shownTitles = List.of();
     private List<Term> all = List.of();
     private List<Term> shown = List.of();
+    /** 코드에 없는 용어만 볼 때 그 용어의 이름. 모두 볼 때는 null이다. */
+    private @Nullable Set<String> unused;
     private @Nullable VirtualFile file;
     private @Nullable SourceLink shownLink;
 
@@ -98,6 +120,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         super(true);
         this.project = project;
         this.glossary = GlossaryService.getInstance(project);
+        detail = new TermDetailPanel(project, this::update, this::select);
 
         AnAction delete = new DumbAwareAction(Texts.get("panel.delete"), null, AllIcons.General.Remove) {
             @Override
@@ -119,6 +142,22 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         delete.registerCustomShortcutSet(CommonShortcuts.getDelete(), table, disposable);
         AnAction source = action(Texts.get("panel.source"), AllIcons.Actions.EditSource, this::openSelected);
         source.registerCustomShortcutSet(CommonShortcuts.getEditSource(), table, disposable);
+        AnAction usages = new DumbAwareAction(Texts.get("usage.find"), null, AllIcons.Actions.ShowCode) {
+            @Override
+            public void actionPerformed(@NotNull AnActionEvent event) {
+                TermUsages.show(project, selected());
+            }
+
+            @Override
+            public void update(@NotNull AnActionEvent event) {
+                event.getPresentation().setEnabled(table.getSelectedRowCount() > 0);
+            }
+
+            @Override
+            public @NotNull ActionUpdateThread getActionUpdateThread() {
+                return ActionUpdateThread.EDT;
+            }
+        };
         AnAction history = action(Texts.get("history.title"), AllIcons.Vcs.History, this::openHistory);
         DefaultActionGroup actions = new DefaultActionGroup(
                 action(Texts.get("panel.add"), AllIcons.General.Add, this::addTerm),
@@ -130,6 +169,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
                 sources(),
                 action(Texts.get("panel.refresh"), AllIcons.Actions.Refresh, this::refreshAll),
                 source,
+                usages,
+                unusedOnly(),
                 history,
                 action(Texts.get("guide.title"), AllIcons.Actions.IntentionBulbGrey, this::addGuide));
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar("UbiquitousLanguage", actions, true);
@@ -140,7 +181,11 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         header.add(sourceBanner, BorderLayout.SOUTH);
         sourceBanner.createActionLabel(Texts.get("source.open"), this::openSource);
         setToolbar(header);
-        setContent(new JBScrollPane(table));
+        splitter.setFirstComponent(new JBScrollPane(table));
+        setContent(splitter);
+        table.getSelectionModel().addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting() && !filtering) showDetail(false);
+        });
 
         search.addDocumentListener(new DocumentAdapter() {
             @Override
@@ -149,7 +194,19 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             }
         });
         table.putClientProperty("terminateEditOnFocusLost", true);
-        PopupHandler.installPopupMenu(table, new DefaultActionGroup(source, history, delete), "UbiquitousLanguagePopup");
+        new DoubleClickListener() {
+            @Override
+            protected boolean onDoubleClick(@NotNull MouseEvent event) {
+                int row = table.rowAtPoint(event.getPoint()), column = table.columnAtPoint(event.getPoint());
+                if (row < 0 || column < 0) return false;
+                row = table.convertRowIndexToModel(row);
+                column = table.convertColumnIndexToModel(column);
+                if (!isLong(row, column)) return false;
+                detail.edit(columns.get(column));
+                return true;
+            }
+        }.installOn(table);
+        PopupHandler.installPopupMenu(table, new DefaultActionGroup(source, usages, history, delete), "UbiquitousLanguagePopup");
         project.getMessageBus().connect(disposable).subscribe(VirtualFileManager.VFS_CHANGES, new BulkFileListener() {
             @Override
             public void after(@NotNull List<? extends VFileEvent> events) {
@@ -236,6 +293,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
 
     private void refreshAll() {
         refresh();
+        detail.refresh();
         SourceSync.sync(project, true);
     }
 
@@ -283,19 +341,104 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         }
     }
 
+    /** 좁은 칸에서 고치기 어려운 값은 상세에서 고친다. */
+    private boolean isLong(int row, int column) {
+        String text = shown.get(row).get(columns.get(column));
+        return text.length() > LONG || text.contains("\n");
+    }
+
+    private void select(Term term) {
+        int row = shown.stream().map(GlossaryPanel::key).toList().indexOf(key(term));
+        if (row < 0) table.clearSelection();
+        else table.setRowSelectionInterval(table.convertRowIndexToView(row), table.convertRowIndexToView(row));
+    }
+
+    /** same이면 고른 용어는 그대로이고 표만 다시 채웠다. */
+    private void showDetail(boolean same) {
+        List<Term> selected = selected();
+        if (selected.size() == 1 && splitter.getSecondComponent() == null) {
+            splitter.setSecondComponent(detail);
+            // 아래쪽 행을 골랐으면 상세에 가려지지 않게 한다
+            ApplicationManager.getApplication().invokeLater(() -> {
+                int row = table.getSelectedRow();
+                if (row >= 0) table.scrollRectToVisible(table.getCellRect(row, 0, true));
+            }, project.getDisposed());
+        }
+        detail.show(selected.size() == 1 ? selected.getFirst() : null, same);
+    }
+
     private void filter() {
+        List<Term> selected = selected();
         String query = search.getText().strip().toLowerCase();
         shown = all.stream().filter(term -> columns.stream()
-                .anyMatch(column -> term.get(column).toLowerCase().contains(query))).toList();
-        model.setRowCount(0);
-        for (Term term : shown) {
-            model.addRow(columns.stream().map(term::get).toArray());
+                .anyMatch(column -> term.get(column).toLowerCase().contains(query)))
+                .filter(term -> unused == null || unused.contains(key(term))).toList();
+        filtering = true;
+        try {
+            model.setRowCount(0);
+            for (Term term : shown) {
+                model.addRow(columns.stream().map(column -> GlossaryMarkdown.oneLine(term.get(column))).toArray());
+            }
+            // 이름이 같은 용어를 먼저 찾고, 이름을 고쳤으면 같은 줄의 용어를 고른다
+            for (Term term : selected) {
+                int row = shown.stream().map(GlossaryPanel::key).toList().indexOf(key(term));
+                if (row < 0) row = shown.stream().map(Term::line).toList().indexOf(term.line());
+                if (row >= 0) table.addRowSelectionInterval(table.convertRowIndexToView(row), table.convertRowIndexToView(row));
+            }
+        } finally {
+            filtering = false;
         }
+        showDetail(true);
+    }
+
+    /** 표를 다시 읽으면 줄 번호가 달라지므로 이름으로 기억한다. */
+    private static String key(Term term) {
+        return term.word() + "\n" + term.code();
+    }
+
+    private AnAction unusedOnly() {
+        return new DumbAwareToggleAction(Texts.get("usage.unused"), null, AllIcons.General.Filter) {
+            private boolean scanning;
+
+            @Override
+            public boolean isSelected(@NotNull AnActionEvent event) {
+                return unused != null || scanning;
+            }
+
+            @Override
+            public void setSelected(@NotNull AnActionEvent event, boolean selected) {
+                if (scanning) return;
+                if (!selected) {
+                    showUnused(null);
+                    return;
+                }
+                scanning = true;
+                TermUsages.unused(project, terms -> {
+                    scanning = false;
+                    showUnused(terms);
+                }, () -> scanning = false);
+            }
+
+            @Override
+            public @NotNull ActionUpdateThread getActionUpdateThread() {
+                return ActionUpdateThread.EDT;
+            }
+        };
+    }
+
+    /** terms만 보여 준다. null이면 다시 모두 보여 준다. */
+    void showUnused(@Nullable List<Term> terms) {
+        if (terms != null && terms.isEmpty()) {
+            inform(Texts.get("usage.all.used"));
+            return;
+        }
+        unused = terms == null ? null : terms.stream().map(GlossaryPanel::key).collect(Collectors.toSet());
+        if (table.isEditing()) table.getCellEditor().cancelCellEditing();
+        filter();
     }
 
     private void addTerm() {
-        TermDialog dialog = new TermDialog(project, glossary.newTermColumns(), glossary::title,
-                all.stream().map(term -> term.get(GlossaryMarkdown.TYPE)).filter(type -> !type.isEmpty()).distinct().toList());
+        TermDialog dialog = new TermDialog(project, glossary.newTermColumns(), glossary::title, glossary.types());
         if (!dialog.showAndGet()) return;
         try {
             glossary.add(List.of(dialog.term()));
@@ -305,31 +448,38 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         }
     }
 
-    private void update(Term term, String column, String value) {
-        boolean name = column.equals(GlossaryMarkdown.TERM) || column.equals(GlossaryMarkdown.CODE);
-        if (name && value.isEmpty()) {
-            Messages.showErrorDialog(project, Texts.get("panel.not.empty", glossary.title(column)), Texts.get("command.edit"));
-            return;
+    /** 저장했으면 true를 돌려준다. */
+    private boolean update(Term term, Map<String, String> changes) {
+        List<String> names = Stream.of(GlossaryMarkdown.CODE, GlossaryMarkdown.TERM).filter(changes::containsKey).toList();
+        for (String name : names) {
+            if (!changes.get(name).isEmpty()) continue;
+            Messages.showErrorDialog(project, Texts.get("panel.not.empty", glossary.title(name)), Texts.get("command.edit"));
+            return false;
         }
         try {
-            glossary.update(term, column, value);
+            glossary.update(term, changes);
         } catch (IOException e) {
             Messages.showErrorDialog(project, e.getMessage(), Texts.get("command.edit"));
             reload();
-            return;
+            return false;
         }
+        detail.saved();
         reload();
         // find 같은 동사는 외부 라이브러리와 findBy 규칙에도 쓰이므로 프로젝트 전체에서 바꾸지 않는다
-        if (!name || term.isVerb()) return;
-        glossary.terms().stream().filter(now -> now.get(column).equals(value))
+        if (names.isEmpty() || term.isVerb()) return true;
+        glossary.terms().stream().filter(now -> names.stream().allMatch(name -> now.get(name).equals(changes.get(name))))
                 // 원본에서 다른 사람이 행을 더했으면 줄 번호가 조금 달라진다
                 .min(Comparator.comparingInt(now -> Math.abs(now.line() - term.line())))
-                .ifPresent(now -> TermReplacer.offer(project, TermChange.of(term, column, value, now)));
+                .ifPresent(now -> TermReplacer.offer(project, names.stream().map(name -> TermChange.of(term, name, changes.get(name), now)).toList()));
+        return true;
+    }
+
+    private List<Term> selected() {
+        return Arrays.stream(table.getSelectedRows()).mapToObj(row -> shown.get(table.convertRowIndexToModel(row))).toList();
     }
 
     private void deleteTerms() {
-        List<Term> selected = Arrays.stream(table.getSelectedRows())
-                .mapToObj(row -> shown.get(table.convertRowIndexToModel(row))).toList();
+        List<Term> selected = selected();
         if (selected.isEmpty()) return;
         String question = selected.size() == 1 ? Texts.get("panel.delete.one", selected.getFirst().word())
                 : Texts.get("panel.delete.many", selected.size());

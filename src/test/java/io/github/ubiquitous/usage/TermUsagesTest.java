@@ -1,0 +1,130 @@
+package io.github.ubiquitous.usage;
+
+import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.psi.PsiElement;
+import com.intellij.testFramework.PlatformTestUtil;
+import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import io.github.ubiquitous.glossary.Glossary;
+import io.github.ubiquitous.glossary.GlossaryService;
+import io.github.ubiquitous.glossary.NameTerms;
+import io.github.ubiquitous.glossary.Term;
+
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+public class TermUsagesTest extends BasePlatformTestCase {
+
+    private static final String GLOSSARY = """
+            | 분류 | 한국어 | 영어 | 설명 | 축약어 |
+            |---|---|---|---|---|
+            | 엔티티 | 주문 | Order | 고객이 <b>산</b> 것 | |
+            | 엔티티 | 주문 상품 | OrderProduct | 주문에 담긴 상품 | |
+            | 엔티티 | 반 | Class | 수업을 듣는 묶음 | |
+            | 상태 | 재직 | ACTIVE | | |
+            | 엔티티 | 부가 가치세 | ValueAddedTax | | vat |
+            | 엔티티 | 쿠폰 | Coupon | 할인 | |
+            | 동사 | 조회 | find | 없을 수 있다 | |
+            """;
+    private static final String CODE = """
+            /** Coupon은 아직 없다. */
+            public class OrderService {
+                enum Status { ACTIVE }
+                record Line(OrderProduct orderProducts) { }
+                private int vatRate; // Coupon
+                OrderService(int order) { }
+                int findOrders(int orderId) { int order = orderId; return order; }
+                String text() { return "http://a"; }
+            }
+            class OrderProduct { }
+            """;
+
+    private NameTerms names() {
+        return GlossaryService.getInstance(getProject()).glossary().inNames();
+    }
+
+    private List<String> in(String name) {
+        return names().in(name).stream().map(Term::word).toList();
+    }
+
+    public void test이름_속의_용어를_찾는다() {
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
+        assertEquals(List.of("주문"), in("OrderService"));
+        assertEquals(List.of("조회", "주문"), in("findOrders"));
+        assertEquals(List.of("주문 상품"), in("ORDER_PRODUCT_ID"));
+        assertEquals(List.of("주문 상품", "쿠폰"), in("order_products_coupon"));
+        assertEquals(List.of("부가 가치세"), in("vatRate"));
+        assertEquals(List.of("주문 상품"), in("주문상품"));
+        assertEquals(List.of(), in("border"));
+        // 동사는 메서드의 첫 단어에서만 찾는다
+        assertEquals(List.of(), in("FindBar"));
+        assertEquals(List.of(), in("canFind"));
+        assertEquals(List.of(), new Glossary(List.of()).inNames().in("order"));
+    }
+
+    private List<String> declarations(String word) {
+        List<Term> terms = GlossaryService.getInstance(getProject()).terms().stream().filter(term -> term.word().equals(word)).toList();
+        return background(() -> TermUsages.find(getProject(), terms)).stream().map(pointer -> pointer.getElement()).map(PsiElement::getText).toList();
+    }
+
+    private <T> T background(java.util.concurrent.Callable<T> work) {
+        return PlatformTestUtil.waitForFuture(ApplicationManager.getApplication().executeOnPooledThread(work), 20_000);
+    }
+
+    public void test용어를_쓴_선언만_찾는다() {
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
+        myFixture.addFileToProject("OrderService.java", CODE);
+        // 매개변수, 지역 변수, 생성자는 빼고 record의 필드는 넣는다
+        assertEquals(List.of("OrderService", "findOrders"), declarations("주문"));
+        assertEquals(List.of("orderProducts", "OrderProduct"), declarations("주문 상품"));
+        assertEquals(List.of("ACTIVE"), declarations("재직"));
+        assertEquals(List.of("vatRate"), declarations("부가 가치세"));
+        assertEquals(List.of("findOrders"), declarations("조회"));
+        assertEquals(List.of(), declarations("쿠폰"));
+    }
+
+    public void test코드에_없는_용어를_찾는다() {
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
+        myFixture.addFileToProject("OrderService.java", CODE);
+        // 주석에만 나온 쿠폰과 예약어 class뿐인 반이 남는다
+        assertEquals(List.of("반", "쿠폰"), background(() -> TermUsages.unused(getProject())).stream().map(Term::word).toList());
+        assertEquals("a \"http://b\"  \n c", TermUsages.withoutComments("a \"http://b\" // x\n c"));
+    }
+
+    private Map<String, String> tooltips() {
+        Map<String, String> found = new TreeMap<>();
+        for (HighlightInfo info : myFixture.doHighlighting(HighlightSeverity.INFORMATION)) {
+            if (info.getToolTip() != null && info.getToolTip().contains("</b> = ")) found.put(info.getText(), info.getToolTip());
+        }
+        return found;
+    }
+
+    public void test이름에_용어의_뜻을_붙인다() throws Exception {
+        var glossary = myFixture.addFileToProject("glossary.md", GLOSSARY).getVirtualFile();
+        myFixture.configureByText("OrderService.java", CODE);
+        Map<String, String> tooltips = tooltips();
+        assertEquals("<html><b>주문</b> = Order · 엔티티<br>고객이 &lt;b&gt;산&lt;/b&gt; 것</html>", tooltips.get("OrderService"));
+        assertTrue(tooltips.get("findOrders"), tooltips.get("findOrders").contains("조회</b> = find · 동사<br>없을 수 있다<br><b>주문"));
+        assertFalse(tooltips.toString(), tooltips.containsKey("class") || tooltips.containsKey("Coupon") || tooltips.containsKey("text"));
+        com.intellij.openapi.application.WriteAction.run(() -> glossary.setBinaryContent(GLOSSARY.replace("| 주문 |", "| 오더 |").getBytes(glossary.getCharset())));
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+        assertTrue(tooltips().get("OrderService").contains("오더"));
+        // 글에는 붙이지 않는다
+        myFixture.configureByText("a.txt", "Order");
+        assertTrue(tooltips().isEmpty());
+    }
+
+    /** 큰 사전에서도 편집기가 느려지지 않아야 한다. */
+    public void test용어_1만_개에서도_이름을_빨리_찾는다() {
+        List<Term> terms = new java.util.ArrayList<>();
+        for (int i = 0; i < 10_000; i++) terms.add(new Term("용어" + i, "Order" + (char) ('A' + i % 26) + "x" + (char) ('A' + i / 26 % 26) + "y" + (char) ('A' + i / 676) + "z", ""));
+        NameTerms names = new Glossary(terms).inNames();
+        long start = System.nanoTime();
+        for (int i = 0; i < 2_000; i++) names.in("findOrderAxByCz" + i);
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        System.out.println("NAMES-10K " + millis + "ms");
+        assertTrue(millis + "ms", millis < 5_000);
+    }
+}

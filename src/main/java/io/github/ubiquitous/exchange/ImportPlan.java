@@ -48,7 +48,7 @@ public record ImportPlan(List<Row> rows) {
             if (cells.stream().allMatch(String::isBlank)) continue;
             Map<String, String> values = new LinkedHashMap<>();
             for (int j = 0; j < mapping.size(); j++) {
-                if (!mapping.get(j).isEmpty()) values.put(mapping.get(j), j < cells.size() ? clean(cells.get(j)) : "");
+                if (!mapping.get(j).isEmpty()) values.put(mapping.get(j), j < cells.size() ? clean(mapping.get(j), cells.get(j)) : "");
             }
             Term term = term(values);
             if (term.word().isEmpty() || term.code().isEmpty()) {
@@ -73,7 +73,7 @@ public record ImportPlan(List<Row> rows) {
             Term existing = same.getFirst();
             Map<String, String> changes = new LinkedHashMap<>();
             values.forEach((column, value) -> {
-                if (!value.isEmpty() && !value.equals(clean(existing.get(column)))) changes.put(column, value);
+                if (!value.isEmpty() && !value.equals(clean(column, existing.get(column)))) changes.put(column, value);
             });
             if (changes.isEmpty()) {
                 rows.add(new Row(i + 1, Status.SAME, term, existing, changes, ""));
@@ -101,6 +101,11 @@ public record ImportPlan(List<Row> rows) {
     public static String clean(String text) {
         return Normalizer.normalize(text, Normalizer.Form.NFC).replace("**", "").replace("`", "")
                 .replaceAll("[\\s\\u00A0]+", " ").strip();
+    }
+
+    /** 여러 줄로 적는 열은 줄바꿈을 지킨다. */
+    public static String clean(String column, String text) {
+        return GlossaryMarkdown.isMultiline(column) ? String.join("\n", text.strip().lines().map(ImportPlan::clean).toList()) : clean(text);
     }
 
     private static String key(String text) {

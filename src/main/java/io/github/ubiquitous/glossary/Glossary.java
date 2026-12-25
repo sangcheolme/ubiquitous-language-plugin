@@ -19,6 +19,7 @@ public final class Glossary {
     private final List<Term> verbs;
     private GlossaryNames names;
     private GlossarySearch search;
+    private NameTerms inNames;
 
     public Glossary(List<Term> terms) {
         this.terms = List.copyOf(terms);
@@ -53,6 +54,14 @@ public final class Glossary {
         synchronized (this) {
             if (names == null) names = new GlossaryNames(terms);
             return names;
+        }
+    }
+
+    /** 코드의 이름 속에서 용어를 찾는다. */
+    public NameTerms inNames() {
+        synchronized (this) {
+            if (inNames == null) inNames = new NameTerms(terms);
+            return inNames;
         }
     }
 

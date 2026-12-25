@@ -82,7 +82,7 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
         assertTrue(answer, answer.startsWith("Saved: 쿠폰 = Coupon\nThe user declined 후기 = Review."));
         assertTrue(answer, answer.contains("unchanged: 협력사 = Party") && answer.contains("unchanged: 수강 = Enrollment") && answer.contains("Skipped 빈 것"));
         assertEquals(3, terms().size());
-        assertEquals("설명 둘째 줄", terms().getLast().description());
+        assertEquals("설명\n둘째 줄", terms().getLast().description());
         // 분류 열이 없는 사전에 열을 만들지 않는다
         assertFalse(GlossaryService.getInstance(getProject()).columns().contains(GlossaryMarkdown.TYPE));
         // 모두 이미 있으면 묻지 않는다

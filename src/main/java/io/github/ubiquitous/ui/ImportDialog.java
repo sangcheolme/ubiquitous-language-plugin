@@ -132,7 +132,8 @@ final class ImportDialog extends DialogWrapper {
         List<String> details = new ArrayList<>();
         row.changes().forEach((column, value) -> {
             String before = row.existing().get(column);
-            details.add(titles.apply(column) + ": " + (before.isEmpty() ? Texts.get("import.blank") : before) + " → " + value);
+            details.add(titles.apply(column) + ": " + (before.isEmpty() ? Texts.get("import.blank") : GlossaryMarkdown.oneLine(before))
+                    + " → " + GlossaryMarkdown.oneLine(value));
         });
         return String.join(", ", details);
     }

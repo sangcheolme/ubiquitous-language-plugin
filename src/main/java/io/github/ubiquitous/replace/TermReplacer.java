@@ -31,7 +31,13 @@ public final class TermReplacer {
     private TermReplacer() {
     }
 
-    public static void offer(Project project, TermChange change) {
+    /** 용어와 코드 이름을 함께 고쳤으면 하나를 끝낸 뒤 다음을 묻는다. 같은 파일을 동시에 고치지 않게 하려는 것이다. */
+    public static void offer(Project project, List<TermChange> changes) {
+        if (changes.isEmpty()) return;
+        offer(project, changes.getFirst(), () -> offer(project, changes.subList(1, changes.size())));
+    }
+
+    private static void offer(Project project, TermChange change, Runnable next) {
         new Task.Backgroundable(project, Texts.get("replace.searching", change.from())) {
             private Map<String, ProjectCopy.Source> sources = Map.of();
 
@@ -42,13 +48,18 @@ public final class TermReplacer {
 
             @Override
             public void onSuccess() {
-                if (sources.isEmpty()) return;
+                if (sources.isEmpty()) {
+                    next.run();
+                    return;
+                }
                 if (sources.size() > MAX_FILES) {
                     TermReplacer.notify(project, Texts.get("replace.too.many", change.from(), sources.size(), MAX_FILES), NotificationType.WARNING);
+                    next.run();
                     return;
                 }
                 if (Messages.showYesNoDialog(project, question(change, sources), Texts.get("replace.title"), Texts.get("replace.yes"), Texts.get("replace.no"),
-                        Messages.getQuestionIcon()) == Messages.YES) edit(project, change, sources);
+                        Messages.getQuestionIcon()) == Messages.YES) edit(project, change, sources, next);
+                else next.run();
             }
         }.queue();
     }
@@ -60,7 +71,7 @@ public final class TermReplacer {
                 + String.join("\n", paths.subList(0, Math.min(3, paths.size()))) + (more > 0 ? "\n" + Texts.get("replace.more", more) : "");
     }
 
-    private static void edit(Project project, TermChange change, Map<String, ProjectCopy.Source> sources) {
+    private static void edit(Project project, TermChange change, Map<String, ProjectCopy.Source> sources, Runnable next) {
         new Task.Backgroundable(project, Texts.get("replace.running", change.from(), change.to()), true) {
             private ProjectCopy.Result result;
 
@@ -77,6 +88,7 @@ public final class TermReplacer {
             @Override
             public void onSuccess() {
                 if (result != null) review(project, result);
+                next.run();
             }
         }.queue();
     }

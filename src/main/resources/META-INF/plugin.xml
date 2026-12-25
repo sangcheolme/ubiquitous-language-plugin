@@ -35,6 +35,7 @@
                     factoryClass="io.github.ubiquitous.ui.GlossaryToolWindowFactory"/>
         <nameSuggestionProvider order="last" implementation="io.github.ubiquitous.rename.GlossaryNameSuggestionProvider"/>
         <postStartupActivity implementation="io.github.ubiquitous.WarmUpActivity"/>
+        <annotator language="" implementationClass="io.github.ubiquitous.usage.TermAnnotator"/>
         <notificationGroup id="Ubiquitous Language" displayType="BALLOON"/>
         <notificationGroup id="Ubiquitous Language Question" displayType="STICKY_BALLOON"/>
     </extensions>
@@ -42,6 +43,8 @@
     <projectListeners>
         <listener class="io.github.ubiquitous.rename.RenameMarks"
                   topic="com.intellij.codeInsight.lookup.LookupManagerListener"/>
+        <listener class="io.github.ubiquitous.usage.TooltipRefresher"
+                  topic="com.intellij.openapi.vfs.newvfs.BulkFileListener"/>
     </projectListeners>
 
     <actions>

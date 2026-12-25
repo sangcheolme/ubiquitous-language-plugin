@@ -50,9 +50,9 @@ public class GlossaryMarkdownTest {
     @Test
     public void 첫_용어_표의_형식에_맞춰_추가한다() {
         String result = GlossaryMarkdown.append(DETAILED, List.of(new Term("견적", "Quotation", "A|B\n금액")));
-        assertTrue(result, result.contains("| 거래처, 고객사 |\n| 견적 | `Quotation` | A\\|B 금액 |  |\n\n| 항목"));
-        assertEquals("A|B 금액", GlossaryMarkdown.parse(result).get(1).description());
-        assertEquals(DETAILED, result.replace("| 견적 | `Quotation` | A\\|B 금액 |  |\n", ""));
+        assertTrue(result, result.contains("| 거래처, 고객사 |\n| 견적 | `Quotation` | A\\|B<br>금액 |  |\n\n| 항목"));
+        assertEquals("A|B\n금액", GlossaryMarkdown.parse(result).get(1).description());
+        assertEquals(DETAILED, result.replace("| 견적 | `Quotation` | A\\|B<br>금액 |  |\n", ""));
     }
 
     @Test
@@ -142,5 +142,22 @@ public class GlossaryMarkdownTest {
                 GlossaryMarkdown.columnNames(List.of("Type", "Term", "Abbreviation", "Description")));
         // 사용자가 '분류' 열을 더하면 파일에는 적은 제목 그대로 남는다
         assertTrue(GlossaryMarkdown.addColumn("| 명칭 | 영문명 |\n|---|---|\n| 회원 | Member |\n", "분류").startsWith("| 명칭 | 영문명 | 분류 |\n"));
+    }
+
+    public void test여러_줄_설명을_지킨다() {
+        String text = "| 한국어 | 영어 | 설명 |\n|---|---|---|\n| 회원 | Member | 첫 줄<br/>둘째 줄 |\n";
+        Term term = GlossaryMarkdown.parse(text).getFirst();
+        assertEquals("첫 줄\n둘째 줄", term.description());
+        assertEquals("- 회원 = Member : 첫 줄 둘째 줄", term.toLine());
+        assertEquals("- 회원 = Member : 첫 줄…", term.toLine(3));
+        String edited = GlossaryMarkdown.update(text, java.util.List.of(new GlossaryMarkdown.Edit(2, GlossaryMarkdown.DESCRIPTION, "가\n\n나|다 "),
+                new GlossaryMarkdown.Edit(2, GlossaryMarkdown.TERM, "정\n회원")));
+        assertTrue(edited, edited.contains("| 정 회원 | Member | 가<br><br>나\\|다 |"));
+        assertEquals("가\n\n나|다", GlossaryMarkdown.parse(edited).getFirst().description());
+        // 시트의 칸에서 바꾼 줄도 그대로 오가고, 제목과 이름은 한 줄로 읽는다
+        java.util.List<java.util.List<String>> rows = java.util.List.of(java.util.List.of("한국어", "영\n문", "설명"), java.util.List.of("수\n강", "Course", "가\n나"));
+        String copy = GlossaryMarkdown.replaceTables("", "", rows);
+        assertEquals("가\n나", GlossaryMarkdown.rows(copy).get(1).get(2));
+        assertEquals("수 강", GlossaryMarkdown.parse(copy).getFirst().word());
     }
 }

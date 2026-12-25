@@ -7,7 +7,6 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.ui.DialogBuilder;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.ui.components.JBLabel;
@@ -36,8 +35,6 @@ public final class TermDiscovery {
     private static final int MAX_CANDIDATES = 150;
     /** 이미 있는 용어는 겹치지 않게 알려 주는 용도라 일부만 보낸다. 나머지는 답을 받은 뒤에 거른다. */
     private static final int MAX_GLOSSARY = 200;
-    private static final Set<String> CODE = Set.of("java", "kt", "kts", "scala", "groovy", "ts", "tsx", "js", "jsx", "vue", "svelte",
-            "py", "go", "rb", "php", "cs", "swift", "rs", "dart", "sql");
 
     private TermDiscovery() {
     }
@@ -71,10 +68,7 @@ public final class TermDiscovery {
     /** 테스트 코드의 이름은 업무 용어가 아니라 상황을 설명하는 경우가 많아 뺀다. */
     static Vocabulary scan(Project project) {
         Vocabulary vocabulary = new Vocabulary();
-        ProjectFileIndex index = ProjectFileIndex.getInstance(project);
-        ProjectFiles.read(project, file -> file.getExtension() != null && CODE.contains(file.getExtension().toLowerCase())
-                        && !index.isInTestSourceContent(file) && !index.isInGeneratedSources(file),
-                (file, text) -> vocabulary.add(ProjectFiles.path(project, file), text));
+        ProjectFiles.readCode(project, (file, text) -> vocabulary.add(ProjectFiles.path(project, file), text));
         return vocabulary;
     }
 
@@ -90,7 +84,7 @@ public final class TermDiscovery {
     static String prompt(List<Vocabulary.Candidate> candidates, List<Term> terms) {
         StringBuilder prompt = new StringBuilder("<glossary>\n");
         if (terms.isEmpty()) prompt.append("(no terms yet)\n");
-        for (Term term : terms.subList(0, Math.min(MAX_GLOSSARY, terms.size()))) prompt.append(term.toLine()).append('\n');
+        for (Term term : terms.subList(0, Math.min(MAX_GLOSSARY, terms.size()))) prompt.append(term.toLine(300)).append('\n');
         prompt.append("</glossary>\n\n<candidates>\n");
         for (Vocabulary.Candidate candidate : candidates) prompt.append(candidate.toLine()).append('\n');
         return prompt.append("</candidates>\n").toString();

@@ -77,12 +77,22 @@ public record Term(String word, String code, String description, int line,
         return text.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HANGUL);
     }
 
+    /** 코드 이름을 적지 않은 영어 동사 change는 Change로 읽히므로 메서드에 쓰는 모양으로 돌려놓는다. */
+    public String codeInNames() {
+        return isVerb() && !code.isEmpty() ? Character.toLowerCase(code.charAt(0)) + code.substring(1) : code;
+    }
+
     /** AI에 보내는 한 줄. */
     public String toLine() {
+        return toLine(Integer.MAX_VALUE);
+    }
+
+    /** 설명은 앞에서부터 max글자까지만 넣는다. 용어를 많이 보낼 때 긴 설명 때문에 느려지지 않게 한다. */
+    public String toLine(int max) {
+        String description = GlossaryMarkdown.oneLine(this.description);
+        if (description.length() > max) description = description.substring(0, description.offsetByCodePoints(0, description.codePointCount(0, max))) + "…";
         String type = get(GlossaryMarkdown.TYPE), abbreviation = abbreviation();
-        // 코드 이름을 적지 않은 영어 동사 change는 Change로 읽히므로 메서드에 쓰는 모양으로 돌려놓는다
-        String name = isVerb() ? Character.toLowerCase(code.charAt(0)) + code.substring(1) : code;
-        return "- " + word + " = " + name + (abbreviation.isEmpty() ? "" : " (abbreviation: " + abbreviation + ")")
+        return "- " + word + " = " + codeInNames() + (abbreviation.isEmpty() ? "" : " (abbreviation: " + abbreviation + ")")
                 + (type.isEmpty() ? "" : " [" + type + "]") + (description.isEmpty() ? "" : " : " + description);
     }
 }

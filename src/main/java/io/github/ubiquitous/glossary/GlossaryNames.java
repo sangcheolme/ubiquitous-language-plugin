@@ -105,7 +105,7 @@ public final class GlossaryNames {
     }
 
     /** 복수형일 수 있는 단어의 단수 후보. 사전에 있는 말과 비교만 하므로 틀린 후보가 섞여도 된다. */
-    private static List<String> singulars(String word) {
+    static List<String> singulars(String word) {
         if (word.length() < 4 || !word.matches("[a-z]+s")) return List.of();
         List<String> found = new ArrayList<>(List.of(word.substring(0, word.length() - 1)));
         if (word.endsWith("es")) found.add(word.substring(0, word.length() - 2));
@@ -134,7 +134,7 @@ public final class GlossaryNames {
         return code.substring(0, head).toLowerCase() + code.substring(head);
     }
 
-    private static List<String> words(String text) {
+    static List<String> words(String text) {
         return WORD.matcher(text).results().map(MatchResult::group).map(String::toLowerCase).toList();
     }
 }

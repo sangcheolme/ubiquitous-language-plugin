@@ -63,7 +63,7 @@ final class GlossaryEdits {
             boolean typed = glossary.newTermColumns().contains(GlossaryMarkdown.TYPE);
             List<List<String>> rows = new ArrayList<>(List.of(COLUMNS));
             for (NewTerm term : wanted) {
-                rows.add(List.of(text(term.word), text(term.code), text(term.description),
+                rows.add(List.of(text(term.word), text(term.code), text(GlossaryMarkdown.DESCRIPTION, term.description),
                         typed ? Term.typeFor(text(term.type), text(term.word), terms) : "", text(term.abbreviation)));
             }
             List<String> answer = new ArrayList<>();
@@ -123,7 +123,7 @@ final class GlossaryEdits {
     }
 
     private static void change(Map<String, String> changes, Term term, String column, String value) {
-        if (value != null && !text(value).equals(ImportPlan.clean(term.get(column)))) changes.put(column, text(value));
+        if (value != null && !text(column, value).equals(ImportPlan.clean(column, term.get(column)))) changes.put(column, text(column, value));
     }
 
     /** 용어로 먼저 찾고, 없으면 코드 이름으로 찾는다. */
@@ -180,6 +180,10 @@ final class GlossaryEdits {
 
     private static String label(Term term) {
         return term.word() + " = " + term.code();
+    }
+
+    private static String text(String column, String value) {
+        return value == null ? "" : ImportPlan.clean(column, value);
     }
 
     private static String text(String value) {

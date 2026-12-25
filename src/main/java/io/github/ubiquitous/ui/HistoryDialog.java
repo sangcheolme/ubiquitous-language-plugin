@@ -1,13 +1,10 @@
 package io.github.ubiquitous.ui;
 
-import com.intellij.openapi.application.ReadAction;
-import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.util.ThrowableComputable;
-import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
@@ -20,8 +17,8 @@ import io.github.ubiquitous.Texts;
 import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
+import io.github.ubiquitous.history.GlossaryHistory;
 import io.github.ubiquitous.history.TermHistory;
-import io.github.ubiquitous.history.VersionReader;
 import io.github.ubiquitous.source.SourceLink;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -39,9 +36,6 @@ import java.util.stream.Collectors;
 
 /** 용어가 언제, 누가, 왜 바뀌었는지 보여 준다. 코드를 보면서 확인할 수 있도록 다른 창을 막지 않는다. */
 public final class HistoryDialog extends DialogWrapper {
-
-    /** 버전마다 파일을 읽으므로 오래 걸리지 않을 만큼만 읽는다. */
-    private static final int LIMIT = 300;
 
     private final List<TermHistory.Change> all;
     private final String note;
@@ -73,27 +67,18 @@ public final class HistoryDialog extends DialogWrapper {
     /** term이 있으면 그 용어의 이력만 먼저 보여 준다. */
     static void open(Project project, @Nullable Term term) {
         GlossaryService glossary = GlossaryService.getInstance(project);
-        VirtualFile file = glossary.findFile();
-        VersionReader reader = project.getService(VersionReader.class);
         try {
-            if (file == null) throw new IOException(Texts.get("history.empty"));
-            if (reader == null) throw new IOException(Texts.get("history.no.vcs"));
-            String current = ReadAction.computeBlocking(() -> FileDocumentManager.getInstance().getDocument(file).getText());
-            List<TermHistory.Version> versions = new ArrayList<>(List.of(new TermHistory.Version(current, null, "", "")));
-            // 더 오래된 버전이 있는지 알 수 있게 하나 더 읽는다
-            versions.addAll(ProgressManager.getInstance().runProcessWithProgressSynchronously(
-                    (ThrowableComputable<List<TermHistory.Version>, IOException>) () ->
-                            reader.read(file, LIMIT + 1, ProgressManager.getInstance().getProgressIndicator()),
-                    Texts.get("history.reading"), true, project));
-            if (versions.size() == 1) throw new IOException(Texts.get("history.empty"));
-            boolean complete = versions.size() <= LIMIT + 1;
-            List<TermHistory.Change> changes = TermHistory.of(versions, complete);
+            GlossaryHistory history = ProgressManager.getInstance().runProcessWithProgressSynchronously(
+                    (ThrowableComputable<GlossaryHistory, IOException>) () ->
+                            GlossaryHistory.read(project, null, ProgressManager.getInstance().getProgressIndicator()),
+                    Texts.get("history.reading"), true, project);
+            if (!history.committed()) throw new IOException(Texts.get("history.empty"));
             List<String> notes = new ArrayList<>();
             SourceLink link = glossary.link();
             if (link != null) notes.add(Texts.get("history.note.source", GlossaryPanel.sourceName(link)));
-            if (!complete) notes.add(Texts.get("history.note.limit", LIMIT));
-            int id = term == null ? -1 : GlossaryMarkdown.parse(current).stream().map(Term::line).toList().indexOf(term.line());
-            new HistoryDialog(project, changes, id < 0 ? null : term, id, String.join("\n", notes)).show();
+            if (!history.complete()) notes.add(Texts.get("history.note.limit", GlossaryHistory.LIMIT));
+            int id = term == null ? -1 : history.terms().stream().map(Term::line).toList().indexOf(term.line());
+            new HistoryDialog(project, history.changes(), id < 0 ? null : term, id, String.join("\n", notes)).show();
         } catch (IOException e) {
             Messages.showInfoMessage(project, e.getMessage(), Texts.get("history.title"));
         }
@@ -105,13 +90,13 @@ public final class HistoryDialog extends DialogWrapper {
         for (TermHistory.Change change : shown) {
             TermHistory.Version version = change.version();
             model.addRow(new Object[]{version.date() == null ? Texts.get("history.uncommitted") : DateFormatUtil.formatDateTime(version.date()),
-                    version.author(), change.term().word(), summary(change, ", "), version.message().lines().findFirst().orElse("")});
+                    version.author(), change.term().word(), GlossaryMarkdown.oneLine(summary(change, ", ")), version.message().lines().findFirst().orElse("")});
         }
         if (!shown.isEmpty()) table.setRowSelectionInterval(0, 0);
         else details.setText("");
     }
 
-    private static String summary(TermHistory.Change change, String separator) {
+    static String summary(TermHistory.Change change, String separator) {
         return switch (change.kind()) {
             case ADDED -> Texts.get("history.added");
             case DELETED -> Texts.get("history.deleted");
