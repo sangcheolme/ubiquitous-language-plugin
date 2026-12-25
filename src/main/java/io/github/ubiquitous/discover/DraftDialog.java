@@ -73,6 +73,7 @@ final class DraftDialog extends DialogWrapper {
         };
         setTitle(Texts.get("discover.title"));
         setOKButtonText(Texts.get("discover.add"));
+        setCancelButtonText(Texts.get("button.cancel"));
         init();
     }
 

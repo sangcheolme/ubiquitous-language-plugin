@@ -127,4 +127,9 @@ final class NamingTarget {
                 () -> range.getDocument().replaceString(range.getStartOffset(), range.getEndOffset(), name), file);
         return true;
     }
+
+    /** 이름 변경 창에서 취소했으면 이름이 그대로이다. */
+    boolean isNamed(String name) {
+        return element == null || element.getElement() instanceof PsiNamedElement named && name.equals(named.getName());
+    }
 }

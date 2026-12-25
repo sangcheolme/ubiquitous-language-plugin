@@ -1,36 +1,53 @@
 package io.github.ubiquitous.ui;
 
-import io.github.ubiquitous.Texts;
+import com.intellij.icons.AllIcons;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
-import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.ui.AnimatedIcon;
-import com.intellij.ui.CollectionListModel;
-import com.intellij.ui.ColoredListCellRenderer;
+import com.intellij.ui.ColoredTableCellRenderer;
+import com.intellij.ui.JBColor;
 import com.intellij.ui.SimpleTextAttributes;
-import com.intellij.ui.components.JBCheckBox;
+import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
-import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBLoadingPanel;
 import com.intellij.ui.components.JBScrollPane;
+import com.intellij.ui.render.RenderingUtil;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
+import io.github.ubiquitous.Texts;
 import io.github.ubiquitous.ai.NamingRequest;
 import io.github.ubiquitous.ai.Suggestion;
 import io.github.ubiquitous.ai.TokenUsage;
 import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
+import io.github.ubiquitous.glossary.NameTerms;
 import io.github.ubiquitous.glossary.Term;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import javax.swing.AbstractAction;
+import javax.swing.Icon;
+import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JList;
 import javax.swing.JPanel;
+import javax.swing.JTable;
+import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
-import javax.swing.table.DefaultTableModel;
+import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableCellRenderer;
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.FlowLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -38,143 +55,310 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** 위에서는 적용할 이름을 고르고, 아래에서는 사전에 추가할 용어를 고르고 다듬는다. */
+/**
+ * 위에서는 바꿀 이름을 고르고, 아래에서는 사전에 없는 용어를 추가한다.
+ * 이름은 이 코드만의 일이고 용어는 팀의 합의이므로 따로 결정한다. 용어는 줄의 버튼으로 바로 저장하고 창은 그대로 둔다.
+ */
 public final class SuggestionDialog extends DialogWrapper {
 
+    private static final SimpleTextAttributes NEW = new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, new JBColor(0x2E7D3E, 0x6AAB73));
+
+    /** 제안받은 용어 한 줄. 사용자가 고친 값은 column으로 찾는다. */
+    private static final class Row {
+        final Suggestion.NewTerm proposal;
+        final Map<String, String> values = new HashMap<>();
+        boolean added;
+
+        Row(Suggestion.NewTerm proposal) {
+            this.proposal = proposal;
+            values.put(GlossaryMarkdown.TERM, proposal.word());
+            values.put(GlossaryMarkdown.CODE, proposal.code());
+            values.put(GlossaryMarkdown.DESCRIPTION, proposal.description());
+            values.put(GlossaryMarkdown.TYPE, proposal.type());
+        }
+    }
+
     private final GlossaryService glossary;
-    private final CollectionListModel<Suggestion.Name> nameModel;
-    private final JBList<Suggestion.Name> names;
-    private final JBLabel termMessage = new JBLabel(), usage = new JBLabel(" ");
-    private final JBCheckBox applyName = new JBCheckBox(Texts.get("dialog.apply.name"), true);
-    private final DefaultTableModel terms;
-    private final boolean typed;
-    private final JBTable termTable;
+    private final List<Suggestion.Name> names = new ArrayList<>();
+    private final List<Row> rows = new ArrayList<>();
     private final Set<String> known = new HashSet<>();
+    /** 아래 표의 열. 마지막 열은 추가 버튼이다. */
+    private final List<String> columns;
+    private final NameModel nameModel = new NameModel();
+    private final TermModel termModel = new TermModel();
+    private final JBTable nameTable = new JBTable(nameModel), termTable = new JBTable(termModel);
+    private final JBLabel termMessage = new JBLabel(), usage = new JBLabel(" "), mismatch = new JBLabel();
+    private final ActionLink align = new ActionLink("", (ActionListener) event -> align());
     private final JBLoadingPanel namesPanel = new JBLoadingPanel(new BorderLayout(), getDisposable());
-    private final Set<String> proposed = new HashSet<>();
 
     /** 이름을 기다리는 상태로 만든다. 도착하면 {@link #showNames}로 채운다. */
     public SuggestionDialog(Project project, NamingRequest request, String provider) {
         super(project);
         glossary = GlossaryService.getInstance(project);
-
-        nameModel = new CollectionListModel<>();
-        names = new JBList<>(nameModel);
-        names.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        names.setCellRenderer(new NameRenderer());
-        names.getEmptyText().setText("");
-        applyName.setEnabled(false);
-        namesPanel.add(new JBScrollPane(names), BorderLayout.CENTER);
-        namesPanel.setLoadingText(Texts.get("rename.loading", provider));
-        namesPanel.startLoading();
-
         // 분류 열이 없는 사전에 용어를 더하면서 열까지 만들지는 않는다
-        typed = glossary.newTermColumns().contains(GlossaryMarkdown.TYPE);
-        List<String> header = new ArrayList<>(List.of(Texts.get("status.add"), title(GlossaryMarkdown.TERM), title(GlossaryMarkdown.CODE), title(GlossaryMarkdown.DESCRIPTION)));
-        if (typed) header.add(title(GlossaryMarkdown.TYPE));
-        header.add(Texts.get("dialog.column.reason"));
-        terms = new DefaultTableModel(header.toArray(), 0) {
-            @Override
-            public Class<?> getColumnClass(int column) {
-                return column == 0 ? Boolean.class : String.class;
-            }
-
-            @Override
-            public boolean isCellEditable(int row, int column) {
-                return column < (typed ? 5 : 4);
-            }
-        };
-        termTable = new JBTable(terms);
-        termTable.setVisibleRowCount(3);
-        termTable.getEmptyText().setText("");
-        int[] widths = typed ? new int[]{40, 100, 130, 260, 70, 200} : new int[]{40, 100, 130, 280, 230};
-        for (int i = 0; i < widths.length; i++) {
-            termTable.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(widths[i]));
-        }
+        columns = glossary.newTermColumns().contains(GlossaryMarkdown.TYPE)
+                ? List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, GlossaryMarkdown.TYPE, GlossaryMarkdown.DESCRIPTION)
+                : List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, GlossaryMarkdown.DESCRIPTION);
+        nameModel.fireTableStructureChanged();
+        termModel.fireTableStructureChanged();
+        setUpNames(provider);
+        setUpTerms();
 
         termMessage.setText(Texts.get("dialog.wait"));
         setTitle(Texts.get("dialog.title") + (request.currentName().isEmpty() ? "" : ": " + request.currentName()));
-        setOKButtonText(Texts.get("dialog.apply"));
+        setOKButtonText(Texts.get(request.currentName().isEmpty() ? "dialog.insert" : "dialog.rename"));
+        setCancelButtonText(Texts.get("button.cancel"));
         init();
         setOKActionEnabled(false);
     }
 
-    private String title(String column) {
-        return glossary.title(column);
+    private void setUpNames(String provider) {
+        nameTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        nameTable.setVisibleRowCount(5);
+        nameTable.setRowHeight(JBUI.scale(26));
+        nameTable.setShowGrid(false);
+        nameTable.setExpandableItemsEnabled(false);
+        nameTable.getEmptyText().setText("");
+        nameTable.setDefaultRenderer(Object.class, new NameRenderer());
+        nameTable.getSelectionModel().addListSelectionListener(event -> showMismatch());
+        // 표에서 Enter는 다음 줄로 가는 키이지만, 여기서는 고른 이름을 적용한다
+        nameTable.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ENTER"), "apply");
+        nameTable.getActionMap().put("apply", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                if (isOKActionEnabled()) doOKAction();
+            }
+        });
+        // Tab은 칸을 옮기지 않고 아래 표로 넘어간다
+        nameTable.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("TAB"), "leave");
+        nameTable.getActionMap().put("leave", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                nameTable.transferFocus();
+            }
+        });
+        // 긴 이유는 칸에 맞춰 …로 줄이고, 마우스를 올리면 모두 보여 준다
+        nameTable.getColumnModel().getColumn(2).setCellRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focused, int row, int column) {
+                super.getTableCellRendererComponent(table, value, selected, false, row, column);
+                // 포커스가 없을 때의 선택 색을 다른 칸과 맞춘다
+                setBackground(RenderingUtil.getBackground(table, selected));
+                setForeground(RenderingUtil.getForeground(table, selected));
+                setBorder(JBUI.Borders.empty(0, 6));
+                setToolTipText(getText().isEmpty() ? null : getText());
+                return this;
+            }
+        });
+        widths(nameTable, 240, 150, 410);
+        namesPanel.add(new JBScrollPane(nameTable), BorderLayout.CENTER);
+        namesPanel.setLoadingText(Texts.get("rename.loading", provider));
+        namesPanel.startLoading();
+    }
+
+    private void setUpTerms() {
+        int button = columns.size();
+        AddButton renderer = new AddButton();
+        termTable.setVisibleRowCount(2);
+        termTable.setRowHeight(Math.max(JBUI.scale(28), renderer.getPreferredSize().height));
+        termTable.setExpandableItemsEnabled(false);
+        termTable.getEmptyText().setText("");
+        // 편집하던 칸을 두고 버튼을 눌러도 고친 값이 남게 한다
+        termTable.putClientProperty("terminateEditOnFocusLost", true);
+        if (button == 4) widths(termTable, 120, 160, 70, 330, 120);
+        else widths(termTable, 120, 160, 400, 120);
+        var column = termTable.getColumnModel().getColumn(button);
+        column.setCellRenderer(renderer);
+        column.setMinWidth(renderer.getPreferredSize().width);
+        termTable.addMouseListener(new MouseAdapter() {
+            private Row pressed;
+
+            @Override
+            public void mousePressed(MouseEvent event) {
+                pressed = at(event);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                if (pressed != null && pressed == at(event)) addLater(pressed);
+                pressed = null;
+            }
+
+            private @Nullable Row at(MouseEvent event) {
+                int row = termTable.rowAtPoint(event.getPoint());
+                return event.getButton() == MouseEvent.BUTTON1 && row >= 0
+                        && termTable.columnAtPoint(event.getPoint()) == button ? rows.get(row) : null;
+            }
+        });
+        for (String key : List.of("ENTER", "SPACE")) termTable.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key), "add");
+        termTable.getActionMap().put("add", new AbstractAction() {
+            /** 다른 칸에서는 표가 원래 하던 일을 한다. */
+            @Override
+            public boolean isEnabled() {
+                return termTable.getSelectedRow() >= 0 && termTable.getColumnModel().getSelectionModel().getLeadSelectionIndex() == button;
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                addLater(rows.get(termTable.getSelectedRow()));
+            }
+        });
+    }
+
+    private static void widths(JTable table, int... widths) {
+        for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(widths[i]));
+    }
+
+    @Override
+    protected JComponent createCenterPanel() {
+        JPanel bottom = new JPanel(new BorderLayout(0, JBUI.scale(6)));
+        bottom.add(termMessage, BorderLayout.NORTH);
+        bottom.add(new JBScrollPane(termTable), BorderLayout.CENTER);
+        JPanel warning = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        mismatch.setText(" ");
+        align.setVisible(false);
+        warning.add(mismatch);
+        warning.add(align);
+        bottom.add(warning, BorderLayout.SOUTH);
+
+        JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(12)));
+        panel.add(namesPanel, BorderLayout.CENTER);
+        panel.add(bottom, BorderLayout.SOUTH);
+        // 표는 화면에 붙기 전에는 필요한 높이를 알려 주지 않는다
+        panel.setPreferredSize(JBUI.size(800, 340));
+        return panel;
+    }
+
+    /** 토큰 수는 버튼과 같은 줄에 작게 보여 준다. */
+    @Override
+    protected JPanel createSouthAdditionalPanel() {
+        usage.setFont(JBUI.Fonts.smallFont());
+        usage.setForeground(JBUI.CurrentTheme.ContextHelp.FOREGROUND);
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(usage, BorderLayout.CENTER);
+        return panel;
     }
 
     public void showNames(Suggestion suggestion, List<Term> glossaryTerms, boolean loadingDetails) {
         glossaryTerms.forEach(term -> known.add(term.word()));
         namesPanel.stopLoading();
-        nameModel.add(suggestion.names());
-        names.setSelectedIndex(0);
-        applyName.setEnabled(!suggestion.names().isEmpty());
-        applyName.setSelected(!suggestion.names().isEmpty());
-        setOKActionEnabled(true);
+        names.addAll(suggestion.names());
+        nameModel.fireTableDataChanged();
+        if (!names.isEmpty()) nameTable.setRowSelectionInterval(0, 0);
+        setOKActionEnabled(!names.isEmpty());
         if (loadingDetails) {
-            termMessage.setIcon(new AnimatedIcon.Default());
-            termMessage.setText(Texts.get("dialog.details"));
+            message(new AnimatedIcon.Default(), Texts.get("dialog.details"), null);
         } else {
             showTerms(suggestion.newTerms());
         }
-    }
-
-    /** 이번 추천에 쓴 토큰. 이유까지 받으면 합친 값으로 바꾼다. */
-    public void showUsage(TokenUsage total) {
-        usage.setText(Texts.get("tokens.this", total.text()));
-    }
-
-    @Override
-    protected JComponent createCenterPanel() {
-        JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(12)));
-        JPanel top = new JPanel(new BorderLayout(0, JBUI.scale(4)));
-        top.add(applyName, BorderLayout.NORTH);
-        top.add(namesPanel, BorderLayout.CENTER);
-        panel.add(top, BorderLayout.CENTER);
-        JPanel bottom = new JPanel(new BorderLayout(0, JBUI.scale(4)));
-        bottom.add(termMessage, BorderLayout.NORTH);
-        bottom.add(new JBScrollPane(termTable), BorderLayout.CENTER);
-        usage.setForeground(JBUI.CurrentTheme.ContextHelp.FOREGROUND);
-        usage.setToolTipText(Texts.get("tokens.hint"));
-        bottom.add(usage, BorderLayout.SOUTH);
-        panel.add(bottom, BorderLayout.SOUTH);
-        panel.setPreferredSize(JBUI.size(800, 360));
-        return panel;
     }
 
     /** 나중에 도착한 이유와 용어 제안을 채운다. 이름의 순서와 사용자가 고른 항목은 그대로 둔다. */
     public void showDetails(Suggestion details) {
         Map<String, Suggestion.Name> byName = details.names().stream()
                 .collect(Collectors.toMap(Suggestion.Name::name, Function.identity(), (first, second) -> first));
-        proposed.clear();
+        names.replaceAll(name -> byName.getOrDefault(name.name(), name));
         showTerms(details.newTerms());
-        for (int i = 0; i < nameModel.getSize(); i++) {
-            Suggestion.Name detailed = byName.get(nameModel.getElementAt(i).name());
-            if (detailed != null) nameModel.setElementAt(detailed, i);
-        }
     }
 
     public void showDetailsError(String message) {
-        termMessage.setIcon(null);
-        termMessage.setText(Texts.get("dialog.details.failed"));
-        termMessage.setToolTipText(message);
+        message(null, Texts.get("dialog.details.failed"), message);
+    }
+
+    /** 이번 추천에 쓴 토큰. 이유까지 받으면 합친 값으로 바꾼다. */
+    public void showUsage(TokenUsage total) {
+        long sum = total.input() + total.cached() + total.output();
+        usage.setText(sum == 0 ? Texts.get("tokens.this", total.text())
+                : Texts.get(total.unknown() == 0 ? "tokens.total" : "tokens.least", "%,d".formatted(sum)));
+        usage.setToolTipText("<html>" + Texts.get("tokens.this", total.text()) + "<br>" + Texts.get("tokens.hint") + "</html>");
     }
 
     private void showTerms(List<Suggestion.NewTerm> newTerms) {
-        for (Suggestion.NewTerm term : newTerms) {
-            proposed.add(term.word());
-            // 사전은 팀의 합의이므로 기본값은 추가하지 않음이다
-            terms.addRow(typed ? new Object[]{false, term.word(), term.code(), term.description(), term.type(), term.reason()}
-                    : new Object[]{false, term.word(), term.code(), term.description(), term.reason()});
+        newTerms.forEach(term -> rows.add(new Row(term)));
+        termModel.fireTableDataChanged();
+        message(null, Texts.get(newTerms.isEmpty() ? "dialog.no.terms" : "dialog.new.terms"), null);
+        namesChanged();
+    }
+
+    private void message(@Nullable Icon icon, String text, @Nullable String tooltip) {
+        termMessage.setIcon(icon);
+        termMessage.setText(text);
+        termMessage.setToolTipText(tooltip);
+    }
+
+    /** 고른 이름은 그대로 두고 근거 용어와 안내만 다시 그린다. */
+    private void namesChanged() {
+        if (!names.isEmpty()) nameModel.fireTableRowsUpdated(0, names.size() - 1);
+        showMismatch();
+    }
+
+    /** Swing 이벤트에서 바로 저장하면 쓰기 잠금을 얻을 수 없으므로 한 번 미룬다. */
+    private void addLater(Row row) {
+        if (termTable.isEditing()) termTable.getCellEditor().stopCellEditing();
+        ApplicationManager.getApplication().invokeLater(() -> add(row), ModalityState.stateForComponent(termTable), ignored -> isDisposed());
+    }
+
+    /** 저장하지 못하면 고친 값을 그대로 두고 다시 누를 수 있게 한다. */
+    private void add(Row row) {
+        if (row.added) return;
+        Term term = term(row);
+        if (term.word().isBlank() || term.code().isBlank()) {
+            message(AllIcons.General.Error, Texts.get("dialog.incomplete", glossary.title(GlossaryMarkdown.TERM), glossary.title(GlossaryMarkdown.CODE)), null);
+            return;
         }
-        termMessage.setIcon(null);
-        termMessage.setText(newTerms.isEmpty() ? Texts.get("dialog.no.terms")
-                : Texts.get("dialog.new.terms"));
+        // 구글 시트에 저장하는 동안 같은 용어를 다시 추가하지 않게 한다
+        row.added = true;
+        try {
+            glossary.add(List.of(term));
+            message(AllIcons.General.InspectionsOK, Texts.get("suggest.added", term.word()), null);
+        } catch (IOException e) {
+            row.added = false;
+            message(AllIcons.General.Error, e.getMessage(), e.getMessage());
+        }
+        termModel.fireTableRowsUpdated(0, rows.size() - 1);
+        namesChanged();
+    }
+
+    private Term term(Row row) {
+        return Term.of(columns.contains(GlossaryMarkdown.TYPE) ? row.values.get(GlossaryMarkdown.TYPE) : "",
+                row.values.get(GlossaryMarkdown.TERM), row.values.get(GlossaryMarkdown.CODE), row.values.get(GlossaryMarkdown.DESCRIPTION));
+    }
+
+    /** 고른 이름이 근거로 든 새 용어들. */
+    private List<Row> rowsOf(@Nullable Suggestion.Name name) {
+        return name == null ? List.of() : rows.stream().filter(row -> name.terms().contains(row.proposal.word())).toList();
+    }
+
+    /** 고른 이름과 용어의 철자가 다르면 추가하자마자 사전과 코드가 어긋난다. */
+    private @Nullable Row mismatched() {
+        Suggestion.Name name = selected();
+        return rowsOf(name).stream().filter(row -> !term(row).code().isBlank() && !NameTerms.uses(name.name(), term(row))).findFirst().orElse(null);
+    }
+
+    private void showMismatch() {
+        Row row = mismatched();
+        Suggestion.Name name = selected();
+        // 자리는 비워 두어, 이름을 고를 때마다 창이 움직이지 않게 한다
+        mismatch.setIcon(row == null ? null : AllIcons.General.Warning);
+        mismatch.setText(row == null ? " " : Texts.get("dialog.mismatch", name.name(), term(row).code()));
+        String common = row == null || row.added ? "" : NameTerms.common(name.name(), term(row).code());
+        align.setText(Texts.get("dialog.align", common));
+        align.setVisible(!common.isEmpty());
+    }
+
+    private void align() {
+        if (termTable.isEditing()) termTable.getCellEditor().stopCellEditing();
+        Row row = mismatched();
+        if (row == null || row.added) return;
+        String common = NameTerms.common(selected().name(), term(row).code());
+        if (!common.isEmpty()) row.values.put(GlossaryMarkdown.CODE, common);
+        termModel.fireTableRowsUpdated(0, rows.size() - 1);
+        showMismatch();
     }
 
     @Override
     public JComponent getPreferredFocusedComponent() {
-        return names;
+        return nameTable;
     }
 
     @Override
@@ -188,50 +372,145 @@ public final class SuggestionDialog extends DialogWrapper {
         super.doOKAction();
     }
 
-    @Override
-    protected @Nullable ValidationInfo doValidate() {
-        for (Term term : selectedTerms()) {
-            if (term.word().isBlank() || term.code().isBlank()) {
-                return new ValidationInfo(Texts.get("dialog.incomplete", title(GlossaryMarkdown.TERM), title(GlossaryMarkdown.CODE)), termTable);
-            }
-        }
-        return null;
+    private @Nullable Suggestion.Name selected() {
+        int row = nameTable.getSelectedRow();
+        return row < 0 || row >= names.size() ? null : names.get(row);
     }
 
-    /** 이름을 적용하지 않기로 했으면 null이다. */
     public @Nullable String selectedName() {
-        Suggestion.Name name = names.getSelectedValue();
-        return applyName.isSelected() && name != null ? name.name() : null;
+        Suggestion.Name name = selected();
+        return name == null ? null : name.name();
     }
 
-    public List<Term> selectedTerms() {
+    /** 고른 이름에 쓰였지만 아직 추가하지 않은 용어. 영어 이름은 코드에 실제로 쓰인 철자로 맞춘다. */
+    public List<Term> missingTerms() {
+        Suggestion.Name name = selected();
         List<Term> result = new ArrayList<>();
-        for (int row = 0; row < terms.getRowCount(); row++) {
-            if (!Boolean.TRUE.equals(terms.getValueAt(row, 0))) continue;
-            result.add(Term.of(typed ? text(row, 4) : "", text(row, 1), text(row, 2), text(row, 3)));
+        for (Row row : rowsOf(name)) {
+            Term term = term(row);
+            if (row.added || term.word().isBlank() || term.code().isBlank()) continue;
+            if (!NameTerms.uses(name.name(), term)) {
+                String common = NameTerms.common(name.name(), term.code());
+                if (common.isEmpty()) continue;
+                term = Term.of(term.get(GlossaryMarkdown.TYPE), term.word(), common, term.description());
+            }
+            result.add(term);
         }
         return result;
     }
 
-    private String text(int row, int column) {
-        Object value = terms.getValueAt(row, column);
-        return value == null ? "" : value.toString().strip();
+    private final class NameModel extends AbstractTableModel {
+        @Override
+        public int getRowCount() {
+            return names.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return 3;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return Texts.get(List.of("dialog.column.name", "dialog.column.terms", "dialog.column.reason").get(column));
+        }
+
+        /** 근거 용어는 AI의 주장을 그대로 믿지 않고 실제 사전이나 아래 표와 대조한다. */
+        @Override
+        public Object getValueAt(int row, int column) {
+            Suggestion.Name name = names.get(row);
+            return switch (column) {
+                case 0 -> name.name();
+                case 1 -> name.terms().stream().filter(word -> known.contains(word) || proposed(word) != null)
+                        .map(word -> isNew(word) ? "+" + shown(word) : shown(word)).collect(Collectors.joining(", "));
+                default -> name.reason();
+            };
+        }
     }
 
-    private final class NameRenderer extends ColoredListCellRenderer<Suggestion.Name> {
+    private @Nullable Row proposed(String word) {
+        return rows.stream().filter(row -> row.proposal.word().equals(word)).findFirst().orElse(null);
+    }
+
+    private boolean isNew(String word) {
+        Row row = proposed(word);
+        return row != null && !row.added;
+    }
+
+    /** 사용자가 용어를 고쳤으면 고친 말로 보여 준다. */
+    private String shown(String word) {
+        Row row = proposed(word);
+        return row == null ? word : row.values.get(GlossaryMarkdown.TERM);
+    }
+
+    private final class TermModel extends AbstractTableModel {
         @Override
-        protected void customizeCellRenderer(@NotNull JList<? extends Suggestion.Name> list, Suggestion.Name value,
-                                             int index, boolean selected, boolean hasFocus) {
-            append(value.name(), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
-            // AI의 주장을 그대로 믿지 않고 실제 사전과 대조해 표시한다
-            List<String> inGlossary = value.terms().stream().filter(known::contains).toList();
-            List<String> isNew = value.terms().stream().filter(proposed::contains).toList();
-            if (!inGlossary.isEmpty()) append("  " + Texts.get("dialog.known", String.join(", ", inGlossary)));
-            if (!isNew.isEmpty()) {
-                append("  " + Texts.get("dialog.new", String.join(", ", isNew)), SimpleTextAttributes.ERROR_ATTRIBUTES);
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return columns == null ? 0 : columns.size() + 1;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return column == columns.size() ? "" : glossary.title(columns.get(column));
+        }
+
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return column < columns.size() && !rows.get(row).added;
+        }
+
+        @Override
+        public Object getValueAt(int row, int column) {
+            if (column == columns.size()) return Texts.get(rows.get(row).added ? "dialog.added" : "dialog.add");
+            return rows.get(row).values.get(columns.get(column));
+        }
+
+        @Override
+        public void setValueAt(Object value, int row, int column) {
+            // 저장하는 동안 끝난 편집은 이미 저장한 값과 어긋나므로 버린다
+            if (!isCellEditable(row, column)) return;
+            rows.get(row).values.put(columns.get(column), value == null ? "" : value.toString().strip());
+            fireTableRowsUpdated(row, row);
+            namesChanged();
+        }
+    }
+
+    private final class NameRenderer extends ColoredTableCellRenderer {
+        @Override
+        protected void customizeCellRenderer(@NotNull JTable table, @Nullable Object value, boolean selected, boolean hasFocus, int row, int column) {
+            // 칸이 아니라 줄을 고르는 표이다
+            setBorder(JBUI.Borders.empty(0, 6));
+            if (column == 0) {
+                append(String.valueOf(value), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
+                return;
             }
-            append("  " + value.reason(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
-            setToolTipText(value.reason());
+            String separator = "";
+            for (String word : names.get(row).terms()) {
+                if (!known.contains(word) && proposed(word) == null) continue;
+                append(separator);
+                if (isNew(word)) append("+" + shown(word), NEW);
+                else append(shown(word));
+                separator = ", ";
+            }
+        }
+    }
+
+    /** 표의 칸에 그리는 버튼. 누르는 일은 표가 처리한다. */
+    private static final class AddButton extends JButton implements TableCellRenderer {
+        AddButton() {
+            super(Texts.get("dialog.add"));
+        }
+
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focused, int row, int column) {
+            setText(String.valueOf(value));
+            setEnabled(table.getModel().isCellEditable(row, 0));
+            return this;
         }
     }
 }

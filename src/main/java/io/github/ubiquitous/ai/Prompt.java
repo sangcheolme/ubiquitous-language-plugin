@@ -26,6 +26,7 @@ final class Prompt {
             - A name is a single identifier in the conventions of the target language, without parentheses, types or arguments.
             - Start a method with a verb that shows its intent, and do not repeat context the class or arguments already give.
             - {verbs}
+            - Never list two names that differ only in a synonymous verb, such as calculate and compute.
             - If the current name is already the best one, recommend it first.
             """.replace("{verbs}", VERBS);
 
@@ -48,7 +49,8 @@ final class Prompt {
     /** 이름만 빠르게 받는다. 규칙을 길게 쓰면 모델이 답하기 전에 글을 더 써서 1초대 응답이 3초 이상으로 늘어난다. */
     static final String NAMES = "Recommend 3 to 5 identifier names for the target, best first, using the glossary spelling after '='. "
             + "If a term you use has an abbreviation, offer names with it as well. "
-            + "Start methods with a verb. " + VERBS + " Do not explain.";
+            + "Start methods with a verb. " + VERBS
+            + " Never list two names that differ only in a synonymous verb, such as calculate and compute. Do not explain.";
 
     /** 이름, 이유, 용어 제안을 한 번에 받는다. */
     static String all() {

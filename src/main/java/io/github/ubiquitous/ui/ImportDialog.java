@@ -71,6 +71,7 @@ final class ImportDialog extends DialogWrapper {
         setTitle(Texts.get("command.import"));
         setOKButtonText(Texts.get("import.ok"));
         showSheet();
+        setCancelButtonText(Texts.get("button.cancel"));
         init();
     }
 

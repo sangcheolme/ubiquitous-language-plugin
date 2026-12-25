@@ -105,7 +105,7 @@ public final class TermDiscovery {
         panel.setPreferredSize(JBUI.size(720, 420));
         DialogBuilder dialog = new DialogBuilder(project).title(Texts.get("discover.title")).centerPanel(panel);
         dialog.addOkAction().setText(Texts.get("discover.send"));
-        dialog.addCancelAction();
+        dialog.addCancelAction().setText(Texts.get("button.cancel"));
         return dialog.showAndGet();
     }
 

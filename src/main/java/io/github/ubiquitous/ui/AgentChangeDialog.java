@@ -57,6 +57,7 @@ public final class AgentChangeDialog extends DialogWrapper {
         model.addTableModelListener(event -> setOKActionEnabled(!selected().isEmpty()));
         setTitle(Texts.get("agent.title"));
         setOKButtonText(Texts.get("agent.save"));
+        setCancelButtonText(Texts.get("button.cancel"));
         init();
     }
 

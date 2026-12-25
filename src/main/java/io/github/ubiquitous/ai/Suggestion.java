@@ -19,6 +19,20 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
     public record NewTerm(String type, String word, String code, String description, String reason) {
     }
 
+    /** 뜻이 같아 하나만 추천하면 되는 동사들. find와 get처럼 팀마다 구분해 쓰는 동사는 넣지 않는다. */
+    private static final List<Set<String>> SYNONYMS = List.of(Set.of("calculate", "compute", "calc"),
+            Set.of("delete", "remove", "erase"), Set.of("get", "fetch", "retrieve"), Set.of("create", "make"),
+            Set.of("update", "modify", "edit"));
+
+    /** 동사만 다른 이름이 같은 값이 되게 한다. computeMarginRate와 calculateMarginRate는 같다. */
+    static String withoutSynonym(String name) {
+        int end = 0;
+        while (end < name.length() && Character.isLowerCase(name.charAt(end))) end++;
+        String verb = name.substring(0, end);
+        for (int i = 0; i < SYNONYMS.size(); i++) if (SYNONYMS.get(i).contains(verb)) return i + name.substring(end);
+        return name;
+    }
+
     private record NameList(List<String> names) {
     }
 

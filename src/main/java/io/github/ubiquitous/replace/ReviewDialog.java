@@ -42,6 +42,7 @@ final class ReviewDialog extends DialogWrapper {
         files.setSelectedIndex(0);
         setTitle(Texts.get("review.title"));
         setOKButtonText(Texts.get("review.apply"));
+        setCancelButtonText(Texts.get("button.cancel"));
         init();
     }
 

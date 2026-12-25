@@ -29,6 +29,7 @@ final class TermDialog extends DialogWrapper {
         this.titles = titles;
         fields = new TermFields(columns, types);
         setTitle(Texts.get("panel.add"));
+        setCancelButtonText(Texts.get("button.cancel"));
         init();
     }
 

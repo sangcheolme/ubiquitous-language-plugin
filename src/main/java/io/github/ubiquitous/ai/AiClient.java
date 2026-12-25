@@ -123,12 +123,12 @@ public final class AiClient {
                 settings.claudeModel, Prompt.edit(), Prompt.EDIT_SCHEMA), dir).ask(prompt, meter, indicator);
     }
 
-    /** AI가 코드 이름 대신 용어를 그대로 썼을 수 있으므로 전체 사전으로 다시 확인한다. */
+    /** AI가 코드 이름 대신 용어를 그대로 썼을 수 있으므로 전체 사전으로 다시 확인한다. 동사만 다른 이름은 앞의 것만 남긴다. */
     private static Suggestion correct(Suggestion suggestion, NamingRequest request, Glossary glossary) {
         Map<String, Suggestion.Name> names = new LinkedHashMap<>();
         for (Suggestion.Name name : suggestion.names()) {
             String corrected = glossary.names().correct(name.name(), request.kind());
-            names.putIfAbsent(corrected, new Suggestion.Name(corrected, name.reason(), name.terms()));
+            names.putIfAbsent(Suggestion.withoutSynonym(corrected), new Suggestion.Name(corrected, name.reason(), name.terms()));
         }
         return new Suggestion(List.copyOf(names.values()), suggestion.newTerms());
     }

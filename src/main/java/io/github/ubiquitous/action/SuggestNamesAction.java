@@ -91,21 +91,31 @@ public final class SuggestNamesAction extends AnAction {
         ApplicationManager.getApplication().executeOnPooledThread(() -> load(project, target, dialog, indicator));
         if (!dialog.showAndGet()) return;
 
-        List<Term> terms = dialog.selectedTerms();
-        try {
-            GlossaryService.getInstance(project).add(terms);
-        } catch (IOException e) {
-            notify(project, e.getMessage(), NotificationType.ERROR);
-            return;
-        }
         String name = dialog.selectedName();
-        if (name != null && !target.apply(name)) {
+        List<Term> missing = dialog.missingTerms();
+        if (name == null) return;
+        if (!target.apply(name)) {
             notify(project, Texts.get("suggest.stale", name), NotificationType.WARNING);
+        } else if (!missing.isEmpty() && target.isNamed(name)) {
+            remind(project, missing);
         }
-        if (!terms.isEmpty()) {
-            notify(project, Texts.get("suggest.added",
-                    String.join(", ", terms.stream().map(Term::word).toList())), NotificationType.INFORMATION);
-        }
+    }
+
+    /** 사전에 없는 말이 코드에 들어갔음을 알린다. 이름을 바꾸는 흐름은 막지 않는다. */
+    private static void remind(Project project, List<Term> missing) {
+        String words = String.join(", ", missing.stream().map(term -> term.word() + "(" + term.code() + ")").toList());
+        NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
+                .createNotification(Texts.get("suggest.missing", words), NotificationType.INFORMATION)
+                .addAction(NotificationAction.createSimpleExpiring(Texts.get("dialog.add"),
+                        () -> ApplicationManager.getApplication().invokeLater(() -> {
+                            try {
+                                GlossaryService.getInstance(project).add(missing);
+                                notify(project, Texts.get("suggest.added", words), NotificationType.INFORMATION);
+                            } catch (IOException e) {
+                                notify(project, e.getMessage(), NotificationType.ERROR);
+                            }
+                        }, ModalityState.nonModal(), project.getDisposed())))
+                .notify(project);
     }
 
     /** 백그라운드에서 이름을 먼저, 이유와 용어 제안을 나중에 가져온다. 창을 닫으면 indicator가 취소된다. */
