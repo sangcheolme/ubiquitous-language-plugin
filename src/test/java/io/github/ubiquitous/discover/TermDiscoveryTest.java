@@ -107,7 +107,7 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
         vocabulary.add("a.java", "class Member {}\nclass User {}\nclass Course {}\nclass Order {}\n");
         List<Draft> drafts = Draft.parse("""
                 {"terms":[
-                {"word":"회원","code":"Member","description":"가입한 사람","from":["Member","User"]},
+                {"type":"entity","word":"회원","code":"Member","description":"가입한 사람","from":["Member","User"]},
                 {"word":"강의","code":"Course","description":"","from":["course"]},
                 {"word":"환불","code":"Refund","description":"x","from":["Refund"]},
                 {"word":"주문","code":"Order","description":"x","from":["Order"]},
@@ -115,6 +115,7 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
                 {"word":"","code":"Order2","description":"x","from":["Order"]}]}""",
                 vocabulary.candidates(Set.of()), List.of(new Term("구매", "Order", "")));
         assertEquals(List.of("Member", "Course"), drafts.stream().map(draft -> draft.term().code()).toList());
+        assertEquals("엔티티", drafts.getFirst().term().get(io.github.ubiquitous.glossary.GlossaryMarkdown.TYPE));
         assertEquals(2, drafts.getFirst().from().size());
         assertThrows(IllegalArgumentException.class, () -> Draft.parse("[]", List.of(), List.of()));
         assertThrows(IllegalArgumentException.class, () -> Draft.parse("{}", List.of(), List.of()));
@@ -172,7 +173,20 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
         vocabulary.add("Settlement.java", "class Settlement { long amount; }\nclass JwtTokenProvider {}\nclass RedisLockAspect {}\n");
         List<Vocabulary.Candidate> candidates = vocabulary.candidates(Set.of());
         long start = System.nanoTime();
-        List<Draft> drafts = TermDiscovery.ask(candidates, List.of(), TermDiscovery.prompt(candidates, List.of()), new EmptyProgressIndicator());
+        // 고치기 전의 응답도 볼 수 있게 원문을 받아 확인한다
+        String prompt = TermDiscovery.prompt(candidates, List.of());
+        List<String> answers = new java.util.ArrayList<>();
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            List<java.util.concurrent.Callable<String>> asks = java.util.Collections.nCopies(4, () -> io.github.ubiquitous.ai.AiClient.discover(prompt, new EmptyProgressIndicator()));
+            for (var answer : pool.invokeAll(asks)) answers.add(answer.get());
+        }
+        for (String answer : answers) {
+            System.out.println("LIVE-TYPES " + java.util.regex.Pattern.compile("\"type\":\\s*\"([^\"]*)\"").matcher(answer).results().map(each -> each.group(1)).toList());
+            for (Draft draft : Draft.parse(answer, candidates, List.of())) {
+                assertTrue(draft.term().toString(), Set.of("엔티티", "속성", "상태", "행위").contains(draft.term().get(io.github.ubiquitous.glossary.GlossaryMarkdown.TYPE)));
+            }
+        }
+        List<Draft> drafts = Draft.parse(answers.getFirst(), candidates, List.of());
         System.out.println("LIVE-DISCOVER " + (System.nanoTime() - start) / 1_000_000 + "ms");
         for (Draft draft : drafts) System.out.println("LIVE-DISCOVER " + draft.term());
         List<String> codes = drafts.stream().map(draft -> draft.term().code()).toList();

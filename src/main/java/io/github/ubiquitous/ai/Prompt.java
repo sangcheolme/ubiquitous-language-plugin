@@ -38,7 +38,7 @@ final class Prompt {
             - Do not propose a synonym of an existing term.
             - A name that uses a proposed term also lists its word in terms.
             - word is the term in the language the team uses in the glossary, comments and intent. code is its English name in PascalCase, usable as a class name.
-            - type is the kind of concept. Reuse the words in brackets in the glossary. If there are none, use the word for entity, attribute, state or action in the language of word.
+            - type is the kind of concept, written in the language of word. Reuse the words in brackets in the glossary. If there are none, use 엔티티, 속성, 상태 or 행위 when word is Korean, Entity, Attribute, State or Action when it is English, and their translation otherwise.
             - description is one sentence in the same language as word. The reason of a new term is one sentence in {language}.
             """;
 
@@ -119,7 +119,7 @@ final class Prompt {
             - word is the term in the language the team uses: the language of the glossary, otherwise of the comments, otherwise {language}.
               Prefer the exact word the comments use.
             - code is the English name in PascalCase as the code already spells it.
-            - type is the kind of concept. Reuse the words in brackets in the glossary. If there are none, use the word for entity, attribute, state or action in the language of word.
+            - type is the kind of concept, written in the language of word. Reuse the words in brackets in the glossary. If there are none, use 엔티티, 속성, 상태 or 행위 when word is Korean, Entity, Attribute, State or Action when it is English, and their translation otherwise.
             - description is one sentence in the same language as word, based only on the comments and names given.
               If they do not show what it means, use an empty string. Do not guess business rules.
             - If different names in the candidates clearly mean the same concept, make one entry with the name used in more files and list all of them in from.

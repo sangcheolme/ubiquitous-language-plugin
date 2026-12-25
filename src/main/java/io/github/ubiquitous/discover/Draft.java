@@ -47,7 +47,7 @@ public record Draft(Term term, List<Vocabulary.Candidate> from) {
             kept.add(raw);
         }
         return kept.stream().map(raw -> new Draft(
-                Term.of(raw.type == null ? "" : raw.type.strip(), raw.word.strip(), raw.code.strip(), raw.description == null ? "" : raw.description.strip()),
+                Term.of(Term.typeFor(raw.type == null ? "" : raw.type, raw.word, glossary), raw.word.strip(), raw.code.strip(), raw.description == null ? "" : raw.description.strip()),
                 raw.from.stream().filter(Objects::nonNull).map(name -> byName.get(name.toLowerCase())).filter(Objects::nonNull).distinct().toList())).toList();
     }
 }

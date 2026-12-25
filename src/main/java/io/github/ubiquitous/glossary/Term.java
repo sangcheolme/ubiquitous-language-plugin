@@ -1,5 +1,8 @@
 package io.github.ubiquitous.glossary;
 
+import io.github.ubiquitous.Texts;
+
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -51,6 +54,27 @@ public record Term(String word, String code, String description, int line,
     /** 분류를 함께 적은 새 용어. type이 비어 있으면 분류 없이 만든다. */
     public static Term of(String type, String word, String code, String description) {
         return new Term(word, code, description, -1, type.isEmpty() ? Map.of() : Map.of(GlossaryMarkdown.TYPE, type));
+    }
+
+    /**
+     * AI가 제안한 분류를 사전의 표기에 맞춘다. AI는 한국어 용어에도 분류를 entity처럼 영어로 적을 때가 있다.
+     * 사전에 같은 분류가 있으면 그 표기를 쓰고, 분류를 영어로만 적어 온 사전에서는 한국어로 바꾸지 않는다.
+     */
+    public static String typeFor(String type, String word, List<Term> glossary) {
+        String proposed = type.strip();
+        List<String> used = glossary.stream().map(term -> term.get(GlossaryMarkdown.TYPE)).filter(each -> !each.isEmpty()).toList();
+        for (String each : used) if (each.equalsIgnoreCase(proposed)) return each;
+        List<String> english = List.of(Texts.in("en", "term.types").split(","));
+        for (int i = 0; i < english.size(); i++) {
+            if (!english.get(i).equalsIgnoreCase(proposed)) continue;
+            boolean korean = korean(word) && (used.isEmpty() || used.stream().anyMatch(Term::korean));
+            return korean ? Texts.in("ko", "term.types").split(",")[i] : english.get(i);
+        }
+        return proposed;
+    }
+
+    private static boolean korean(String text) {
+        return text.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HANGUL);
     }
 
     /** AI에 보내는 한 줄. */

@@ -65,7 +65,7 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
             if (!known.contains(word) && !known.contains(code)) {
                 known.add(word);
                 known.add(code);
-                newTerms.add(new NewTerm(text(term.type).strip(), term.word, term.code, text(term.description), text(term.reason)));
+                newTerms.add(new NewTerm(Term.typeFor(text(term.type), term.word, glossary), term.word, term.code, text(term.description), text(term.reason)));
             }
         }
         return new Suggestion(names, newTerms);
