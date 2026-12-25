@@ -12,6 +12,7 @@ import io.github.ubiquitous.Texts;
 import io.github.ubiquitous.ai.Provider;
 import io.github.ubiquitous.ai.TokenUsage;
 import io.github.ubiquitous.ai.UsageLog;
+import io.github.ubiquitous.ui.Hint;
 
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;

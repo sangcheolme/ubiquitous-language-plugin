@@ -3,4 +3,7 @@
         <projectService serviceInterface="io.github.ubiquitous.history.VersionReader"
                         serviceImplementation="io.github.ubiquitous.history.VcsVersionReader"/>
     </extensions>
+    <projectListeners>
+        <listener topic="com.intellij.openapi.vcs.BranchChangeListener" class="io.github.ubiquitous.history.BranchWatcher"/>
+    </projectListeners>
 </idea-plugin>

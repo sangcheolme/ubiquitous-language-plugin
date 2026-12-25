@@ -61,4 +61,24 @@ public class TermHistoryTest extends TestCase {
         assertEquals(List.of(), history(false, text, text));
         assertEquals(1, history(true, text, text).size());
     }
+
+    private static Version commit(String revision, String text, String... parents) {
+        return new Version(text, new Date(List.of("base", "feature", "main", "merge").indexOf(revision)), "a", revision, revision, List.of(parents));
+    }
+
+    /** 목록에는 두 브랜치의 커밋이 날짜순으로 섞여 있다. */
+    public void test합친_브랜치의_커밋은_실제로_고친_버전과_비교한다() {
+        String base = HEAD + "| 회원 | Member | | |\n| 강의 | Course | 상품 | |\n";
+        String main = HEAD + "| 강의 | Lecture | 상품 | |\n";
+        String feature = HEAD + "| 회원 | Member | | |\n| 강의 | Course | 파는 상품 | |\n| 쿠폰 | Coupon | | |\n";
+        String merged = HEAD + "| 강의 | Lecture | 파는 상품 | 교육 |\n| 쿠폰 | Coupon | | |\n";
+        List<Change> changes = TermHistory.of(List.of(new Version(merged, null, "", ""), commit("merge", merged, "main", "feature"),
+                commit("feature", feature, "base"), commit("main", main, "base"), commit("base", base)), true);
+        // 합친 커밋에는 두 브랜치 어디에도 없던 담당만 남고, 회원은 main에서 지운 것이다
+        assertEquals(List.of("merge 0 EDITED 강의", "main 0 EDITED 강의", "main 2 DELETED 회원", "feature 0 EDITED 강의", "feature 1 ADDED 쿠폰",
+                "base 2 ADDED 회원", "base 0 ADDED 강의"), lines(changes));
+        assertEquals(List.of(new Field("담당", "", "교육")), changes.getFirst().fields());
+        assertEquals(List.of(new Field("설명", "상품", "파는 상품")), changes.get(3).fields());
+        assertEquals(List.of(new Field("영어", "Course", "Lecture")), changes.get(1).fields());
+    }
 }

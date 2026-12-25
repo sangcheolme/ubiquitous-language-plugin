@@ -1,4 +1,4 @@
-package io.github.ubiquitous.settings;
+package io.github.ubiquitous.ui;
 
 import com.intellij.util.ui.JBUI;
 
@@ -7,11 +7,11 @@ import javax.swing.SwingUtilities;
 import java.awt.Dimension;
 
 /** 창 폭에 맞춰 줄을 바꾸는 안내문. 글이 길어도 설정 창을 넓히지 않는다. */
-final class Hint extends JTextArea {
+public final class Hint extends JTextArea {
 
     private final int preferred;
 
-    Hint(String text, int preferred) {
+    public Hint(String text, int preferred) {
         super(text);
         this.preferred = preferred;
         setLineWrap(true);

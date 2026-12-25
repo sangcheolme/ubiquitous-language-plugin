@@ -1,6 +1,7 @@
 package io.github.ubiquitous.settings;
 
 import io.github.ubiquitous.Texts;
+import io.github.ubiquitous.ui.Hint;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.options.Configurable;

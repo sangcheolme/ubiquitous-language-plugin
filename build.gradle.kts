@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.ubiquitous"
-version = "0.16.0"
+version = "0.17.0"
 
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(25) }
@@ -24,6 +24,12 @@ dependencies {
         bundledPlugin("com.intellij.mcpServer")
         bundledPlugin("com.intellij.platform.vcs")
         bundledModule("intellij.platform.vcs.core")
+        bundledModule("intellij.platform.vcs.dvcs")
+        bundledModule("intellij.platform.vcs.dvcs.impl")
+        bundledModule("intellij.platform.vcs.shared")
+        bundledModule("intellij.platform.vcs.impl.shared")
+        bundledModule("intellij.platform.vcs.log")
+        bundledModule("intellij.platform.vcs.log.impl")
         pluginVerifier()
         testBundledPlugin("com.intellij.java")
         testFramework(TestFrameworkType.Platform)

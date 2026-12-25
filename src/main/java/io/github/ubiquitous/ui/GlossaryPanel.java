@@ -49,6 +49,7 @@ import io.github.ubiquitous.glossary.AgentGuide;
 import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
+import io.github.ubiquitous.history.VersionReader;
 import io.github.ubiquitous.replace.TermChange;
 import io.github.ubiquitous.replace.TermReplacer;
 import io.github.ubiquitous.settings.GlossarySettings;
@@ -219,6 +220,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             }
         });
         project.getMessageBus().connect(disposable).subscribe(GlossarySettings.CHANGED, this::reload);
+        project.getMessageBus().connect(disposable).subscribe(VersionReader.BRANCH_CHANGED,
+                () -> ApplicationManager.getApplication().invokeLater(detail::refresh, project.getDisposed()));
         reload();
         glossary.refresh(true);
         SourceSync.sync(project, false);

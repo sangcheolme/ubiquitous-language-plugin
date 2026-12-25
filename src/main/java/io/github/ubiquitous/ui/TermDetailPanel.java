@@ -15,8 +15,6 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.components.panels.VerticalLayout;
-import com.intellij.util.text.DateFormatUtil;
-import com.intellij.util.ui.HTMLEditorKitBuilder;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
 import io.github.ubiquitous.Texts;
@@ -36,6 +34,7 @@ import javax.swing.JEditorPane;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.Scrollable;
+import javax.swing.event.HyperlinkEvent;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -61,7 +60,10 @@ final class TermDetailPanel extends JBTabbedPane {
 
     private final Project project;
     private final GlossaryService glossary;
-    private final JEditorPane detail = page(), changes = page();
+    private final JEditorPane detail = HistoryView.page(), reason = HistoryView.page();
+    private final HistoryView changes;
+    /** 이력이 있으면 표를, 없으면 그 이유를 보여 준다. */
+    private final JPanel historyPage = new JPanel(new BorderLayout());
     /** 저장하면 true를 돌려준다. */
     private final BiPredicate<Term, Map<String, String>> saver;
     /** 고치던 용어로 돌아가야 할 때 표에서 다시 고른다. */
@@ -84,6 +86,10 @@ final class TermDetailPanel extends JBTabbedPane {
         this.saver = saver;
         this.selector = selector;
         glossary = GlossaryService.getInstance(project);
+        changes = new HistoryView(project, false);
+        detail.addHyperlinkListener(event -> {
+            if (event.getEventType() == HyperlinkEvent.EventType.ACTIVATED) HistoryView.openCommit(project, event.getDescription());
+        });
         setTabComponentInsets(JBUI.emptyInsets());
         viewButtons.add(new ActionLink(Texts.get("detail.edit"), (ActionListener) event -> edit(GlossaryMarkdown.DESCRIPTION)));
         JButton save = new JButton(Texts.get("agent.save")), cancel = new JButton(Texts.get("panel.cancel"));
@@ -95,7 +101,7 @@ final class TermDetailPanel extends JBTabbedPane {
                 SystemInfo.isMac ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK), JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
         addTab(Texts.get("detail.tab"), page);
         close();
-        addTab(Texts.get("detail.history"), scroll(changes));
+        addTab(Texts.get("detail.history"), historyPage);
     }
 
     /** 창이 좁아도 입력란이 가로로 넘치지 않고 줄을 바꾸게 한다. */
@@ -129,15 +135,6 @@ final class TermDetailPanel extends JBTabbedPane {
         public boolean getScrollableTracksViewportHeight() {
             return false;
         }
-    }
-
-    private static JEditorPane page() {
-        JEditorPane page = new JEditorPane();
-        page.setEditorKit(new HTMLEditorKitBuilder().withWordWrapViewFactory().build());
-        page.setEditable(false);
-        page.setOpaque(false);
-        page.setBorder(JBUI.Borders.empty(8));
-        return page;
     }
 
     private static JBScrollPane scroll(JEditorPane page) {
@@ -300,7 +297,8 @@ final class TermDetailPanel extends JBTabbedPane {
     }
 
     private void read(boolean now) {
-        boolean known = history != null && term != null && history.id(term) >= 0;
+        // 브랜치를 바꿔 사전이 달라졌으면 고른 용어가 그대로여도 다시 읽는다
+        boolean known = history != null && term != null && history.id(term) >= 0 && history.terms().equals(glossary.terms());
         if (reading || !now && (known || problem != null) && System.currentTimeMillis() - readAt < FRESH_MILLIS) return;
         reading = true;
         GlossaryHistory last = history;
@@ -336,15 +334,23 @@ final class TermDetailPanel extends JBTabbedPane {
 
     private void render() {
         SourceLink link = glossary.link();
-        String note = link == null ? "" : Texts.get("history.note.source", GlossaryPanel.sourceName(link));
         int id = history == null || term == null ? -1 : history.id(term);
         List<Change> own = id < 0 ? null : history.of(id);
+        String note = history == null ? "" : history.note(link == null ? null : GlossaryPanel.sourceName(link));
         fill(detail, term == null ? hint(Texts.get("detail.empty"))
                 : detail(term, glossary.columns(), glossary.columns().stream().map(glossary::title).toList(), own, problem) + (own == null || !history.committed() ? "" : hint(note)));
-        fill(changes, term == null ? hint(Texts.get("detail.empty"))
-                : own == null ? hint(problem == null ? Texts.get("detail.reading") : problem)
-                : !history.committed() ? changes(own) + hint(Texts.get("detail.uncommitted"))
-                : changes(own) + hint(history.complete() ? note : note + "\n" + Texts.get("history.note.limit", GlossaryHistory.LIMIT)));
+        JComponent shown = changes;
+        if (own == null) {
+            fill(reason, hint(term == null ? Texts.get("detail.empty") : problem == null ? Texts.get("detail.reading") : problem));
+            shown = scroll(reason);
+        } else {
+            changes.show(own, note);
+        }
+        if (shown == changes && changes.getParent() == historyPage) return;
+        historyPage.removeAll();
+        historyPage.add(shown, BorderLayout.CENTER);
+        historyPage.revalidate();
+        historyPage.repaint();
     }
 
     private static void fill(JEditorPane page, String body) {
@@ -363,9 +369,9 @@ final class TermDetailPanel extends JBTabbedPane {
             Change added = own.stream().filter(change -> change.kind() == Kind.ADDED).reduce((first, last) -> last).orElse(null);
             Change edited = own.stream().filter(change -> change.kind() == Kind.EDITED).findFirst().orElse(null);
             row(html, Texts.get("detail.added.by"), added == null ? Texts.get("detail.older") : author(added));
-            row(html, Texts.get("detail.added.at"), added == null || added.version().date() == null ? "" : date(added));
+            when(html, Texts.get("detail.added.at"), added);
             row(html, Texts.get("detail.edited.by"), edited == null ? "" : author(edited));
-            row(html, Texts.get("detail.edited.at"), edited == null || edited.version().date() == null ? "" : date(edited));
+            when(html, Texts.get("detail.edited.at"), edited);
         }
         html.append("</table>");
         if (own == null && problem == null) html.append(hint(Texts.get("detail.reading")));
@@ -373,26 +379,17 @@ final class TermDetailPanel extends JBTabbedPane {
     }
 
     private static void row(StringBuilder html, String title, String value) {
+        rowOf(html, title, escape(value));
+    }
+
+    /** 날짜 옆의 커밋 번호를 누르면 어떤 커밋에서 바뀌었는지 볼 수 있다. */
+    private static void when(StringBuilder html, String title, @Nullable Change change) {
+        rowOf(html, title, change == null || change.version().date() == null ? "" : escape(HistoryView.date(change)) + "&nbsp;&nbsp;" + HistoryView.link(change.version()));
+    }
+
+    private static void rowOf(StringBuilder html, String title, String value) {
         html.append("<tr><td valign=top nowrap>").append(gray(escape(title))).append("&nbsp;&nbsp;</td><td valign=top>")
-                .append(value.isEmpty() ? gray("-") : escape(value)).append("</td></tr>");
-    }
-
-    static String changes(List<Change> own) {
-        if (own.isEmpty()) return hint(Texts.get("history.none"));
-        StringBuilder html = new StringBuilder();
-        for (Change change : own) {
-            String author = change.version().date() == null ? "" : " · " + change.version().author();
-            html.append("<p>").append(gray(escape(date(change) + author))).append("<br>")
-                    .append(escape(HistoryDialog.summary(change, "\n")));
-            String message = change.version().message();
-            if (!message.isEmpty()) html.append("<br>").append(gray(escape(message)));
-            html.append("</p><br>");
-        }
-        return html.toString();
-    }
-
-    private static String date(Change change) {
-        return change.version().date() == null ? Texts.get("history.uncommitted") : DateFormatUtil.formatDateTime(change.version().date());
+                .append(value.isEmpty() ? gray("-") : value).append("</td></tr>");
     }
 
     private static String author(Change change) {
@@ -403,11 +400,11 @@ final class TermDetailPanel extends JBTabbedPane {
         return text.isBlank() ? "" : "<p>" + gray(escape(text.strip())) + "</p>";
     }
 
-    private static String gray(String html) {
+    static String gray(String html) {
         return "<font color=#" + ColorUtil.toHex(UIUtil.getContextHelpForeground()) + ">" + html + "</font>";
     }
 
-    private static String escape(String text) {
+    static String escape(String text) {
         return StringUtil.escapeXmlEntities(text).replace("\n", "<br>");
     }
 }

@@ -61,17 +61,17 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         var history = io.github.ubiquitous.history.GlossaryHistory.of(java.util.List.of(
                 version(head + "| 강의 | Course | <상품> |\n| 쿠폰 | Coupon | |\n", null, "", ""),
                 version(head + "| 강의 | Course | <상품> |\n", 2, "이기획", "뜻을 다듬는다"),
-                version(head + "| 강의 | Course | 상품 |\n", 1, "김개발", "추가한다")), true);
+                version(head + "| 강의 | Course | 상품 |\n", 1, "김개발", "추가한다")), true, "main");
         var terms = history.terms();
         java.util.List<String> columns = java.util.List.of("@term", "@code", "@description");
         String course = TermDetailPanel.detail(terms.getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), history.of(0), null);
         assertTrue(course, course.contains("&lt;상품&gt;") && course.indexOf("김개발") < course.indexOf("이기획") && course.contains("김개발"));
         String coupon = TermDetailPanel.detail(terms.getLast(), columns, java.util.List.of("한국어", "영어", "설명"), history.of(1), null);
         assertTrue(coupon, coupon.contains("커밋 전") && !coupon.contains("이기획"));
-        String changes = TermDetailPanel.changes(history.of(0));
+        String changes = HistoryView.details(history.of(0).getFirst());
         assertTrue(changes, changes.contains("설명: 상품 → &lt;상품&gt;") && changes.contains("뜻을 다듬는다"));
         // 커밋한 적이 없으면 커밋 전으로, 버전 관리를 쓰지 않으면 상세에는 아무 말 없이 값만 보여 준다
-        var fresh = io.github.ubiquitous.history.GlossaryHistory.of(java.util.List.of(version(head + "| 강의 | Course | |\n", null, "", "")), true);
+        var fresh = io.github.ubiquitous.history.GlossaryHistory.of(java.util.List.of(version(head + "| 강의 | Course | |\n", null, "", "")), true, "main");
         assertFalse(fresh.committed());
         String uncommitted = TermDetailPanel.detail(fresh.terms().getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), fresh.of(0), null);
         assertTrue(uncommitted, uncommitted.contains("등록자") && uncommitted.contains("커밋 전"));
