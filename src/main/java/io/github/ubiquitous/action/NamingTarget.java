@@ -70,9 +70,13 @@ final class NamingTarget {
         return new NamingTarget(element.getProject(), file, element, null, request(file, element, 0, ""));
     }
 
+    /** 참조 위에서 실행해도 선언부의 코드를 근거로 삼는다. */
+    static PsiFile contextFile(PsiFile file, @Nullable PsiElement element) {
+        return element == null || element.getContainingFile() == null ? file : element.getContainingFile();
+    }
+
     private static NamingRequest request(PsiFile file, @Nullable PsiElement element, int start, String intent) {
-        // 참조 위에서 실행해도 선언부의 코드를 근거로 삼는다
-        PsiFile contextFile = element == null || element.getContainingFile() == null ? file : element.getContainingFile();
+        PsiFile contextFile = contextFile(file, element);
         int offset = element == null || element.getContainingFile() == null ? start : element.getTextOffset();
         String text = contextFile.getText();
         String code = text.substring(Math.max(0, offset - CONTEXT_CHARS), Math.min(text.length(), offset + CONTEXT_CHARS));

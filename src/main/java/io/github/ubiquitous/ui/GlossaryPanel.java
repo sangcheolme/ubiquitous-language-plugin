@@ -104,6 +104,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     };
     private final JBTable table = new JBTable(model);
     private final EditorNotificationPanel sourceBanner = new EditorNotificationPanel(EditorNotificationPanel.Status.Info);
+    private final EditorNotificationPanel unreadBanner = new EditorNotificationPanel(EditorNotificationPanel.Status.Warning);
     /** 처음 용어를 고를 때 아래에 상세를 연다. 고를 때마다 여닫으면 표가 움직여 더블클릭이 빗나간다. */
     private final OnePixelSplitter splitter = new OnePixelSplitter(true, "UbiquitousLanguage.Detail", 0.6f);
     private final TermDetailPanel detail;
@@ -116,6 +117,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     private @Nullable Set<String> unused;
     private @Nullable VirtualFile file;
     private @Nullable SourceLink shownLink;
+    private int shownUnread;
 
     GlossaryPanel(Project project, Disposable disposable) {
         super(true);
@@ -179,7 +181,10 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         JPanel header = new JPanel(new BorderLayout());
         header.add(toolbar.getComponent(), BorderLayout.WEST);
         header.add(search, BorderLayout.CENTER);
-        header.add(sourceBanner, BorderLayout.SOUTH);
+        JPanel banners = new JPanel(new BorderLayout());
+        banners.add(sourceBanner, BorderLayout.NORTH);
+        banners.add(unreadBanner, BorderLayout.SOUTH);
+        header.add(banners, BorderLayout.SOUTH);
         sourceBanner.createActionLabel(Texts.get("source.open"), this::openSource);
         setToolbar(header);
         splitter.setFirstComponent(new JBScrollPane(table));
@@ -315,7 +320,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         SourceLink link = glossary.link();
         return !glossary.terms().equals(all) || !glossary.columns().equals(columns) || !Objects.equals(glossary.findFile(), file)
                 || !columns.stream().map(glossary::title).toList().equals(shownTitles)
-                || !Objects.equals(link, shownLink);
+                || !Objects.equals(link, shownLink) || glossary.unread() != shownUnread;
     }
 
     private void reload() {
@@ -325,6 +330,9 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         SourceLink link = shownLink = glossary.link();
         sourceBanner.setVisible(link != null);
         if (link != null) sourceBanner.setText(Texts.get("source.banner", sourceName(link)));
+        shownUnread = glossary.unread();
+        unreadBanner.setVisible(shownUnread > 0);
+        unreadBanner.setText(Texts.get("panel.unread", shownUnread));
         List<String> latest = glossary.columns();
         if (!latest.equals(columns)) {
             columns = latest;
@@ -478,7 +486,9 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         glossary.terms().stream().filter(now -> names.stream().allMatch(name -> now.get(name).equals(changes.get(name))))
                 // 원본에서 다른 사람이 행을 더했으면 줄 번호가 조금 달라진다
                 .min(Comparator.comparingInt(now -> Math.abs(now.line() - term.line())))
-                .ifPresent(now -> TermReplacer.offer(project, names.stream().map(name -> TermChange.of(term, name, changes.get(name), now)).toList()));
+                .ifPresent(now -> TermReplacer.offer(project, names.stream().map(name -> TermChange.of(term, name, changes.get(name), now))
+                        // 코드 이름을 그대로 두었는데 이전 용어가 그 속에 있으면, 바꿀 곳과 둘 곳을 가릴 수 없다
+                        .filter(change -> !now.code().equals(term.code()) || !change.pattern().matcher(now.code()).find()).toList()));
         return true;
     }
 

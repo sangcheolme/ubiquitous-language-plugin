@@ -2,6 +2,7 @@ package io.github.ubiquitous.replace;
 
 import io.github.ubiquitous.ProjectFiles;
 import io.github.ubiquitous.Texts;
+import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -19,9 +20,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 이전 용어가 나오는 파일만 임시 폴더에 복사한다. AI는 이 사본만 고치므로, 사용자가 적용하기 전에는 프로젝트가 바뀌지 않는다.
@@ -40,10 +44,14 @@ public final class ProjectCopy implements AutoCloseable {
     public record Result(List<Change> changes, List<String> skipped, List<String> leftovers) {
     }
 
+    /** AI가 일부러 남긴 줄이나 파일 이름. text가 비어 있으면 파일 전체다. */
+    private record Skip(String file, String text, String reason) {
+    }
+
     private final Path dir;
     private final Map<String, Source> sources;
     private final Map<String, String> names = new LinkedHashMap<>();
-    private final Map<String, String> skipped = new LinkedHashMap<>();
+    private final Set<Skip> skipped = new LinkedHashSet<>();
 
     private ProjectCopy(Path dir, Map<String, Source> sources) {
         this.dir = dir;
@@ -93,7 +101,7 @@ public final class ProjectCopy implements AutoCloseable {
             }
             for (JsonElement element : answer.getAsJsonArray("skipped")) {
                 JsonObject skip = element.getAsJsonObject();
-                skipped.put(path(skip), skip.get("reason").getAsString());
+                skipped.add(new Skip(path(skip), GlossaryMarkdown.oneLine(skip.get("text").getAsString()), skip.get("reason").getAsString()));
             }
         } catch (RuntimeException e) {
             throw new IOException(Texts.get("copy.answer"), e);
@@ -101,22 +109,25 @@ public final class ProjectCopy implements AutoCloseable {
     }
 
     private String path(JsonObject object) {
-        String file = object.get("file").getAsString();
-        return StringUtil.trimStart(StringUtil.trimStart(file, dir + "/"), "./");
+        String file = FileUtil.toSystemIndependentName(object.get("file").getAsString());
+        return StringUtil.trimStart(StringUtil.trimStart(file, FileUtil.toSystemIndependentName(dir.toString()) + "/"), "./");
     }
 
     /** AI가 이유를 밝히지 않았는데 이전 용어가 남은 곳. 빠뜨린 곳이 있으면 코드가 컴파일되지 않을 수 있다. */
     public List<String> leftovers(Pattern pattern) throws IOException {
         List<String> left = new ArrayList<>();
         for (Map.Entry<String, Source> entry : sources.entrySet()) {
-            String path = entry.getKey();
+            String path = entry.getKey(), name = entry.getValue().file.getName();
             Path edited = dir.resolve(path);
-            if (skipped.containsKey(path) || !Files.isRegularFile(edited)) continue;
-            String[] lines = Files.readString(edited).split("\n");
+            if (!Files.isRegularFile(edited)) continue;
+            String text = StringUtil.convertLineSeparators(Files.readString(edited));
+            Set<String> explained = skipped.stream().filter(skip -> skip.file.equals(path)).map(Skip::text).collect(Collectors.toSet());
+            if (explained.contains("") && text.equals(entry.getValue().text)) continue;
+            String[] lines = text.split("\n");
             for (int i = 0; i < lines.length; i++) {
-                if (pattern.matcher(lines[i]).find()) left.add(path + ":" + (i + 1) + ": " + StringUtil.shortenTextWithEllipsis(lines[i].strip(), 160, 0));
+                if (pattern.matcher(lines[i]).find() && !explained.contains(GlossaryMarkdown.oneLine(lines[i]))) left.add(path + ":" + (i + 1) + ": " + StringUtil.shortenTextWithEllipsis(lines[i].strip(), 160, 0));
             }
-            if (!names.containsKey(path) && pattern.matcher(entry.getValue().file.getNameWithoutExtension()).find()) {
+            if (!names.containsKey(path) && !explained.contains(name) && pattern.matcher(entry.getValue().file.getNameWithoutExtension()).find()) {
                 left.add(path + ": " + Texts.get("copy.file.name"));
             }
         }
@@ -125,8 +136,7 @@ public final class ProjectCopy implements AutoCloseable {
 
     /** 사본을 원본과 비교한다. */
     public Result result(Pattern pattern) throws IOException {
-        List<String> kept = new ArrayList<>();
-        skipped.forEach((file, reason) -> kept.add(file + ": " + reason));
+        List<String> kept = new ArrayList<>(skipped.stream().map(skip -> skip.file + ": " + skip.reason).distinct().toList());
         List<Change> changes = new ArrayList<>();
         for (Map.Entry<String, Source> entry : sources.entrySet()) {
             Source source = entry.getValue();

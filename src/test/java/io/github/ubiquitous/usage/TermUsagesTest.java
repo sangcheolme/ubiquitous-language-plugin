@@ -90,7 +90,10 @@ public class TermUsagesTest extends BasePlatformTestCase {
         myFixture.addFileToProject("OrderService.java", CODE);
         // 주석에만 나온 쿠폰과 예약어 class뿐인 반이 남는다
         assertEquals(List.of("반", "쿠폰"), background(() -> TermUsages.unused(getProject())).stream().map(Term::word).toList());
-        assertEquals("a \"http://b\"  \n c", TermUsages.withoutComments("a \"http://b\" // x\n c"));
+        assertEquals("a \"http://b\"  \n c", TermUsages.withoutComments("a \"http://b\" // x\n c", "java"));
+        assertEquals("a // b  \n", TermUsages.withoutComments("a // b # x\n", "py"));
+        assertEquals("select '--'  \n b", TermUsages.withoutComments("select '--' -- x\n b", "SQL"));
+        assertEquals("#[A]  \n ", TermUsages.withoutComments("#[A] # x\n// y", "php"));
     }
 
     private Map<String, String> tooltips() {

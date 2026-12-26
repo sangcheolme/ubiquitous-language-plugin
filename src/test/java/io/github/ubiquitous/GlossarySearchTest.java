@@ -231,7 +231,8 @@ public class GlossarySearchTest {
         assertEquals(100, new Glossary(large(201)).relevant(request("x|x|doIt|void doIt()".split("\\|"))).size());
     }
 
-    public void test정한_동사는_큰_사전에서도_늘_보낸다() {
+    @Test
+    public void 정한_동사는_큰_사전에서도_늘_보낸다() {
         Term find = Term.of("동사", "조회", "find", ""), verb = Term.of(" Verb ", "change", "", "");
         List<Term> terms = new java.util.ArrayList<>(large(300));
         terms.addAll(List.of(find, verb));

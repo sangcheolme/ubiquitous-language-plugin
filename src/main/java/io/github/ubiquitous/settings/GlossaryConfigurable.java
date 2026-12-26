@@ -1,6 +1,7 @@
 package io.github.ubiquitous.settings;
 
 import io.github.ubiquitous.Texts;
+import io.github.ubiquitous.glossary.GlossaryService;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.options.ConfigurationException;
 import com.intellij.openapi.project.Project;
@@ -45,6 +46,7 @@ public final class GlossaryConfigurable implements Configurable {
         String text = path.getText().strip();
         if (!text.isEmpty() && !text.toLowerCase().endsWith(".md")) throw new ConfigurationException(Texts.get("error.not.markdown", text));
         GlossarySettings.getInstance(project).getState().path = path.getText();
+        GlossaryService.getInstance(project).refresh(false);
         project.getMessageBus().syncPublisher(GlossarySettings.CHANGED).run();
     }
 

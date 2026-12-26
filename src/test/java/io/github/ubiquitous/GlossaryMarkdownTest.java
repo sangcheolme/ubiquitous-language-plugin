@@ -144,7 +144,32 @@ public class GlossaryMarkdownTest {
         assertTrue(GlossaryMarkdown.addColumn("| 명칭 | 영문명 |\n|---|---|\n| 회원 | Member |\n", "분류").startsWith("| 명칭 | 영문명 | 분류 |\n"));
     }
 
-    public void test여러_줄_설명을_지킨다() {
+    private static final String CODELESS = "| Term | Description |\n|---|---|\n| Refund | money back |\n| Sales order | a purchase |\n";
+
+    @Test
+    public void 영어가_아닌_말로_고치면_쓰던_코드_이름을_적어_둔다() {
+        for (String word : List.of("환불", "Refund/Return", "3D Model")) {
+            String result = GlossaryMarkdown.merge(CODELESS, List.of(new GlossaryMarkdown.Edit(2, GlossaryMarkdown.TERM, word)), List.of());
+            assertEquals(List.of("Refund", "SalesOrder"), GlossaryMarkdown.parse(result).stream().map(Term::code).toList());
+            assertEquals(word, GlossaryMarkdown.parse(result).getFirst().word());
+        }
+        String renamed = GlossaryMarkdown.merge(CODELESS, List.of(new GlossaryMarkdown.Edit(2, GlossaryMarkdown.TERM, "Payback")), List.of());
+        assertEquals(CODELESS.replace("Refund", "Payback"), renamed);
+        String both = GlossaryMarkdown.merge(CODELESS, List.of(new GlossaryMarkdown.Edit(2, GlossaryMarkdown.TERM, "환불"),
+                new GlossaryMarkdown.Edit(2, GlossaryMarkdown.CODE, "Payback")), List.of());
+        assertEquals("Payback", GlossaryMarkdown.parse(both).getFirst().code());
+    }
+
+    @Test
+    public void 읽을_수_없는_행만_빼고_센다() {
+        String text = CODELESS + "| 쿠폰 | a discount |\n|  |  |\n";
+        assertEquals(List.of("Refund", "Sales order"), GlossaryMarkdown.parse(text).stream().map(Term::word).toList());
+        assertEquals(1, GlossaryMarkdown.unread(text));
+        assertEquals(0, GlossaryMarkdown.unread(CODELESS));
+    }
+
+    @Test
+    public void 여러_줄_설명을_지킨다() {
         String text = "| 한국어 | 영어 | 설명 |\n|---|---|---|\n| 회원 | Member | 첫 줄<br/>둘째 줄 |\n";
         Term term = GlossaryMarkdown.parse(text).getFirst();
         assertEquals("첫 줄\n둘째 줄", term.description());
@@ -155,7 +180,7 @@ public class GlossaryMarkdownTest {
         assertTrue(edited, edited.contains("| 정 회원 | Member | 가<br><br>나\\|다 |"));
         assertEquals("가\n\n나|다", GlossaryMarkdown.parse(edited).getFirst().description());
         // 시트의 칸에서 바꾼 줄도 그대로 오가고, 제목과 이름은 한 줄로 읽는다
-        java.util.List<java.util.List<String>> rows = java.util.List.of(java.util.List.of("한국어", "영\n문", "설명"), java.util.List.of("수\n강", "Course", "가\n나"));
+        java.util.List<java.util.List<String>> rows = java.util.List.of(java.util.List.of("한국어", "영문\n이름", "설명"), java.util.List.of("수\n강", "Course", "가\n나"));
         String copy = GlossaryMarkdown.replaceTables("", "", rows);
         assertEquals("가\n나", GlossaryMarkdown.rows(copy).get(1).get(2));
         assertEquals("수 강", GlossaryMarkdown.parse(copy).getFirst().word());

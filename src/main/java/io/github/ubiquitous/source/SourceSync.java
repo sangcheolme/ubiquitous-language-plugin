@@ -36,7 +36,7 @@ public final class SourceSync {
                     Texts.get("source.reading", source.name()), true, project);
             GlossaryService glossary = GlossaryService.getInstance(project);
             glossary.refresh(false);
-            if (confirmLost(project, source, glossary.terms(), rows)) pull(project, source, location, rows);
+            if (confirmLost(project, source, glossary.terms(), rows)) glossary.pull(source, location, rows);
         } catch (IOException e) {
             Messages.showErrorDialog(project, e.getMessage(), source.name());
         }
@@ -92,7 +92,7 @@ public final class SourceSync {
                     // 기다리는 동안 브랜치를 바꾸거나 원본을 바꿨을 수 있다
                     if (!link.sameAs(glossary.link())) return;
                     if (glossary.copyEdited() && !confirmOverwrite(project, source, asked)) return;
-                    pull(project, source, link.location(), rows);
+                    glossary.pull(source, link.location(), rows);
                 } catch (GlossarySource.AccessRequiredException e) {
                     if (asked) reconnect(project, source, link);
                     else warn(project, e.getMessage());
@@ -120,12 +120,7 @@ public final class SourceSync {
                 Texts.get("source.overwrite", source.name()), Texts.get("panel.cancel"), Messages.getWarningIcon()) == Messages.OK;
     }
 
-    private static void pull(Project project, GlossarySource source, String location, List<List<String>> rows) throws IOException {
-        int unread = GlossaryService.getInstance(project).pull(source, location, rows);
-        if (unread > 0) warn(project, Texts.get("source.unread", unread));
-    }
-
-    private static void warn(Project project, String message) {
+    public static void warn(Project project, String message) {
         ApplicationManager.getApplication().invokeLater(() -> NotificationGroupManager.getInstance()
                 .getNotificationGroup("Ubiquitous Language").createNotification(message, NotificationType.WARNING).notify(project), project.getDisposed());
     }

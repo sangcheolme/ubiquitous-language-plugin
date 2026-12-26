@@ -1,5 +1,6 @@
 package io.github.ubiquitous.action;
 
+import io.github.ubiquitous.ProjectFiles;
 import io.github.ubiquitous.Texts;
 import com.intellij.codeInsight.completion.PlainPrefixMatcher;
 import com.intellij.codeInsight.lookup.LookupElement;
@@ -64,7 +65,8 @@ public final class RenameRecommender {
         if (!isRelevant(project)) return null;
         if (!AiSettings.getInstance().getState().renameAi) return lookup -> ask(project);
         if (!(element instanceof PsiNamedElement named) || named.getName() == null
-                || element.getContainingFile() == null || !element.isWritable()) return null;
+                || element.getContainingFile() == null || !element.isWritable()
+                || ProjectFiles.isSecret(element.getContainingFile().getName())) return null;
         NamingTarget target = NamingTarget.ofRename(named);
         return lookup -> start(project, lookup, target);
     }

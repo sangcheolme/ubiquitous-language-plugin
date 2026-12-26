@@ -6,6 +6,7 @@ import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
 import com.intellij.openapi.ui.TestDialog;
 import com.intellij.openapi.ui.TestDialogManager;
+import io.github.ubiquitous.ProjectFiles;
 import io.github.ubiquitous.ai.Provider;
 import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.settings.AiSettings;
@@ -50,7 +51,7 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
                 read -r line
                 case "$*" in *'Read,Edit,Grep,Glob'*acceptEdits*) ;; *) exit 3;; esac
                 for f in app/*.java; do sed -i.bak 's/Vendor/Party/g;s/vendor/party/g' "$f"; rm "$f.bak"; done
-                echo '{"type":"result","structured_output":{"renames":[{"file":"app/Vendor.java","name":"Party.java"},{"file":"app/Shop.java","name":"../x.java"}],"skipped":[{"file":"db/a.sql","reason":"r"}]}}'
+                echo '{"type":"result","structured_output":{"renames":[{"file":"app/Vendor.java","name":"Party.java"},{"file":"app/Shop.java","name":"../x.java"}],"skipped":[{"file":"db/a.sql","text":"","reason":"r"}]}}'
                 """);
         ProjectCopy.Result result = TermReplacer.run(CHANGE, sources, TERMS, new EmptyProgressIndicator());
         assertEquals(2, result.changes().size());
@@ -96,6 +97,26 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         ProjectCopy.Result fixed = TermReplacer.run(CHANGE, sources, TERMS, new EmptyProgressIndicator());
         assertEquals(List.of(), fixed.leftovers());
         assertEquals(2, fixed.changes().size());
+    }
+
+    public void test일부러_남긴_줄만_확인에서_뺀다() throws Exception {
+        myFixture.addFileToProject("Shop.java", "class Shop {\n    Vendor a;\n    Vendor b;\n}\n");
+        myFixture.addFileToProject("V1.sql", "create table vendor (id int);\n");
+        try (ProjectCopy copy = ProjectCopy.create(ProjectCopy.find(getProject(), CHANGE))) {
+            copy.answer("""
+                    {"renames":[],"skipped":[{"file":"Shop.java","text":"Vendor a;","reason":"r"},{"file":"V1.sql","text":"","reason":"m"}]}""");
+            assertEquals(List.of("Shop.java:3: Vendor b;"), copy.leftovers(CHANGE.pattern()));
+            // 고친 파일은 줄마다 이유가 있어야 한다
+            Files.writeString(copy.dir().resolve("V1.sql"), "create table vendor (id bigint);\n");
+            assertEquals(2, copy.leftovers(CHANGE.pattern()).size());
+        }
+    }
+
+    public void test비밀_파일은_보내지_않는다() {
+        for (String name : List.of(".env.local", "credentials.json", "client_secret_1.json", "application-secret.yml", ".npmrc", "server.PEM", "prod.tfvars"))
+            assertTrue(name, ProjectFiles.isSecret(name));
+        for (String name : List.of("SecretService.java", "secrets.ts", "application.yml", "Environment.java", "monkey.json"))
+            assertFalse(name, ProjectFiles.isSecret(name));
     }
 
     public void test그사이_바뀐_파일은_건너뛴다() {

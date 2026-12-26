@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 /** AI에 보낼 수 있는 프로젝트 파일을 읽는다. 사전, 바이너리, VCS가 무시하는 파일, 비밀 설정은 제외한다. */
 public final class ProjectFiles {
@@ -29,6 +30,10 @@ public final class ProjectFiles {
 
     private static final Set<String> CODE = Set.of("java", "kt", "kts", "scala", "groovy", "ts", "tsx", "js", "jsx", "vue", "svelte",
             "py", "go", "rb", "php", "cs", "swift", "rs", "dart", "sql");
+
+    private static final Pattern SECRET = Pattern.compile("(?i)\\.env.*|\\.(?:npmrc|pypirc|netrc|pgpass|htpasswd|git-credentials)|credentials"
+            + "|id_(?:rsa|dsa|ecdsa|ed25519)|.*\\.(?:pem|key|p8|p12|pfx|jks|keystore|tfvars|tfstate)|service[._-]?account.*\\.json"
+            + "|(?:.*[._-])?(?:credentials?|secrets?)(?:[._-].*)?\\.(?:json|ya?ml|properties|toml|ini|conf|cfg|xml|txt)");
 
     private ProjectFiles() {
     }
@@ -62,8 +67,9 @@ public final class ProjectFiles {
         }
     }
 
-    private static boolean isSecret(String name) {
-        return name.startsWith(".env") || name.matches("(?i).*\\.(pem|key|p12|jks|keystore)");
+    /** 비밀번호나 키가 들어 있을 만한 파일. SecretService.java 같은 코드는 아니다. */
+    public static boolean isSecret(String name) {
+        return SECRET.matcher(name).matches();
     }
 
     /** 프로젝트 폴더 기준 경로. */

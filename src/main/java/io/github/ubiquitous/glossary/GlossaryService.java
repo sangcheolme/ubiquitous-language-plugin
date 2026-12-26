@@ -19,6 +19,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import io.github.ubiquitous.settings.GlossarySettings;
 import io.github.ubiquitous.source.GlossarySource;
 import io.github.ubiquitous.source.SourceLink;
+import io.github.ubiquitous.source.SourceSync;
 import io.github.ubiquitous.source.TableChange;
 import org.jetbrains.annotations.Nullable;
 
@@ -40,7 +41,7 @@ public final class GlossaryService {
     private static final Glossary EMPTY = new Glossary(List.of());
 
     private record Cached(VirtualFile file, long stamp, Glossary glossary, List<String> columns, Map<String, String> titles,
-                          @Nullable SourceLink link, boolean edited) {
+                          @Nullable SourceLink link, boolean edited, int unread) {
     }
 
     private final Project project;
@@ -57,7 +58,7 @@ public final class GlossaryService {
     /** 설정한 경로가 있으면 그 파일만, 없으면 프로젝트 루트와 docs 폴더에서 {@link #FILE}을 찾는다. */
     public @Nullable VirtualFile findFile() {
         VirtualFile root = ProjectUtil.guessProjectDir(project);
-        if (FileUtil.isAbsolute(path())) return LocalFileSystem.getInstance().refreshAndFindFileByPath(path());
+        if (FileUtil.isAbsolute(path())) return LocalFileSystem.getInstance().findFileByPath(path());
         if (root == null) return null;
         VirtualFile found = root.findFileByRelativePath(path());
         return found != null || configured() ? found : root.findFileByRelativePath("docs/" + FILE);
@@ -90,7 +91,7 @@ public final class GlossaryService {
             SourceLink link = SourceLink.of(document.getText());
             cached = new Cached(file, document.getModificationStamp(), glossary,
                     GlossaryMarkdown.columns(document.getText()), GlossaryMarkdown.titles(document.getText()),
-                    link, link != null && link.edited(document.getText()));
+                    link, link != null && link.edited(document.getText()), GlossaryMarkdown.unread(document.getText()));
             return glossary;
         });
     }
@@ -122,15 +123,21 @@ public final class GlossaryService {
         return link() != null && cached.edited;
     }
 
-    /** 표를 원본의 내용으로 바꾸고, 용어로 읽지 못한 행의 수를 돌려준다. rows의 첫 행은 머리글이다. */
-    public int pull(GlossarySource source, String location, List<List<String>> rows) throws IOException {
+    /** 용어 표에 있지만 용어로 읽지 못한 행의 수. */
+    public int unread() {
+        glossary();
+        Cached last = cached;
+        return findFile() == null || last == null ? 0 : last.unread;
+    }
+
+    /** 표를 원본의 내용으로 바꾼다. rows의 첫 행은 머리글이다. */
+    public void pull(GlossarySource source, String location, List<List<String>> rows) throws IOException {
         writeFile(Texts.get("command.pull"), markdown -> {
             String result = SourceLink.pull(markdown, source, location, rows);
             // 원본을 잘못 고쳐 용어를 하나도 읽지 못하면 지금의 사본을 지킨다
             if (GlossaryMarkdown.parse(result).isEmpty()) throw new IllegalArgumentException(Texts.get("source.no.terms"));
             return result;
         });
-        return rows.size() - 1 - terms().size();
     }
 
     /** 파일을 다시 원본으로 쓴다. */
@@ -208,6 +215,8 @@ public final class GlossaryService {
 
     /** git pull처럼 IDE 밖에서 바뀐 내용을 읽는다. async면 다 읽은 뒤 VFS 이벤트로 알린다. */
     public void refresh(boolean async) {
+        // 프로젝트 밖의 파일은 IDE가 지켜보지 않아 새로 생겨도 모른다. 읽기 잠금 안에서는 찾을 수 없으므로 여기서 찾아 둔다
+        if (FileUtil.isAbsolute(path())) LocalFileSystem.getInstance().refreshAndFindFileByPath(path());
         VirtualFile root = ProjectUtil.guessProjectDir(project), file = findFile();
         if (root != null) root.refresh(async, false);
         if (file != null) file.refresh(async, false);
@@ -249,7 +258,10 @@ public final class GlossaryService {
                 return expected;
             }
         });
-        copy(link, SourceLink.pull(text(), source, link.location(), after));
+        String saved = SourceLink.pull(text(), source, link.location(), after);
+        copy(link, saved);
+        // 읽고 저장하는 사이에 행이 밀렸으면 다른 용어를 고쳤을 수 있다
+        if (!GlossaryMarkdown.rows(saved).equals(expected)) SourceSync.warn(project, Texts.get("source.concurrent", source.name()));
     }
 
     private <T> T progress(String title, boolean cancelable, ThrowableComputable<T, IOException> work) throws IOException {
