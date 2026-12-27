@@ -14,6 +14,7 @@ import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.HashSet;
@@ -26,7 +27,21 @@ public final class SourceSync {
     private SourceSync() {
     }
 
-    /** 용어 사전의 원본을 source로 바꾼다. EDT에서 호출한다. */
+    /** 용어 사전의 원본을 바꾼다. source가 null이면 프로젝트의 파일이다. 사용자가 취소하면 그대로 둔다. EDT에서 호출한다. */
+    public static void change(Project project, @Nullable GlossarySource source) {
+        if (source != null) {
+            connect(project, source);
+        } else if (Messages.showOkCancelDialog(project, Texts.get("source.disconnect.question"), Texts.get("source.change"),
+                Texts.get("source.disconnect"), Texts.get("panel.cancel"), Messages.getQuestionIcon()) == Messages.OK) {
+            try {
+                GlossaryService.getInstance(project).disconnect();
+            } catch (IOException e) {
+                Messages.showErrorDialog(project, e.getMessage(), Texts.get("source.change"));
+            }
+        }
+    }
+
+    /** 용어 사전의 원본을 source로 연결한다. EDT에서 호출한다. */
     public static void connect(Project project, GlossarySource source) {
         try {
             String location = source.connect(project, null);

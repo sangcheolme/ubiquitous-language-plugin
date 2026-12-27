@@ -273,6 +273,62 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(SHEET, values);
     }
 
+    public void test설정에서_원본을_바꾼다() throws Exception {
+        VirtualFile file = myFixture.addFileToProject("glossary.md", FILE).getVirtualFile();
+        var settings = new io.github.ubiquitous.settings.GlossaryConfigurable(getProject());
+        var box = com.intellij.util.ui.UIUtil.findComponentOfType(settings.createComponent(), com.intellij.openapi.ui.ComboBox.class);
+        settings.reset();
+        assertEquals(2, box.getItemCount());
+        assertEquals("프로젝트 파일", box.getItem().toString());
+        assertFalse(settings.isModified());
+
+        // 고르기만 하고 적용하지 않으면 로그인도 시키지 않는다
+        box.setSelectedIndex(1);
+        assertTrue(settings.isModified());
+        assertTrue(authorization.isEmpty());
+        settings.apply();
+        assertEquals("google-sheet", service().link().sourceId());
+        assertEquals("구글 시트", box.getItem().toString());
+        assertFalse(settings.isModified());
+
+        // 되돌리기를 취소하면 화면도 지금의 원본을 보여 준다
+        TestDialogManager.setTestDialog(message -> com.intellij.openapi.ui.Messages.CANCEL);
+        box.setSelectedIndex(0);
+        settings.apply();
+        assertNotNull(service().link());
+        assertEquals("구글 시트", box.getItem().toString());
+        assertFalse(settings.isModified());
+        TestDialogManager.setTestDialog(TestDialog.OK);
+        box.setSelectedIndex(0);
+        settings.apply();
+        assertNull(service().link());
+        assertFalse(VfsUtilCore.loadText(file).contains("docs.google.com"));
+        assertEquals(SHEET, values);
+    }
+
+    public void test경로만_바꾸면_그_파일의_원본을_보여_준다() throws Exception {
+        VirtualFile file = connected();
+        myFixture.addFileToProject("docs/other.md", VfsUtilCore.loadText(file));
+        service().disconnect();
+        var settings = new io.github.ubiquitous.settings.GlossaryConfigurable(getProject());
+        var panel = settings.createComponent();
+        var box = com.intellij.util.ui.UIUtil.findComponentOfType(panel, com.intellij.openapi.ui.ComboBox.class);
+        var data = io.github.ubiquitous.settings.GlossarySettings.getInstance(getProject()).getState();
+        settings.reset();
+        assertEquals("프로젝트 파일", box.getItem().toString());
+        try {
+            // 임시 파일 시스템에서는 상대 경로를 쓴다
+            com.intellij.util.ui.UIUtil.findComponentOfType(panel, com.intellij.ui.components.JBTextField.class).setText("docs/other.md");
+            settings.apply();
+            assertEquals("구글 시트", box.getItem().toString());
+            assertNotNull(service().link());
+            assertFalse(settings.isModified());
+        } finally {
+            data.path = "";
+            service().refresh(false);
+        }
+    }
+
     /** 원본을 새로 만들 때 공통 코드를 고치지 않아도 되는지 확인한다. */
     public void test다른_원본도_등록만_하면_쓸_수_있다() throws Exception {
         List<List<String>> rows = new ArrayList<>(List.of(List.of("Term", "Code"), List.of("Member", "Member")));

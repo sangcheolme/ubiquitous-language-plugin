@@ -297,16 +297,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     }
 
     private void change(@Nullable GlossarySource source) {
-        if (source != null) {
-            SourceSync.connect(project, source);
-        } else if (Messages.showOkCancelDialog(project, Texts.get("source.disconnect.question"), Texts.get("source.change"),
-                Texts.get("source.disconnect"), Texts.get("panel.cancel"), Messages.getQuestionIcon()) == Messages.OK) {
-            try {
-                glossary.disconnect();
-            } catch (IOException e) {
-                Messages.showErrorDialog(project, e.getMessage(), Texts.get("source.change"));
-            }
-        }
+        SourceSync.change(project, source);
         reload();
     }
 
