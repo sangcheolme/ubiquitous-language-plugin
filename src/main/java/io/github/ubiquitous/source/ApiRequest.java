@@ -35,7 +35,8 @@ public final class ApiRequest {
 
     /** authorization은 Authorization 머리글의 값이다. body가 있으면 builder를 POST나 PUT으로 만들어 넘긴다. */
     public static Response send(RequestBuilder builder, @Nullable String authorization, @Nullable String body) throws IOException {
-        return builder.throwStatusCodeException(false).gzip(false)
+        // 다른 주소로 옮겨 가면 로그인 정보도 그곳으로 보내게 된다
+        return builder.followRedirects(authorization == null).throwStatusCodeException(false).gzip(false)
                 .tuner(connection -> {
                     if (authorization != null) connection.setRequestProperty("Authorization", authorization);
                 })

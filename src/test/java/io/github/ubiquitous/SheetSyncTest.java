@@ -92,8 +92,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         });
         google.start();
         String url = "http://127.0.0.1:" + google.getAddress().getPort();
-        AiSettings.getInstance().getState().googleClientId = "client";
-        GoogleClient.saveSecret("client", "비밀");
+        GoogleClient.getInstance().bundleForTest(new GoogleClient.App("client", "비밀"));
         GoogleClient.getInstance().signOut();
         GoogleClient.getInstance().replaceForTest(new GoogleClient.Endpoints(url + "/auth", url + "/token", url + "/sheets"), this::browse);
     }
@@ -278,7 +277,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         var settings = new io.github.ubiquitous.settings.GlossaryConfigurable(getProject());
         var box = com.intellij.util.ui.UIUtil.findComponentOfType(settings.createComponent(), com.intellij.openapi.ui.ComboBox.class);
         settings.reset();
-        assertEquals(2, box.getItemCount());
+        assertEquals(4, box.getItemCount());
         assertEquals("프로젝트 파일", box.getItem().toString());
         assertFalse(settings.isModified());
 
@@ -338,7 +337,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
             public String url(String location) { return "https://example.com/" + location; }
             public boolean ready() { return true; }
             public void signOut() { }
-            public void signIn(com.intellij.openapi.progress.ProgressIndicator indicator) { }
+            public void signIn(javax.swing.JComponent parent) { }
             public String connect(com.intellij.openapi.project.Project project, String wanted) { return "team/a.b"; }
             public Table read(String location) { return () -> List.copyOf(rows); }
             public void write(String location, Table before, TableChange change) { rows.addAll(change.newRows()); }
@@ -462,22 +461,17 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertFalse(GoogleClient.getInstance().signedIn());
     }
 
-    public void test플러그인에_든_앱으로_설정_없이_로그인한다() throws Exception {
-        AiSettings.getInstance().getState().googleClientId = "";
+    public void test플러그인에_든_앱으로_로그인한다() throws Exception {
         GoogleClient google = GoogleClient.getInstance();
-        google.bundleForTest(null);
-        assertFalse(google.configured());
-        google.bundleForTest(new GoogleClient.App("bundled", "비밀"));
-        assertTrue(google.configured());
         connected();
-        assertEquals("bundled", authorization.get("client_id"));
+        assertEquals("client", authorization.get("client_id"));
         assertTrue(google.signedIn());
 
-        // 직접 등록한 앱이 있으면 그것을 쓰고, 다른 앱으로 받은 로그인은 쓰지 않는다
-        AiSettings.getInstance().getState().googleClientId = "client";
+        // 다른 앱으로 받은 로그인은 쓰지 않는다
+        google.bundleForTest(new GoogleClient.App("other", "비밀"));
         assertFalse(google.signedIn());
         sync();
-        assertEquals("client", authorization.get("client_id"));
+        assertEquals("other", authorization.get("client_id"));
         assertTrue(google.signedIn());
 
         // 로그아웃해도 연결과 사본은 남는다
@@ -487,13 +481,24 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals("Course", service().terms().getLast().code());
     }
 
+    public void test구글_앱이_없는_빌드에서는_이유를_알린다() {
+        GoogleClient.getInstance().bundleForTest(null);
+        assertFalse(GoogleClient.getInstance().signedIn());
+        List<String> messages = new ArrayList<>();
+        TestDialogManager.setTestDialog(message -> {
+            messages.add(message);
+            return com.intellij.openapi.ui.Messages.CANCEL;
+        });
+        SourceSync.connect(getProject(), new GoogleSheetSource());
+        assertNull(service().link());
+        assertTrue(messages.toString(), messages.getFirst().contains("구글 앱이 들어 있지 않아"));
+        assertTrue(authorization.isEmpty());
+    }
+
     public void test시트를_고르지_않고_로그인만_한다() throws Exception {
         GoogleClient google = GoogleClient.getInstance();
         redirectExtra = "&code=C";
-        com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread(() -> {
-            new GoogleSheetSource().signIn(new com.intellij.openapi.progress.EmptyProgressIndicator());
-            return null;
-        }).get();
+        new GoogleSheetSource().signIn(new javax.swing.JPanel());
         assertTrue(google.signedIn());
         assertFalse(authorization.containsKey("trigger_onepick"));
         assertEquals("https://www.googleapis.com/auth/drive.file", authorization.get("scope"));
@@ -510,27 +515,6 @@ public class SheetSyncTest extends BasePlatformTestCase {
         } catch (java.io.IOException e) {
             assertFalse(google.signedIn());
         }
-    }
-
-    public void test설정에서_앱을_바꾸면_앞의_로그인을_지운다() throws Exception {
-        connected();
-        var page = new io.github.ubiquitous.settings.AiConfigurable();
-        var own = com.intellij.util.ui.UIUtil.findComponentsOfType(page.createComponent(), com.intellij.ui.components.JBCheckBox.class).stream()
-                .filter(box -> box.getText().contains("구글")).findFirst().orElseThrow();
-        page.reset();
-        assertFalse(page.isModified());
-        assertTrue(own.isSelected());
-        own.doClick();
-        assertTrue(page.isModified());
-        page.apply();
-        assertEquals("", AiSettings.getInstance().getState().googleClientId);
-        PlatformTestUtil.waitWithEventsDispatching("로그인이 지워지지 않았다", () -> {
-            AiSettings.getInstance().getState().googleClientId = "client";
-            boolean gone = !GoogleClient.getInstance().signedIn();
-            AiSettings.getInstance().getState().googleClientId = "";
-            return gone;
-        }, 5);
-        assertFalse(page.isModified());
     }
 
     private static Map<String, String> query(String text) {
@@ -555,7 +539,6 @@ public class SheetSyncTest extends BasePlatformTestCase {
         try {
             google.stop(0);
             GoogleClient.getInstance().signOut();
-            GoogleClient.saveSecret("client", null);
             GoogleClient.getInstance().bundleForTest(null);
             AiSettings.getInstance().loadState(new AiSettings.Data());
             TestDialogManager.setTestDialog(TestDialog.DEFAULT);

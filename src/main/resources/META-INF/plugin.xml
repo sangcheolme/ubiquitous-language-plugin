@@ -22,6 +22,8 @@
 
     <extensions defaultExtensionNs="io.github.ubiquitous.language">
         <glossarySource implementation="io.github.ubiquitous.source.google.GoogleSheetSource"/>
+        <glossarySource implementation="io.github.ubiquitous.source.confluence.ConfluenceSource"/>
+        <glossarySource implementation="io.github.ubiquitous.source.notion.NotionSource"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij">
@@ -31,6 +33,9 @@
         <projectConfigurable parentId="io.github.ubiquitous.settings" id="io.github.ubiquitous.settings.project"
                              key="settings.glossary.title" bundle="messages.UbiquitousBundle"
                              instance="io.github.ubiquitous.settings.GlossaryConfigurable"/>
+        <applicationConfigurable parentId="io.github.ubiquitous.settings" id="io.github.ubiquitous.settings.usage"
+                                 key="tokens.title" bundle="messages.UbiquitousBundle"
+                                 instance="io.github.ubiquitous.settings.UsageConfigurable"/>
         <toolWindow id="UbiquitousLanguage" anchor="right" icon="/icons/glossary.svg"
                     factoryClass="io.github.ubiquitous.ui.GlossaryToolWindowFactory"/>
         <nameSuggestionProvider order="last" implementation="io.github.ubiquitous.rename.GlossaryNameSuggestionProvider"/>

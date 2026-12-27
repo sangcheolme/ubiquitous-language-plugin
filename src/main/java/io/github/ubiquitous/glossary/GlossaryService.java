@@ -25,11 +25,15 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** 프로젝트의 용어 사전 파일을 찾고 읽고 쓴다. 다른 원본을 연결하지 않았으면 마크다운 파일이 유일한 원본이다. */
 @Service(Service.Level.PROJECT)
@@ -262,19 +266,56 @@ public final class GlossaryService {
             copy(link, latest);
             return;
         }
+        AtomicReference<IOException> failure = new AtomicReference<>();
         List<List<String>> after = progress(Texts.get("source.saving", source.name()), false, () -> {
-            source.write(link.location(), before, change);
+            try {
+                source.write(link.location(), before, change);
+            } catch (IOException e) {
+                failure.set(e);
+            }
             try {
                 return source.read(link.location()).rows();
             } catch (IOException e) {
                 // 저장은 끝났으므로 오류로 알리면 두 번 저장하게 된다
-                return expected;
+                return failure.get() == null ? expected : before.rows();
             }
         });
         String saved = SourceLink.pull(text(), source, link.location(), after);
         copy(link, saved);
+        // 답을 받지 못했을 뿐 저장됐을 수도 있으므로, 실패해도 사본은 지금의 원본과 맞춘다
+        if (failure.get() != null) throw failure.get();
         // 읽고 저장하는 사이에 행이 밀렸으면 다른 용어를 고쳤을 수 있다
-        if (!GlossaryMarkdown.rows(saved).equals(expected)) SourceSync.warn(project, Texts.get("source.concurrent", source.name()));
+        if (!contains(GlossaryMarkdown.rows(saved), expected)) SourceSync.warn(project, Texts.get("source.concurrent", source.name()));
+    }
+
+    /**
+     * 저장하려던 내용이 saved에 모두 있다. 순서를 스스로 정하는 원본도 있으므로 행과 열의 순서는 보지 않고,
+     * 자동 번호처럼 원본이 새 행에 채운 값은 무시한다.
+     */
+    private static boolean contains(List<List<String>> saved, List<List<String>> expected) {
+        List<Map<String, String>> left = new ArrayList<>(cells(saved)), missing = new ArrayList<>();
+        if (saved.size() != expected.size()) return false;
+        // 대부분의 행은 그대로이므로 똑같은 행부터 뺀다
+        Map<Map<String, String>, Integer> counts = new HashMap<>();
+        for (Map<String, String> row : left) counts.merge(row, 1, Integer::sum);
+        for (Map<String, String> row : cells(expected)) {
+            if (counts.getOrDefault(row, 0) > 0) counts.merge(row, -1, Integer::sum);
+            else missing.add(row);
+        }
+        left.removeIf(row -> counts.merge(row, -1, Integer::sum) < 0);
+        for (Map<String, String> row : missing) {
+            Map<String, String> found = left.stream().filter(other -> other.entrySet().containsAll(row.entrySet())).findFirst().orElse(null);
+            if (found == null) return false;
+            left.remove(found);
+        }
+        return true;
+    }
+
+    /** 행마다 열의 이름과 값. 빈 칸은 뺀다. */
+    private static List<Map<String, String>> cells(List<List<String>> rows) {
+        List<String> header = rows.getFirst();
+        return rows.stream().skip(1).map(row -> IntStream.range(0, header.size()).filter(i -> !row.get(i).isEmpty()).boxed()
+                .collect(Collectors.toMap(header::get, row::get, (first, second) -> first + "\n" + second))).toList();
     }
 
     private <T> T progress(String title, boolean cancelable, ThrowableComputable<T, IOException> work) throws IOException {

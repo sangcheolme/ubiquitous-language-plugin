@@ -1,0 +1,252 @@
+package io.github.ubiquitous.source.confluence;
+
+import com.google.gson.JsonObject;
+import com.intellij.openapi.progress.ProgressManager;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.ComboBox;
+import com.intellij.openapi.ui.DialogBuilder;
+import com.intellij.openapi.ui.LabeledComponent;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.util.ThrowableComputable;
+import io.github.ubiquitous.Texts;
+import io.github.ubiquitous.exchange.Sheet;
+import io.github.ubiquitous.source.GlossarySource;
+import io.github.ubiquitous.source.ModalWork;
+import io.github.ubiquitous.source.SignInDialog;
+import io.github.ubiquitous.source.SignInDialog.Field;
+import io.github.ubiquitous.source.SourceTable;
+import io.github.ubiquitous.source.TableChange;
+import io.github.ubiquitous.source.confluence.StorageTable.Cell;
+import io.github.ubiquitous.source.confluence.StorageTable.Edit;
+import io.github.ubiquitous.source.confluence.StorageTable.Row;
+import org.jetbrains.annotations.Nullable;
+
+import javax.swing.JComponent;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * Confluence Cloud 페이지의 표 하나. 위치는 '사이트/페이지 번호/표'다.
+ * 표는 Confluence가 붙인 id로 찾고, id가 없는 예전 표는 용어 표 가운데 몇 번째인지를 n1처럼 적는다.
+ */
+public final class ConfluenceSource implements GlossarySource {
+
+    /** 토큰을 보낼 곳이므로 Atlassian의 주소만 받는다. */
+    private static final Pattern SITE = Pattern.compile("(?:https://)?([a-z0-9-]+\\.atlassian\\.net)(?:/.*)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PAGE = Pattern.compile("/pages/(?:[a-z][\\w-]*/)?(\\d+)|[?&]pageId=(\\d+)");
+    private static final Pattern ID = Pattern.compile("[A-Za-z0-9-]{8,}");
+
+    private record PageTable(SourceTable source, StorageTable table, JsonObject page) implements Table {
+        @Override
+        public List<List<String>> rows() {
+            return source.rows();
+        }
+    }
+
+    /** 표를 고르는 목록에 보여 줄 이름. */
+    private record Choice(String key, String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    @Override
+    public String id() {
+        return "confluence";
+    }
+
+    @Override
+    public String name() {
+        return "Confluence";
+    }
+
+    @Override
+    public String url(String location) {
+        String[] parts = location.split("/");
+        return "https://" + parts[0] + "/wiki/pages/viewpage.action?pageId=" + parts[1];
+    }
+
+    @Override
+    public boolean ready() {
+        return ConfluenceClient.getInstance().login() != null;
+    }
+
+    @Override
+    public void signIn(JComponent parent) throws IOException {
+        signIn(null, parent, "");
+    }
+
+    @Override
+    public void signOut() {
+        ConfluenceClient.getInstance().signOut();
+    }
+
+    /** 취소하면 false다. 토큰이 틀리면 다시 묻는다. */
+    private boolean signIn(@Nullable Project project, @Nullable JComponent parent, String wanted) throws IOException {
+        String site = wanted, email = "";
+        while (true) {
+            List<String> answer = SignInDialog.ask(project, parent, Texts.get("token.title", name()), Texts.get("confluence.token.hint"),
+                    "https://id.atlassian.com/manage-profile/security/api-tokens", List.of(new Field(Texts.get("confluence.site"), site, false),
+                            new Field(Texts.get("confluence.email"), email, false), new Field(Texts.get("token.label"), "", true)));
+            if (answer == null) return false;
+            site = answer.get(0);
+            email = answer.get(1);
+            try {
+                String host = site(site);
+                if (!wanted.isEmpty() && !host.equals(wanted)) throw new AccessRequiredException(Texts.get("confluence.other.site", wanted, host));
+                return ModalWork.run(project, parent, Texts.get("token.checking"), () -> {
+                    ConfluenceClient.getInstance().signIn(host, answer.get(1), answer.get(2));
+                    return null;
+                });
+            } catch (AccessRequiredException e) {
+                Messages.showErrorDialog(project, e.getMessage(), name());
+            }
+        }
+    }
+
+    private static String site(String address) throws AccessRequiredException {
+        Matcher matcher = SITE.matcher(address.strip());
+        if (!matcher.matches()) throw new AccessRequiredException(Texts.get("confluence.bad.site"));
+        return matcher.group(1).toLowerCase();
+    }
+
+    @Override
+    public @Nullable String connect(Project project, @Nullable String wanted) throws IOException {
+        if (wanted != null) return signIn(project, null, wanted.split("/")[0]) ? wanted : null;
+        String address = Messages.showInputDialog(project, Texts.get("confluence.address"), name(), null);
+        if (address == null) return null;
+        Matcher page = PAGE.matcher(address);
+        if (!page.find()) throw new IOException(Texts.get("confluence.bad.address"));
+        String site = site(address), id = page.group(1) != null ? page.group(1) : page.group(2);
+        ConfluenceClient.Login login = wait(project, () -> ConfluenceClient.getInstance().login());
+        if ((login == null || !login.site().equals(site)) && !signIn(project, null, site)) return null;
+        List<Choice> choices;
+        try {
+            choices = wait(project, () -> choices(site, id));
+        } catch (AccessRequiredException e) {
+            // 토큰이 만료되었거나 다른 계정에만 권한이 있을 수 있다
+            Messages.showErrorDialog(project, e.getMessage(), name());
+            if (!signIn(project, null, site)) return null;
+            choices = wait(project, () -> choices(site, id));
+        }
+        if (choices.isEmpty()) throw new IOException(Texts.get("confluence.no.table"));
+        ComboBox<Choice> box = new ComboBox<>(choices.toArray(Choice[]::new));
+        if (choices.size() > 1 && !new DialogBuilder(project).title(name()).centerPanel(
+                LabeledComponent.create(box, Texts.get("confluence.choose.table"))).showAndGet()) return null;
+        return site + "/" + id + "/" + box.getItem().key;
+    }
+
+    private <T> T wait(Project project, ThrowableComputable<T, IOException> work) throws IOException {
+        return ProgressManager.getInstance().runProcessWithProgressSynchronously(work, Texts.get("source.reading", name()), true, project);
+    }
+
+    private static List<Choice> choices(String site, String id) throws IOException {
+        List<Choice> choices = new ArrayList<>();
+        for (StorageTable table : glossaries(storage(ConfluenceClient.getInstance().page(site, id)))) {
+            int number = choices.size() + 1;
+            List<List<String>> rows = SourceTable.of(texts(table)).rows();
+            choices.add(new Choice(ID.matcher(table.id()).matches() ? table.id() : "n" + number, number + ". " + rows.stream().skip(1).limit(4)
+                    .map(row -> row.stream().filter(cell -> !cell.isBlank()).findFirst().orElse("")).collect(Collectors.joining(", "))));
+        }
+        return choices;
+    }
+
+    private static List<StorageTable> glossaries(String storage) throws IOException {
+        return StorageTable.parse(storage).stream().filter(table -> new Sheet("", texts(table)).hasGlossary()).toList();
+    }
+
+    private static List<List<String>> texts(StorageTable table) {
+        return table.rows().stream().map(row -> row.cells().stream().map(Cell::text).toList()).toList();
+    }
+
+    private static String storage(JsonObject page) {
+        return page.getAsJsonObject("body").getAsJsonObject("storage").get("value").getAsString();
+    }
+
+    @Override
+    public Table read(String location) throws IOException {
+        String[] parts = location.split("/");
+        JsonObject page = ConfluenceClient.getInstance().page(parts[0], parts[1]);
+        StorageTable table = find(glossaries(storage(page)), parts[2]);
+        SourceTable source = SourceTable.of(texts(table));
+        // 합친 칸이 있으면 뒤의 칸이 밀려 다른 열로 읽힌다
+        for (Row row : table.rows().subList(source.lines().getFirst(), table.rows().size())) {
+            if (row.cells().stream().anyMatch(Cell::merged)) throw new IOException(Texts.get("confluence.merged"));
+        }
+        return new PageTable(source, table, page);
+    }
+
+    private static StorageTable find(List<StorageTable> tables, String key) throws IOException {
+        for (StorageTable table : tables) if (table.id().equals(key)) return table;
+        if (key.matches("n\\d{1,4}")) {
+            int number = Integer.parseInt(key.substring(1));
+            if (number >= 1 && number <= tables.size()) return tables.get(number - 1);
+        }
+        // 표를 복사해 붙이면 id가 바뀐다. 하나뿐이면 헷갈릴 일이 없다
+        if (tables.size() == 1) return tables.getFirst();
+        throw new IOException(Texts.get("confluence.no.table"));
+    }
+
+    @Override
+    public void write(String location, Table before, TableChange change) throws IOException {
+        PageTable read = (PageTable) before;
+        List<Row> rows = read.table.rows();
+        SourceTable source = read.source;
+        int header = source.lines().getFirst(), added = change.newColumns().size();
+        List<Integer> columns = new ArrayList<>(source.columns());
+        for (int i = 0; i < added; i++) columns.add(source.width() + i);
+
+        // 행 번호 → 열 번호 → 새 값
+        Map<Integer, Map<Integer, String>> values = new TreeMap<>();
+        for (int i = 0; i < added; i++) values.computeIfAbsent(header, key -> new TreeMap<>()).put(source.width() + i, change.newColumns().get(i));
+        for (TableChange.Cell cell : change.cells()) {
+            values.computeIfAbsent(source.lines().get(cell.row()), key -> new TreeMap<>()).put(columns.get(cell.column()), cell.value());
+        }
+        List<Edit> edits = new ArrayList<>();
+        for (int line = header; line < rows.size(); line++) {
+            Row row = rows.get(line);
+            Map<Integer, String> cells = values.getOrDefault(line, Map.of());
+            int size = row.cells().size(), width = size;
+            for (int column : cells.keySet()) width = Math.max(width, column + 1);
+            // 열을 더하면 모든 행의 칸 수를 맞춘다
+            if (added > 0) width = Math.max(width, source.width() + added);
+            StringBuilder missing = new StringBuilder();
+            for (int column = size; column < width; column++) {
+                missing.append(StorageTable.cell(line == header ? row.cells().getFirst().tag() : "td", cells.getOrDefault(column, "")));
+            }
+            if (!missing.isEmpty()) edits.add(new Edit(row.cellsEnd(), row.cellsEnd(), missing.toString()));
+            cells.forEach((column, value) -> {
+                if (column < size) edits.add(StorageTable.replace(row.cells().get(column), value));
+            });
+        }
+        if (added > 0 && read.table.columnsEnd() >= 0) {
+            edits.add(new Edit(read.table.columnsEnd(), read.table.columnsEnd(), "<col />".repeat(added)));
+        }
+        if (!change.newRows().isEmpty()) {
+            StringBuilder text = new StringBuilder();
+            // 첫 열이 머리글인 표에서는 새 행의 첫 칸도 머리글로 만든다
+            List<Cell> sample = rows.size() - 1 == header ? List.of() : rows.getLast().cells();
+            for (List<String> row : change.newRows()) {
+                text.append("<tr>");
+                for (int column = 0; column < source.width() + added; column++) {
+                    int index = columns.indexOf(column);
+                    text.append(StorageTable.cell(column < sample.size() ? sample.get(column).tag() : "td", index < 0 ? "" : row.get(index)));
+                }
+                text.append("</tr>");
+            }
+            edits.add(new Edit(rows.getLast().end(), rows.getLast().end(), text.toString()));
+        }
+        for (int row : change.deletedRows()) {
+            Row deleted = rows.get(source.lines().get(row));
+            edits.add(new Edit(deleted.start(), deleted.end(), ""));
+        }
+        ConfluenceClient.getInstance().save(location.split("/")[0], read.page, StorageTable.apply(storage(read.page), edits));
+    }
+}

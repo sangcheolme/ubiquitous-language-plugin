@@ -35,6 +35,7 @@ public final class GlossaryConfigurable implements Configurable {
     /** 화면을 열 때의 원본. 사용자가 원본을 골랐는지 구별한다. */
     private String shown = "";
     private JBTextField path;
+    private AccountsPanel accounts;
 
     public GlossaryConfigurable(Project project) {
         this.project = project;
@@ -50,11 +51,14 @@ public final class GlossaryConfigurable implements Configurable {
         source = new ComboBox<>();
         path = new JBTextField();
         path.getEmptyText().setText(Texts.get("settings.glossary.auto"));
+        accounts = new AccountsPanel();
         return FormBuilder.createFormBuilder()
                 .addLabeledComponent(Texts.get("settings.glossary.source"), source)
                 .addComponentToRightColumn(new Hint(Texts.get("settings.glossary.source.hint"), 300), 1)
                 .addLabeledComponent(Texts.get("settings.glossary.path"), path)
                 .addComponentToRightColumn(new Hint(Texts.get("settings.glossary.hint"), 300), 1)
+                .addSeparator()
+                .addComponent(accounts)
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
     }
@@ -75,6 +79,7 @@ public final class GlossaryConfigurable implements Configurable {
         if (!chosen.id.equals(shown) && !chosen.id.equals(current())) SourceSync.change(project, chosen.source);
         // 취소했거나 바뀐 경로의 파일에 다른 원본이 적혀 있을 수 있다
         showSource();
+        accounts.refresh();
         project.getMessageBus().syncPublisher(GlossarySettings.CHANGED).run();
     }
 
@@ -82,6 +87,7 @@ public final class GlossaryConfigurable implements Configurable {
     public void reset() {
         path.setText(GlossarySettings.getInstance(project).getState().path);
         showSource();
+        accounts.refresh();
     }
 
     private String current() {

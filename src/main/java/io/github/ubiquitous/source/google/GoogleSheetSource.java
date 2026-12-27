@@ -3,28 +3,25 @@ package io.github.ubiquitous.source.google;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.intellij.openapi.options.ShowSettingsUtil;
-import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogBuilder;
 import com.intellij.openapi.ui.LabeledComponent;
-import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.util.ThrowableComputable;
 import io.github.ubiquitous.Texts;
-import io.github.ubiquitous.exchange.Sheet;
-import io.github.ubiquitous.settings.AiConfigurable;
 import io.github.ubiquitous.source.ApiRequest;
 import io.github.ubiquitous.source.GlossarySource;
+import io.github.ubiquitous.source.ModalWork;
+import io.github.ubiquitous.source.SourceTable;
 import io.github.ubiquitous.source.TableChange;
 import org.jetbrains.annotations.Nullable;
 
+import javax.swing.JComponent;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.stream.IntStream;
 
 /** 구글 시트의 탭 하나. 위치는 '스프레드시트 ID/탭 번호'다. */
 public final class GoogleSheetSource implements GlossarySource {
@@ -36,8 +33,11 @@ public final class GoogleSheetSource implements GlossarySource {
         }
     }
 
-    /** lines와 columns는 rows의 행과 열이 시트의 몇 번째인지 적은 0부터의 번호다. width는 내용이 있는 열의 수다. */
-    private record SheetTable(List<List<String>> rows, List<Integer> lines, List<Integer> columns, int width, Tab tab) implements Table {
+    private record SheetTable(SourceTable source, Tab tab) implements Table {
+        @Override
+        public List<List<String>> rows() {
+            return source.rows();
+        }
     }
 
     @Override
@@ -61,8 +61,11 @@ public final class GoogleSheetSource implements GlossarySource {
     }
 
     @Override
-    public void signIn(ProgressIndicator indicator) throws IOException {
-        GoogleClient.getInstance().signIn(indicator);
+    public void signIn(JComponent parent) throws IOException {
+        ModalWork.run(null, parent, Texts.get("settings.sign.in.waiting"), () -> {
+            GoogleClient.getInstance().signIn(ProgressManager.getInstance().getProgressIndicator());
+            return null;
+        });
     }
 
     @Override
@@ -72,13 +75,6 @@ public final class GoogleSheetSource implements GlossarySource {
 
     @Override
     public @Nullable String connect(Project project, @Nullable String wanted) throws IOException {
-        if (!GoogleClient.getInstance().configured()) {
-            if (Messages.showOkCancelDialog(project, Texts.get("sheet.setup"), name(), Texts.get("settings.open"),
-                    Texts.get("panel.cancel"), Messages.getInformationIcon()) == Messages.OK) {
-                ShowSettingsUtil.getInstance().showSettingsDialog(project, AiConfigurable.class);
-            }
-            return null;
-        }
         String id = wait(project, Texts.get("sheet.waiting"), () -> GoogleClient.getInstance()
                 .pick(wanted == null ? null : spreadsheet(wanted), ProgressManager.getInstance().getProgressIndicator()));
         if (wanted != null) {
@@ -110,34 +106,26 @@ public final class GoogleSheetSource implements GlossarySource {
             for (JsonElement cell : row.getAsJsonArray()) cells.add(cell.isJsonNull() ? "" : cell.getAsString());
             all.add(cells);
         }
-        Sheet sheet = new Sheet(tab.title, all);
-        if (!sheet.hasGlossary()) throw new IOException(Texts.get("source.no.header"));
-        List<String> header = all.get(sheet.header());
-        List<Integer> columns = IntStream.range(0, header.size()).filter(i -> !header.get(i).isBlank()).boxed().toList();
-        List<Integer> lines = IntStream.range(sheet.header(), all.size())
-                .filter(i -> columns.stream().anyMatch(column -> column < all.get(i).size() && !all.get(i).get(column).isBlank())).boxed().toList();
-        List<List<String>> rows = lines.stream().map(all::get).map(row -> columns.stream()
-                .map(column -> column < row.size() ? row.get(column) : "").toList()).toList();
-        return new SheetTable(rows, lines, columns, all.stream().mapToInt(List::size).max().orElse(0), tab);
+        return new SheetTable(SourceTable.of(all), tab);
     }
 
     @Override
     public void write(String location, Table before, TableChange change) throws IOException {
-        SheetTable table = (SheetTable) before;
-        int tab = table.tab.id;
+        SourceTable table = ((SheetTable) before).source;
+        int tab = ((SheetTable) before).tab.id;
         JsonArray requests = new JsonArray();
         // 표 오른쪽에 적어 둔 메모를 덮지 않도록 내용이 있는 마지막 열 다음에 더한다
-        List<Integer> columns = new ArrayList<>(table.columns);
-        for (int i = 0; i < change.newColumns().size(); i++) columns.add(table.width + i);
-        int shortage = table.width + change.newColumns().size() - table.tab.columns;
+        List<Integer> columns = new ArrayList<>(table.columns());
+        for (int i = 0; i < change.newColumns().size(); i++) columns.add(table.width() + i);
+        int shortage = table.width() + change.newColumns().size() - ((SheetTable) before).tab.columns;
         if (!change.newColumns().isEmpty() && shortage > 0) {
             requests.add(request("appendDimension", object("sheetId", tab, "dimension", "COLUMNS", "length", shortage)));
         }
         for (int i = 0; i < change.newColumns().size(); i++) {
-            requests.add(update(tab, table.lines.getFirst(), table.width + i, change.newColumns().get(i)));
+            requests.add(update(tab, table.lines().getFirst(), table.width() + i, change.newColumns().get(i)));
         }
         for (TableChange.Cell cell : change.cells()) {
-            requests.add(update(tab, table.lines.get(cell.row()), columns.get(cell.column()), cell.value()));
+            requests.add(update(tab, table.lines().get(cell.row()), columns.get(cell.column()), cell.value()));
         }
         if (!change.newRows().isEmpty()) {
             JsonArray rows = new JsonArray();
@@ -153,7 +141,7 @@ public final class GoogleSheetSource implements GlossarySource {
         }
         // 위에서부터 지우면 아래 행의 번호가 바뀐다
         for (int row : change.deletedRows().stream().sorted(Comparator.reverseOrder()).toList()) {
-            int line = table.lines.get(row);
+            int line = table.lines().get(row);
             requests.add(request("deleteDimension", object("range", object("sheetId", tab, "dimension", "ROWS",
                     "startIndex", line, "endIndex", line + 1))));
         }

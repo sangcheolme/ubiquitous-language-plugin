@@ -3,7 +3,6 @@ package io.github.ubiquitous.settings;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.ui.components.ActionLink;
-import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.panels.HorizontalLayout;
 import com.intellij.ui.table.JBTable;
@@ -43,7 +42,6 @@ final class UsagePanel extends JPanel {
     UsagePanel() {
         super(new BorderLayout(0, JBUI.scale(4)));
         JPanel top = new JPanel(new HorizontalLayout(JBUI.scale(8)));
-        top.add(new JBLabel(Texts.get("tokens.title")));
         top.add(period);
         top.add(new ActionLink(Texts.get("tokens.clear"), (ActionListener) event -> clear()));
         period.addActionListener(event -> refresh());

@@ -7,15 +7,18 @@ import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.ui.components.JBCheckBox;
-import com.intellij.ui.components.JBPasswordField;
+import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.util.ui.FormBuilder;
 import io.github.ubiquitous.ai.AiClient;
 import io.github.ubiquitous.ai.Provider;
-import io.github.ubiquitous.source.google.GoogleClient;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
 
 public final class AiConfigurable implements Configurable {
 
@@ -29,13 +32,10 @@ public final class AiConfigurable implements Configurable {
 
     private ComboBox<Language> language;
     private ComboBox<Provider> provider;
-    private JBCheckBox renameAi, googleOwn;
-    private JPanel googleFields;
-    private AccountsPanel accounts;
-    private UsagePanel usage;
-    private JBTextField claudePath, claudeModel, codexPath, codexModel, googleClientId;
-    /** 저장된 값은 보여 주지 않는다. 적으면 새 값으로 바꾼다. */
-    private JBPasswordField googleSecret;
+    private JBCheckBox renameAi;
+    private JBTextField claudePath, claudeModel, codexPath, codexModel;
+    /** AI마다 그 AI를 골랐을 때만 보여 줄 줄. */
+    private final Map<Provider, List<JComponent>> rows = new EnumMap<>(Provider.class);
 
     @Override
     public String getDisplayName() {
@@ -51,42 +51,35 @@ public final class AiConfigurable implements Configurable {
         claudeModel = field(Texts.get("settings.auto.model"));
         codexPath = field(Texts.get("settings.auto.path"));
         codexModel = field(Texts.get("settings.auto.model"));
-        googleClientId = field("");
-        googleSecret = new JBPasswordField();
-        googleSecret.getEmptyText().setText(Texts.get("settings.google.secret.hint"));
-        googleOwn = new JBCheckBox(Texts.get("settings.google.own"));
-        googleFields = FormBuilder.createFormBuilder()
-                .addLabeledComponent(Texts.get("settings.google.id"), googleClientId)
-                .addLabeledComponent(Texts.get("settings.google.secret"), googleSecret)
-                .getPanel();
-        googleOwn.addActionListener(event -> googleFields.setVisible(googleOwn.isSelected()));
-        accounts = new AccountsPanel();
         renameAi = new JBCheckBox(Texts.get("settings.rename"));
-        usage = new UsagePanel();
-        return FormBuilder.createFormBuilder()
+        provider.addActionListener(event -> showProvider());
+        FormBuilder form = FormBuilder.createFormBuilder()
                 .addLabeledComponent(Texts.get("settings.provider"), provider)
-                .addComponentToRightColumn(new Hint(Texts.get("settings.provider.hint"), 300), 1)
-                .addComponent(renameAi)
+                .addComponentToRightColumn(new Hint(Texts.get("settings.provider.hint"), 300), 1);
+        rows.clear();
+        row(form, Provider.CLAUDE, Texts.get("settings.model", "Claude"), claudeModel);
+        row(form, Provider.CLAUDE, Texts.get("settings.executable", "Claude"), claudePath);
+        row(form, Provider.CODEX, Texts.get("settings.model", "Codex"), codexModel);
+        row(form, Provider.CODEX, Texts.get("settings.executable", "Codex"), codexPath);
+        showProvider();
+        return form.addComponent(renameAi)
                 .addComponentToRightColumn(new Hint(Texts.get("settings.rename.hint"), 300), 1)
-                .addSeparator()
-                .addComponent(usage)
-                .addSeparator()
-                .addLabeledComponent(Texts.get("settings.executable", "Claude"), claudePath)
-                .addLabeledComponent(Texts.get("settings.model", "Claude"), claudeModel)
-                .addSeparator()
-                .addLabeledComponent(Texts.get("settings.executable", "Codex"), codexPath)
-                .addLabeledComponent(Texts.get("settings.model", "Codex"), codexModel)
-                .addSeparator()
-                .addComponent(accounts)
-                .addComponent(googleOwn)
-                .addComponent(googleFields)
-                .addComponentToRightColumn(new Hint(Texts.get(GoogleClient.getInstance().hasBundledApp()
-                        ? "settings.google.hint" : "settings.google.missing"), 300), 1)
                 .addSeparator()
                 .addLabeledComponent(Texts.get("settings.language"), language)
                 .addComponentToRightColumn(new Hint(Texts.get("settings.language.hint"), 300), 1)
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
+    }
+
+    private void row(FormBuilder form, Provider owner, String text, JBTextField field) {
+        JBLabel label = new JBLabel(text);
+        form.addLabeledComponent(label, field);
+        rows.computeIfAbsent(owner, key -> new ArrayList<>()).addAll(List.of(label, field));
+    }
+
+    /** 고른 AI의 설정만 보여 준다. 숨긴 값도 그대로 저장된다. */
+    private void showProvider() {
+        rows.forEach((owner, components) -> components.forEach(component -> component.setVisible(owner == provider.getItem())));
     }
 
     private static JBTextField field(String hint) {
@@ -95,17 +88,12 @@ public final class AiConfigurable implements Configurable {
         return field;
     }
 
-    private String ownId() {
-        return googleOwn.isSelected() ? googleClientId.getText().strip() : "";
-    }
-
     @Override
     public boolean isModified() {
         AiSettings.Data data = AiSettings.getInstance().getState();
         return provider.getItem() != data.provider || !language.getItem().code.equals(data.language) || renameAi.isSelected() != data.renameAi
                 || !claudePath.getText().equals(data.claudePath) || !claudeModel.getText().equals(data.claudeModel)
-                || !codexPath.getText().equals(data.codexPath) || !codexModel.getText().equals(data.codexModel)
-                || !ownId().equals(data.googleClientId) || googleOwn.isSelected() && googleSecret.getPassword().length > 0;
+                || !codexPath.getText().equals(data.codexPath) || !codexModel.getText().equals(data.codexModel);
     }
 
     @Override
@@ -124,19 +112,7 @@ public final class AiConfigurable implements Configurable {
         data.claudeModel = claudeModel.getText();
         data.codexPath = codexPath.getText();
         data.codexModel = codexModel.getText();
-        String before = data.googleClientId, id = ownId(), secret = new String(googleSecret.getPassword()).strip();
-        data.googleClientId = id;
-        googleSecret.setText("");
-        ApplicationManager.getApplication().executeOnPooledThread(() -> {
-            // 다른 클라이언트로 받은 로그인은 쓸 수 없다
-            if (!before.equals(id)) {
-                GoogleClient.getInstance().signOut();
-                GoogleClient.saveSecret(before, null);
-            }
-            if (!id.isEmpty() && !secret.isEmpty()) GoogleClient.saveSecret(id, secret);
-            accounts.refresh();
-            AiClient.warmUp();
-        });
+        ApplicationManager.getApplication().executeOnPooledThread(AiClient::warmUp);
     }
 
     @Override
@@ -151,11 +127,5 @@ public final class AiConfigurable implements Configurable {
         claudeModel.setText(data.claudeModel);
         codexPath.setText(data.codexPath);
         codexModel.setText(data.codexModel);
-        googleClientId.setText(data.googleClientId);
-        googleOwn.setSelected(!data.googleClientId.isEmpty());
-        googleFields.setVisible(googleOwn.isSelected());
-        accounts.refresh();
-        usage.refresh();
-        googleSecret.setText("");
     }
 }

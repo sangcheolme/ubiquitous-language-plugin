@@ -1,10 +1,10 @@
 package io.github.ubiquitous.source;
 
 import com.intellij.openapi.extensions.ExtensionPointName;
-import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.project.Project;
 import org.jetbrains.annotations.Nullable;
 
+import javax.swing.JComponent;
 import java.io.IOException;
 import java.util.List;
 
@@ -34,8 +34,8 @@ public interface GlossarySource {
     /** 로그인한 적이 있어 묻지 않고 읽을 수 있다. 백그라운드에서 부른다. */
     boolean ready();
 
-    /** 용어 사전과 연결하지 않고 로그인만 한다. 백그라운드에서 부른다. */
-    void signIn(ProgressIndicator indicator) throws IOException;
+    /** 용어 사전과 연결하지 않고 로그인만 한다. 사용자가 취소하면 그대로 끝난다. parent 위에 창을 띄우며 EDT에서 부른다. */
+    void signIn(JComponent parent) throws IOException;
 
     /** 저장해 둔 로그인을 지운다. 연결과 사본은 그대로 둔다. 백그라운드에서 부른다. */
     void signOut();
@@ -49,7 +49,10 @@ public interface GlossarySource {
     /** 백그라운드에서 부른다. 권한이 없으면 {@link AccessRequiredException}을 던진다. */
     Table read(String location) throws IOException;
 
-    /** before를 읽은 뒤의 변경을 저장한다. 전부 저장하거나 하나도 저장하지 않아야 한다. 백그라운드에서 부른다. */
+    /**
+     * before를 읽은 뒤의 변경을 저장한다. 전부 저장하거나 하나도 저장하지 않아야 한다.
+     * 한 번에 저장할 수 없는 서비스라면 실패했을 때 앞서 저장한 것을 되돌린다. 백그라운드에서 부른다.
+     */
     void write(String location, Table before, TableChange change) throws IOException;
 
     /** 로그인하지 않았거나, 만료되었거나, 이 위치에 권한이 없다. 다시 {@link #connect}하면 해결할 수 있다. */

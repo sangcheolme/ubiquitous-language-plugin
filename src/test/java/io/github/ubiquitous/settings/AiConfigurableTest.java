@@ -1,10 +1,13 @@
 package io.github.ubiquitous.settings;
 
+import com.intellij.openapi.ui.ComboBox;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
+import io.github.ubiquitous.ai.Provider;
 
 import javax.imageio.ImageIO;
 import javax.swing.JComponent;
@@ -13,6 +16,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.util.List;
 
 public class AiConfigurableTest extends BasePlatformTestCase {
 
@@ -22,7 +26,7 @@ public class AiConfigurableTest extends BasePlatformTestCase {
         try {
             for (String language : new String[]{"ko", "en"}) {
                 AiSettings.getInstance().getState().language = language;
-                AiConfigurable settings = new AiConfigurable();
+                UsageConfigurable settings = new UsageConfigurable();
                 JComponent panel = settings.createComponent();
                 settings.reset();
                 UsagePanel usage = UIUtil.findComponentOfType(panel, UsagePanel.class);
@@ -44,6 +48,25 @@ public class AiConfigurableTest extends BasePlatformTestCase {
         } finally {
             AiSettings.getInstance().getState().language = before;
         }
+    }
+
+    public void test고른_AI의_설정만_보여_준다() {
+        AiConfigurable settings = new AiConfigurable();
+        JComponent panel = settings.createComponent();
+        settings.reset();
+        assertEquals(List.of("Claude 모델:", "Claude 실행 파일:"), shown(panel));
+        ComboBox<?> provider = UIUtil.findComponentsOfType(panel, ComboBox.class).getFirst();
+        provider.setSelectedItem(Provider.CODEX);
+        assertEquals(List.of("Codex 모델:", "Codex 실행 파일:"), shown(panel));
+        assertTrue(settings.isModified());
+        settings.reset();
+        assertEquals(List.of("Claude 모델:", "Claude 실행 파일:"), shown(panel));
+        assertFalse(settings.isModified());
+    }
+
+    private static List<String> shown(JComponent panel) {
+        return UIUtil.findComponentsOfType(panel, JBLabel.class).stream().filter(Component::isVisible).map(JBLabel::getText)
+                .filter(text -> text.startsWith("Claude") || text.startsWith("Codex")).toList();
     }
 
     /** 줄이 바뀐 안내문의 높이는 폭이 정해진 뒤에 알 수 있어 한 번 더 배치한다. */

@@ -2,7 +2,6 @@ package io.github.ubiquitous.settings;
 
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
-import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
@@ -19,7 +18,6 @@ import java.awt.event.ActionListener;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 
 /** 용어 사전의 원본으로 쓸 수 있는 서비스마다 로그인 상태를 보여 주고 로그인과 로그아웃을 하게 한다. */
 final class AccountsPanel extends JPanel {
@@ -51,15 +49,11 @@ final class AccountsPanel extends JPanel {
     }
 
     private void signIn(GlossarySource source) {
-        AtomicReference<IOException> failure = new AtomicReference<>();
-        ProgressManager.getInstance().runProcessWithProgressSynchronously(() -> {
-            try {
-                source.signIn(ProgressManager.getInstance().getProgressIndicator());
-            } catch (IOException e) {
-                failure.set(e);
-            }
-        }, Texts.get("settings.sign.in.waiting"), true, null, this);
-        if (failure.get() != null) Messages.showErrorDialog(this, failure.get().getMessage(), source.name());
+        try {
+            source.signIn(this);
+        } catch (IOException e) {
+            Messages.showErrorDialog(this, e.getMessage(), source.name());
+        }
         refresh();
     }
 

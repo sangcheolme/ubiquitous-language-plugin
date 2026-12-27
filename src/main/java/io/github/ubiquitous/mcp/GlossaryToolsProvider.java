@@ -43,7 +43,8 @@ public final class GlossaryToolsProvider implements McpToolsProvider {
             "abbreviation":{"type":"string","description":"The only short form allowed in names, if the team has one."}""";
     private static final String SAVES = """
             The user reviews it in a dialog in the IDE before it is saved, so this waits for them. \
-            Never edit the glossary file directly: it may be a copy of a Google Sheet, and this tool saves to the original.""";
+            If the call times out, the review may still be open: call find_glossary_terms before you send the same terms again. \
+            Never edit the glossary file directly: it may be a copy of a Google Sheet, a Confluence page or a Notion database, and this tool saves to the original.""";
 
     /** find_glossary_terms가 받는 값. */
     record Arguments(String text) {

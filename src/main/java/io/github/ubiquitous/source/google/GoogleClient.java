@@ -6,12 +6,10 @@ import com.intellij.ide.BrowserUtil;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.components.Service;
 import com.intellij.openapi.progress.ProgressIndicator;
-import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.util.io.HttpRequests;
 import com.intellij.util.io.RequestBuilder;
 import com.sun.net.httpserver.HttpServer;
 import io.github.ubiquitous.Texts;
-import io.github.ubiquitous.settings.AiSettings;
 import io.github.ubiquitous.source.ApiRequest;
 import io.github.ubiquitous.source.ApiRequest.Response;
 import io.github.ubiquitous.source.GlossarySource.AccessRequiredException;
@@ -93,33 +91,12 @@ public final class GoogleClient {
         }
     }
 
-    /** 플러그인에 들어 있는 앱으로 로그인할 수 있다. */
-    public boolean hasBundledApp() {
-        return bundled != null;
-    }
-
-    public boolean configured() {
-        return bundled != null || !ownId().isEmpty();
-    }
-
-    private static String ownId() {
-        return AiSettings.getInstance().getState().googleClientId.strip();
-    }
-
-    /** 설정에 직접 등록한 앱이 있으면 그것을 쓴다. */
     private App app() throws IOException {
-        String id = ownId();
-        if (!id.isEmpty()) return new App(id, StringUtil.notNullize(LOGIN.get("client-secret", id)));
         if (bundled == null) throw new IOException(Texts.get("sheet.setup"));
         return bundled;
     }
 
-    /** 설정에 직접 등록한 앱의 비밀번호. null이면 지운다. */
-    public static void saveSecret(String id, @Nullable String secret) {
-        LOGIN.set("client-secret", id, secret);
-    }
-
-    /** 앱을 바꾸면 앞의 앱으로 받은 로그인은 쓸 수 없다. */
+    /** 다른 앱을 넣어 빌드하면 앞의 앱으로 받은 로그인은 쓸 수 없다. */
     public boolean signedIn() {
         try {
             return LOGIN.get("refresh-token", app().id) != null;
