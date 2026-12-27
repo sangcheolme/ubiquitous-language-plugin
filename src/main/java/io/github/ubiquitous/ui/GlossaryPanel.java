@@ -48,6 +48,7 @@ import io.github.ubiquitous.exchange.TermFiles;
 import io.github.ubiquitous.glossary.AgentGuide;
 import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
+import io.github.ubiquitous.glossary.NamingRules;
 import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.history.VersionReader;
 import io.github.ubiquitous.replace.TermChange;
@@ -167,6 +168,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
                 delete,
                 action(Texts.get("discover.title"), AllIcons.Actions.Find, this::discover),
                 action(Texts.get("command.column"), AllIcons.Nodes.DataColumn, this::addColumn),
+                action(Texts.get("rules.title"), AllIcons.Actions.ListFiles, this::editRules),
                 action(Texts.get("panel.import"), AllIcons.ToolbarDecorator.Import, this::importTerms),
                 action(Texts.get("panel.export"), AllIcons.ToolbarDecorator.Export, this::exportTerms),
                 sources(),
@@ -230,6 +232,19 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         reload();
         glossary.refresh(true);
         SourceSync.sync(project, false);
+    }
+
+    private void editRules() {
+        glossary.refresh(false);
+        String before = glossary.rules();
+        RulesDialog dialog = new RulesDialog(project, NamingRules.toLines(before));
+        if (!dialog.showAndGet() || !dialog.changed()) return;
+        try {
+            glossary.updateRules(before, NamingRules.toList(dialog.text()));
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), Texts.get("rules.title"));
+        }
+        reload();
     }
 
     /** 이 창을 닫아도 되는지 확인한다. 상세에서 고치던 내용이 있으면 저장할지 묻는다. */

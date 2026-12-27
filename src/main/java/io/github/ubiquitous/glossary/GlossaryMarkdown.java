@@ -114,17 +114,33 @@ public final class GlossaryMarkdown {
         return false;
     }
 
-    private static List<Table> tables(String[] lines) {
-        List<Table> tables = new ArrayList<>();
+    /** 코드 블록 안에 있는 줄. */
+    static boolean[] fenced(String[] lines) {
+        boolean[] fenced = new boolean[lines.length];
         String fence = null;
-        for (int i = 0; i + 1 < lines.length; i++) {
-            // 코드 블록 안의 표는 작성 예시다
+        for (int i = 0; i < lines.length; i++) {
             Matcher mark = FENCE.matcher(lines[i]);
             if (mark.find()) {
                 if (fence == null) fence = mark.group(1);
                 else if (mark.group(1).startsWith(fence) && lines[i].strip().equals(mark.group(1))) fence = null;
             }
-            if (fence != null || !isRow(lines[i]) || !lines[i + 1].contains("|")
+            fenced[i] = fence != null;
+        }
+        return fenced;
+    }
+
+    /** 첫 번째 용어 표의 머리글이 있는 줄. 없으면 -1이다. */
+    static int firstTable(String markdown) {
+        List<Table> tables = tables(lines(markdown));
+        return tables.isEmpty() ? -1 : tables.getFirst().header;
+    }
+
+    private static List<Table> tables(String[] lines) {
+        List<Table> tables = new ArrayList<>();
+        // 코드 블록 안의 표는 작성 예시다
+        boolean[] fenced = fenced(lines);
+        for (int i = 0; i + 1 < lines.length; i++) {
+            if (fenced[i] || !isRow(lines[i]) || !lines[i + 1].contains("|")
                     || !lines[i + 1].strip().matches("\\|?[\\s:|-]*-[\\s:|-]*")) continue;
             List<String> titles = cells(lines[i]), names = columnNames(titles);
             int end = i + 2;
@@ -233,8 +249,7 @@ public final class GlossaryMarkdown {
         String[] lines = lines(markdown);
         List<Table> tables = tables(lines);
         if (tables.isEmpty()) {
-            String before = markdown.stripTrailing();
-            return append(before + (before.isEmpty() ? "" : "\n\n") + newTable(), newTerms);
+            return append(NamingRules.beforeNewTable(markdown) + newTable(), newTerms);
         }
         Table table = tables.getFirst();
         boolean codeStyle = table.index(CODE) >= 0 && table.end > table.header + 2
@@ -317,8 +332,7 @@ public final class GlossaryMarkdown {
         String[] lines = lines(markdown);
         List<Table> tables = tables(lines);
         if (tables.isEmpty()) {
-            String before = markdown.stripTrailing();
-            return addColumn(before + (before.isEmpty() ? "" : "\n\n") + newTable(), column);
+            return addColumn(NamingRules.beforeNewTable(markdown) + newTable(), column);
         }
         String name = escape(ALL_ROLES.contains(column) ? defaultTitle(tables, column) : column);
         for (Table table : tables) {
@@ -351,10 +365,7 @@ public final class GlossaryMarkdown {
         }
         table.add(1, row(rows.getFirst().stream().map(cell -> "---").toList()));
         String text = intro + String.join("\n", table);
-        if (tables.isEmpty()) {
-            String before = markdown.stripTrailing();
-            return before + (before.isEmpty() ? "" : "\n\n") + text + "\n";
-        }
+        if (tables.isEmpty()) return NamingRules.beforeNewTable(markdown) + text + "\n";
         List<String> result = new ArrayList<>();
         for (int i = 0, next = 0; i < lines.length; i++) {
             if (next < tables.size() && i == tables.get(next).header) {

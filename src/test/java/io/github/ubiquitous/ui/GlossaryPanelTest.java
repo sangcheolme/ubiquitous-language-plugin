@@ -181,4 +181,13 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         assertEquals("내 설명", area(panel).getText());
         assertTrue(new String(glossary.contentsToByteArray(), glossary.getCharset()).contains("남이 고친"));
     }
+
+    public void test긴_이름_규칙은_저장하지_않는다() {
+        for (int length : new int[]{1998, 1999}) {
+            RulesDialog dialog = new RulesDialog(getProject(), "a".repeat(length));
+            // 저장할 때 붙는 "- "까지 센다
+            assertEquals(length > 1998, dialog.doValidate() != null);
+            com.intellij.openapi.util.Disposer.dispose(dialog.getDisposable());
+        }
+    }
 }

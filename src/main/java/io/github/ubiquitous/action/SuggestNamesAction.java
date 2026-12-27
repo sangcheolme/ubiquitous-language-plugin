@@ -125,25 +125,25 @@ public final class SuggestNamesAction extends AnAction {
 
     /** 백그라운드에서 이름을 먼저, 이유와 용어 제안을 나중에 가져온다. 창을 닫으면 indicator가 취소된다. */
     private static void load(Project project, NamingTarget target, SuggestionDialog dialog, ProgressIndicator indicator) {
-        Glossary glossary;
-        AiClient.Names answer;
-        List<Suggestion.Name> names;
+        Glossary glossary = GlossaryService.getInstance(project).glossary();
         UsageLog.Meter meter = new UsageLog.Meter(UsageLog.Feature.NAMES);
-        try {
-            glossary = GlossaryService.getInstance(project).glossary();
-            answer = AiClient.names(target.request(), glossary, meter, indicator);
-            List<Suggestion.Name> all = answer.suggestion().names();
-            names = ReadAction.computeBlocking(() -> {
-                List<Suggestion.Name> accepted = all.stream().filter(name -> target.accepts(name.name())).toList();
-                if (!accepted.isEmpty()) target.remember(accepted.stream().map(Suggestion.Name::name).toList());
-                return accepted;
-            });
-        } catch (ProcessCanceledException e) {
-            return;
+        try (AiClient.Names answer = AiClient.names(target.request(), glossary, true, meter, indicator)) {
+            show(project, target, dialog, glossary, answer, meter, indicator);
+        } catch (ProcessCanceledException ignored) {
+            // 창을 닫았다
         } catch (ExecutionException e) {
             fail(project, dialog, e.getMessage(), NotificationType.ERROR);
-            return;
         }
+    }
+
+    private static void show(Project project, NamingTarget target, SuggestionDialog dialog, Glossary glossary, AiClient.Names answer,
+                             UsageLog.Meter meter, ProgressIndicator indicator) {
+        List<Suggestion.Name> all = answer.suggestion().names();
+        List<Suggestion.Name> names = ReadAction.computeBlocking(() -> {
+            List<Suggestion.Name> accepted = all.stream().filter(name -> target.accepts(name.name())).toList();
+            if (!accepted.isEmpty()) target.remember(accepted.stream().map(Suggestion.Name::name).toList());
+            return accepted;
+        });
         List<Suggestion.NewTerm> newTerms = answer.suggestion().newTerms();
         if (names.isEmpty() && newTerms.isEmpty()) {
             fail(project, dialog, Texts.get("suggest.none"), NotificationType.INFORMATION);
@@ -156,13 +156,11 @@ public final class SuggestNamesAction extends AnAction {
         });
         if (answer.detailed()) return;
         try {
-            Suggestion details = AiClient.details(target.request(), names, glossary, meter, indicator);
+            Suggestion details = AiClient.details(target.request(), answer, names, glossary, meter, indicator);
             onDialog(dialog, () -> {
                 dialog.showUsage(meter.total());
                 dialog.showDetails(details);
             });
-        } catch (ProcessCanceledException ignored) {
-            // 창을 닫았다
         } catch (ExecutionException e) {
             onDialog(dialog, () -> {
                 dialog.showUsage(meter.total());

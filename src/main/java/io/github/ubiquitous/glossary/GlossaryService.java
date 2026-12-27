@@ -87,7 +87,7 @@ public final class GlossaryService {
             if (last != null && last.file.equals(file) && last.stamp == document.getModificationStamp()) {
                 return last.glossary;
             }
-            Glossary glossary = new Glossary(GlossaryMarkdown.parse(document.getText()));
+            Glossary glossary = new Glossary(GlossaryMarkdown.parse(document.getText()), NamingRules.read(document.getText()));
             SourceLink link = SourceLink.of(document.getText());
             cached = new Cached(file, document.getModificationStamp(), glossary,
                     GlossaryMarkdown.columns(document.getText()), GlossaryMarkdown.titles(document.getText()),
@@ -128,6 +128,19 @@ public final class GlossaryService {
         glossary();
         Cached last = cached;
         return findFile() == null || last == null ? 0 : last.unread;
+    }
+
+    /** 팀의 이름 규칙. 길이를 줄이지 않고 파일에 적힌 그대로 돌려준다. */
+    public String rules() {
+        return NamingRules.read(text());
+    }
+
+    /** 이름 규칙은 다른 원본을 연결해도 파일에만 저장한다. before는 고치기 전에 보여 준 규칙이다. */
+    public void updateRules(String before, String rules) throws IOException {
+        writeFile(Texts.get("rules.title"), markdown -> {
+            if (!NamingRules.read(markdown).equals(before)) throw new IllegalArgumentException(Texts.get("rules.changed"));
+            return NamingRules.write(markdown, rules);
+        });
     }
 
     /** 표를 원본의 내용으로 바꾼다. rows의 첫 행은 머리글이다. */

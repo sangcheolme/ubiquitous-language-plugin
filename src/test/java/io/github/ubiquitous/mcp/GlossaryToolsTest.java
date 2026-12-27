@@ -43,6 +43,16 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
         assertTrue(found, found.contains("협력사 = Party"));
         assertFalse(found, found.contains("수강"));
         assertTrue(GlossaryTools.find(getProject(), "qqq").contains("No matching term"));
+        assertFalse(found, found.contains("Naming rules"));
+    }
+
+    public void test이름_규칙을_함께_돌려준다() throws IOException {
+        GlossaryService service = GlossaryService.getInstance(getProject());
+        service.updateRules("", "- DTO는 Response로 끝낸다");
+        assertTrue(GlossaryTools.find(getProject(), "회원").contains("- DTO는 Response로 끝낸다"));
+        service.add(List.of(new Term("회원", "Member", "")));
+        String found = GlossaryTools.find(getProject(), "회원");
+        assertTrue(found, found.contains("회원 = Member") && found.contains("- DTO는 Response로 끝낸다"));
     }
 
     private String run(ThrowableComputable<String, IOException> work) {

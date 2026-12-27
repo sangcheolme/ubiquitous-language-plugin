@@ -17,17 +17,28 @@ public final class Glossary {
 
     private final List<Term> terms;
     private final List<Term> verbs;
+    private final String rules;
     private GlossaryNames names;
     private GlossarySearch search;
     private NameTerms inNames;
 
     public Glossary(List<Term> terms) {
+        this(terms, "");
+    }
+
+    public Glossary(List<Term> terms, String rules) {
         this.terms = List.copyOf(terms);
+        this.rules = NamingRules.limited(rules);
         verbs = terms.stream().filter(Term::isVerb).limit(MAX_VERBS).toList();
     }
 
     public List<Term> terms() {
         return terms;
+    }
+
+    /** 팀이 문장으로 적은 이름 규칙. 없으면 빈 글이다. */
+    public String rules() {
+        return rules;
     }
 
     /** 팀이 메서드 이름에 쓰기로 정한 동사. */

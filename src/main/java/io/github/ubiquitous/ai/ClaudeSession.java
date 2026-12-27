@@ -25,7 +25,7 @@ import java.util.concurrent.TimeoutException;
 
 /**
  * 입력을 기다리는 claude 프로세스 하나. 실행 준비에 1초 넘게 걸리므로 요청보다 먼저 켜 둔다.
- * 이전 요청이 대화에 쌓이지 않도록 한 번만 쓰고 버린다.
+ * 이전 추천이 대화에 쌓이지 않도록 추천 하나에만 쓰고 버린다. 추천 하나의 이름과 이유는 이어서 물어, 사전과 코드를 한 번만 보낸다.
  */
 final class ClaudeSession implements AutoCloseable {
 
@@ -48,6 +48,8 @@ final class ClaudeSession implements AutoCloseable {
     /** 끝나면 지울 폴더. 파일을 고치는 작업에서는 결과를 읽어야 하므로 null이다. */
     private final @Nullable Path tempDir;
     private final int timeout;
+    /** 앞선 질문까지 쓴 토큰. modelUsage는 대화 전체를 더한 값으로 온다. */
+    private TokenUsage before = TokenUsage.NONE;
 
     private ClaudeSession(Process process, @Nullable Path tempDir, int timeout) {
         this.process = process;
@@ -55,17 +57,22 @@ final class ClaudeSession implements AutoCloseable {
         this.timeout = timeout;
     }
 
+    /** 이름 추천에 쓴다. 생각을 꺼도 모델이 스스로 생각할 때가 있어, 덜 생각하게 해야 이름이 빨리 나온다. */
     static ClaudeSession start(Spec spec) throws ExecutionException {
-        return start(spec, TIMEOUT_MS);
+        return start(spec, TIMEOUT_MS, List.of("--tools", "", "--effort", "low"));
     }
 
     static ClaudeSession start(Spec spec, int timeout) throws ExecutionException {
+        return start(spec, timeout, List.of("--tools", ""));
+    }
+
+    private static ClaudeSession start(Spec spec, int timeout, List<String> options) throws ExecutionException {
         Path workDir = null;
         try {
             // 프로젝트 밖의 빈 폴더에서 실행해 프로젝트 지침이나 파일이 섞이지 않게 한다
             workDir = Files.createTempDirectory("ubiquitous-language");
             // 이름 추천에는 긴 사고가 필요 없고, 응답 시간만 늘어난다
-            return new ClaudeSession(command(spec, workDir, List.of("--tools", ""))
+            return new ClaudeSession(command(spec, workDir, options)
                     .withEnvironment("MAX_THINKING_TOKENS", "0").createProcess(), workDir, timeout);
         } catch (IOException e) {
             throw new ExecutionException(e.getMessage(), e);
@@ -94,8 +101,14 @@ final class ClaudeSession implements AutoCloseable {
         return process.isAlive();
     }
 
-    /** 스키마에 맞는 JSON을 돌려준다. 쓴 토큰은 실패하거나 취소했을 때도 meter에 적는다. */
+    /** 스키마에 맞는 JSON을 돌려주고 프로세스를 끝낸다. 쓴 토큰은 실패하거나 취소했을 때도 meter에 적는다. */
     String ask(String prompt, UsageLog.Meter meter, ProgressIndicator indicator) throws ExecutionException {
+        return ask(prompt, false, meter, indicator);
+    }
+
+    /** keep이면 답을 받은 뒤에도 프로세스를 남긴다. 이어서 묻지 않을 때는 {@link #close}로 끝내야 한다. */
+    String ask(String prompt, boolean keep, UsageLog.Meter meter, ProgressIndicator indicator) throws ExecutionException {
+        boolean open = false;
         Future<JsonObject> answer = AppExecutorUtil.getAppExecutorService().submit(() -> exchange(prompt));
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
         try {
@@ -106,10 +119,12 @@ final class ClaudeSession implements AutoCloseable {
                 }
                 try {
                     JsonObject event = answer.get(50, TimeUnit.MILLISECONDS);
-                    TokenUsage usage = TokenUsage.claude(event);
+                    TokenUsage usage = usage(event);
                     // 로그인하지 않았을 때처럼 AI를 부르기 전에 실패했으면 세지 않는다
                     if (usage.unknown() == 0 || event.has("structured_output")) meter.add(Provider.CLAUDE, usage);
-                    return result(event);
+                    String text = result(event);
+                    open = keep;
+                    return text;
                 } catch (TimeoutException e) {
                     if (System.nanoTime() > deadline) {
                         meter.add(Provider.CLAUDE, TokenUsage.UNKNOWN);
@@ -125,8 +140,16 @@ final class ClaudeSession implements AutoCloseable {
             throw new ExecutionException(e);
         } finally {
             // 취소나 시간 초과라면 여기서 프로세스를 끝내야 읽기 대기도 풀린다
-            close();
+            if (!open) close();
         }
+    }
+
+    private TokenUsage usage(JsonObject event) {
+        TokenUsage total = TokenUsage.claude(event);
+        if (total.unknown() > 0 || !(event.get("modelUsage") instanceof JsonObject models) || models.isEmpty()) return total;
+        TokenUsage usage = total.minus(before);
+        before = total;
+        return usage;
     }
 
     private JsonObject exchange(String prompt) throws ExecutionException {

@@ -11,6 +11,7 @@ import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.util.io.FileUtil;
 import io.github.ubiquitous.glossary.Glossary;
+import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.settings.AiSettings;
 import org.jetbrains.annotations.Nullable;
 
@@ -25,7 +26,7 @@ import java.util.Objects;
 
 /**
  * 터미널에서 로그인해 둔 Claude Code 또는 Codex CLI로 추천을 받는다.
- * Claude는 이름을 먼저 빠르게 받고 이유와 용어 제안을 나중에 받는다. Codex는 한 번에 모두 받는다.
+ * Claude는 이름을 먼저 빠르게 받고, 같은 대화에서 이유와 용어 제안을 나중에 받는다. Codex는 한 번에 모두 받는다.
  */
 public final class AiClient {
 
@@ -38,7 +39,13 @@ public final class AiClient {
     private static final int CLI_TOKENS = 1_300;
 
     /** detailed가 false면 names에 이름만 있고, 이유와 용어 제안은 {@link #details}로 받아야 한다. */
-    public record Names(Suggestion suggestion, boolean detailed) {
+    public record Names(Suggestion suggestion, boolean detailed, @Nullable ClaudeSession session) implements AutoCloseable {
+
+        /** 이유를 묻지 않고 끝낼 때 남겨 둔 프로세스를 끝낸다. 이미 끝났으면 아무 일도 하지 않는다. */
+        @Override
+        public void close() {
+            if (session != null) session.close();
+        }
     }
 
     private AiClient() {
@@ -58,42 +65,72 @@ public final class AiClient {
         }
     }
 
+    /** 이름만 받는다. */
     public static Names names(NamingRequest request, Glossary glossary, UsageLog.Meter meter, ProgressIndicator indicator)
             throws ExecutionException {
+        return names(request, glossary, false, meter, indicator);
+    }
+
+    /** keep이면 {@link #details}가 이어서 물을 수 있게 대화를 남긴다. 받은 쪽에서 닫아야 한다. */
+    public static Names names(NamingRequest request, Glossary glossary, boolean keep, UsageLog.Meter meter, ProgressIndicator indicator)
+            throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
-        String prompt = Prompt.user(request, glossary.relevant(request), glossary.terms().size());
+        String prompt = Prompt.user(request, glossary.relevant(request), glossary);
         if (settings.provider == Provider.CODEX) {
             return new Names(correct(parse(runCodex(settings, Prompt.all() + "\nAnswer right away without running tools or commands.", Prompt.SCHEMA,
-                    prompt, null, CODEX_TIMEOUT_MS, meter, indicator), glossary), request, glossary), true);
+                    prompt, null, CODEX_TIMEOUT_MS, meter, indicator), glossary), request, glossary), true, null);
         }
         ClaudeSession.Spec spec = namesSpec(settings);
-        String json;
-        ClaudeSession standby = ClaudeStandby.getInstance().take(spec);
+        ClaudeSession session = ClaudeStandby.getInstance().take(spec);
         try {
-            json = askStandby(standby, spec, prompt, meter, indicator);
+            String json = null;
+            if (session != null) {
+                try {
+                    json = session.ask(prompt, keep, meter, indicator);
+                } catch (ClaudeSession.ProcessEndedException ignored) {
+                    // 오래 기다리는 동안 끊긴 프로세스일 수 있으므로 새로 켜서 한 번 더 시도한다
+                }
+            }
+            if (json == null) {
+                session = ClaudeSession.start(spec);
+                json = session.ask(prompt, keep, meter, indicator);
+            }
+            return new Names(correct(Suggestion.parseNames(json), request, glossary), false, keep ? session : null);
+        } catch (IllegalArgumentException e) {
+            session.close();
+            throw new ExecutionException(e.getMessage(), e);
         } finally {
             ApplicationManager.getApplication().executeOnPooledThread(AiClient::warmUp);
         }
-        try {
-            return new Names(correct(Suggestion.parseNames(json), request, glossary), false);
-        } catch (IllegalArgumentException e) {
-            throw new ExecutionException(e.getMessage(), e);
-        }
     }
 
-    /** 이미 추천한 이름들의 이유와, 사전에 추가할 용어를 받는다. */
-    public static Suggestion details(NamingRequest request, List<Suggestion.Name> names, Glossary glossary,
+    /**
+     * 이미 추천한 이름들의 이유와, 사전에 추가할 용어를 받는다. answer는 이름을 받은 대화이고 names는 그중 보여 준 이름이다.
+     * 대화가 남아 있으면 이어서 물어 사전과 코드를 다시 보내지 않는다.
+     */
+    public static Suggestion details(NamingRequest request, Names answer, List<Suggestion.Name> names, Glossary glossary,
                                      UsageLog.Meter meter, ProgressIndicator indicator) throws ExecutionException {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         String recommended = String.join(", ", names.stream().map(Suggestion.Name::name).toList());
         // 추천한 이름에 쓰인 용어도 근거로 찾을 수 있게 검색에 넣는다
         NamingRequest search = new NamingRequest(request.kind(), request.currentName(),
                 request.intent() + "\n" + recommended, request.language(), request.fileName(), request.code(), request.focus());
-        String prompt = Prompt.user(request, glossary.relevant(search), glossary.terms().size())
-                + "\nRecommended names: " + recommended + "\n";
-        ClaudeSession session = ClaudeSession.start(new ClaudeSession.Spec(
-                Cli.resolve(Provider.CLAUDE, settings.claudePath), settings.claudeModel, Prompt.details(), Prompt.SCHEMA));
-        return parse(session.ask(prompt, meter, indicator), glossary);
+        List<Term> related = glossary.relevant(search);
+        String question = Prompt.details(recommended), json = null;
+        if (answer.session() != null) {
+            List<Term> sent = glossary.relevant(request);
+            try {
+                json = answer.session().ask(Prompt.more(related.stream().filter(term -> !sent.contains(term)).toList()) + question, meter, indicator);
+            } catch (ClaudeSession.ProcessEndedException ignored) {
+                // 그사이 끊긴 대화면 처음부터 다시 묻는다
+            }
+        }
+        if (json == null) json = ClaudeSession.start(namesSpec(settings)).ask(Prompt.user(request, related, glossary) + "\n" + question, meter, indicator);
+        try {
+            return Suggestion.parseDetails(json, glossary.terms());
+        } catch (IllegalArgumentException e) {
+            throw new ExecutionException(e.getMessage(), e);
+        }
     }
 
     /** 용어 초안을 만들 때 보낼 토큰을 어림한다. */
@@ -133,21 +170,9 @@ public final class AiClient {
         return new Suggestion(List.copyOf(names.values()), suggestion.newTerms());
     }
 
-    private static String askStandby(ClaudeSession standby, ClaudeSession.Spec spec, String prompt,
-                                     UsageLog.Meter meter, ProgressIndicator indicator) throws ExecutionException {
-        if (standby != null) {
-            try {
-                return standby.ask(prompt, meter, indicator);
-            } catch (ClaudeSession.ProcessEndedException ignored) {
-                // 오래 기다리는 동안 끊긴 프로세스일 수 있으므로 새로 켜서 한 번 더 시도한다
-            }
-        }
-        return ClaudeSession.start(spec).ask(prompt, meter, indicator);
-    }
-
     private static ClaudeSession.Spec namesSpec(AiSettings.Data settings) throws ExecutionException {
         return new ClaudeSession.Spec(Cli.resolve(Provider.CLAUDE, settings.claudePath), settings.claudeModel,
-                Prompt.NAMES, Prompt.NAMES_SCHEMA);
+                Prompt.NAMES, Prompt.STEPS_SCHEMA);
     }
 
     private static Suggestion parse(String json, Glossary glossary) throws ExecutionException {

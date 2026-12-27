@@ -30,9 +30,12 @@ public class AiConfigurableTest extends BasePlatformTestCase {
                 System.out.println("SETTINGS " + language + " " + panel.getPreferredSize());
 
                 size(panel, 520);
-                int narrow = UIUtil.findComponentOfType(usage, JBTable.class).getWidth(), tall = UIUtil.findComponentOfType(usage, JTextArea.class).getHeight();
+                int narrow = UIUtil.findComponentOfType(usage, JBTable.class).getWidth();
                 assertTrue(language + " " + narrow, narrow <= 520);
                 draw(panel, language + "-narrow");
+                // 글꼴이 작은 컴퓨터에서도 줄이 바뀔 만큼 좁힌다
+                size(panel, 300);
+                int tall = UIUtil.findComponentOfType(usage, JTextArea.class).getHeight();
                 size(panel, 900);
                 assertTrue(UIUtil.findComponentOfType(usage, JBTable.class).getWidth() > narrow);
                 assertTrue(UIUtil.findComponentOfType(usage, JTextArea.class).getHeight() < tall);

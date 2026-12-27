@@ -32,7 +32,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
             | 강의 | Course | 교육과정 |
             | 수강 | Enrollment | 회원이 강의를 학습하는 것 |
             """;
-    private static final Glossary GLOSSARY_TERMS = new Glossary(io.github.ubiquitous.glossary.GlossaryMarkdown.parse(GLOSSARY));
+    private static final Glossary GLOSSARY_TERMS = new Glossary(io.github.ubiquitous.glossary.GlossaryMarkdown.parse(GLOSSARY), "- 규칙");
     private static final String ANSWER =
             "{\"names\":[{\"name\":\"enroll\",\"reason\":\"r\",\"terms\":[\"수강\"]}],\"newTerms\":[]}";
 
@@ -123,16 +123,19 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         settings.provider = Provider.CLAUDE;
         settings.claudePath = script("""
                 read -r line
-                case "$line" in *'회원 = Member'*) ;; *) exit 3;; esac
+                case "$line" in *'회원 = Member'*'<naming-rules>'*'- 규칙'*) ;; *) exit 3;; esac
                 echo '{"type":"system"}'
-                case "$*" in
-                  *newTerms*) echo '{"type":"result","structured_output":%s}';;
-                  *) echo '{"type":"result","structured_output":{"names":["enroll","enroll"," "]}}';;
-                esac
-                """.formatted(ANSWER));
+                case "$line" in *'Recommended names'*) echo '%1$s'; exit;; esac
+                echo '{"type":"result","structured_output":{"names":["enroll","enroll"," "]}}'
+                read -r line || exit
+                case "$line" in *'회원 = Member'*) exit 4;; *'Recommended names: enroll'*) ;; *) exit 5;; esac
+                echo '%1$s'
+                """.formatted("{\"type\":\"result\",\"structured_output\":" + ANSWER.replace("\"names\"", "\"reasons\"") + "}"));
         AiClient.Names names = names();
         assertFalse(names.detailed());
         assertEquals(1, names.suggestion().names().size());
+        assertEquals(List.of("수강"), details(names).names().getFirst().terms());
+        // 대화가 끝났으면 사전과 코드부터 다시 보내 묻는다
         assertEquals(List.of("수강"), details(names).names().getFirst().terms());
         settings.claudePath = script("read -r line; echo '{\"type\":\"result\",\"is_error\":true,\"result\":\"Please run /login\"}'");
         assertError("Please run /login");
@@ -390,8 +393,8 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                     int find(long id) { return 0; }
                 }""");
         NamingTarget target = target("");
-        AiClient.Names answer = background(() -> AiClient.names(target.request(), glossary, METER, new EmptyProgressIndicator()));
-        Suggestion details = background(() -> AiClient.details(target.request(), answer.suggestion().names(), glossary, METER, new EmptyProgressIndicator()));
+        AiClient.Names answer = background(() -> AiClient.names(target.request(), glossary, true, METER, new EmptyProgressIndicator()));
+        Suggestion details = background(() -> AiClient.details(target.request(), answer, answer.suggestion().names(), glossary, METER, new EmptyProgressIndicator()));
         System.out.println("LIVE-JA " + details);
         assertTrue(details.names().stream().allMatch(name -> name.reason().matches("(?s)[^가-힣]*[a-z]{3}[^가-힣]*")));
         assertEquals(List.of("クーポン"), details.newTerms().stream().map(Suggestion.NewTerm::word).toList());
@@ -438,6 +441,41 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(answers.toString(), answers.get(2).stream().noneMatch(name -> name.startsWith("find") || name.startsWith("change")));
     }
 
+    /** 참이나 거짓을 답하는 메서드를 팀 동사로 억지로 시작하지 않고, 팀이 규칙을 적으면 그대로 따르는지 실제로 확인한다. */
+    public void test실제_Claude가_팀의_이름_규칙을_따른다() throws Exception {
+        if (!"1".equals(System.getenv("LIVE_AI"))) return;
+        AiSettings.getInstance().getState().provider = Provider.CLAUDE;
+        List<Term> terms = io.github.ubiquitous.glossary.GlossaryMarkdown.parse("""
+                | 분류 | 명칭 | 영문명 | 설명 |
+                |---|---|---|---|
+                | 엔티티 | 회원 | Member | 가입한 사람 |
+                | 엔티티 | 수강신청 | Enrollment | 회원이 강좌를 듣겠다고 신청한 것 |
+                | 동사 | 조회 | find | 저장소에서 찾는다 |
+                """);
+        NamingRequest check = new NamingRequest("method", "process", "", "JAVA", "A.java",
+                "class A {\n    // 회원이 이미 수강신청했는지 확인한다\n    boolean process(long memberId) { return repository.exists(memberId); }\n}", "");
+        NamingRequest response = new NamingRequest("class", "Data", "", "JAVA", "Data.java",
+                "// 회원 정보를 돌려주는 API 응답\nrecord Data(long memberId, String name) {}", "");
+        Glossary plain = new Glossary(terms), ruled = new Glossary(terms, "- 참이나 거짓을 답하는 메서드는 check로 시작한다\n- API 응답 클래스는 Response로 끝낸다");
+        List<java.util.concurrent.Callable<List<String>>> asks = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) for (Object[] one : new Object[][]{{check, plain}, {check, ruled}, {response, ruled}}) {
+            asks.add(() -> AiClient.names((NamingRequest) one[0], (Glossary) one[1], METER, new EmptyProgressIndicator()).suggestion().names().stream().map(Suggestion.Name::name).toList());
+        }
+        List<List<String>> answers = background(() -> {
+            List<List<String>> all = new java.util.ArrayList<>();
+            try (var pool = java.util.concurrent.Executors.newFixedThreadPool(3)) {
+                for (var answer : pool.invokeAll(asks)) all.add(answer.get());
+            }
+            return all;
+        });
+        System.out.println("LIVE-RULES " + answers);
+        for (int i = 0; i < answers.size(); i += 3) {
+            assertFalse(answers.toString(), answers.get(i).getFirst().startsWith("find"));
+            assertTrue(answers.toString(), answers.get(i + 1).stream().allMatch(name -> name.startsWith("check")));
+            assertTrue(answers.toString(), answers.get(i + 2).stream().allMatch(name -> name.endsWith("Response")));
+        }
+    }
+
     /** 용어가 만 개일 때 관련 용어만 보내고도 사전을 지키는지 실제로 확인한다. */
     public void test실제_Claude_계정으로_큰_사전을_쓴다() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
@@ -476,7 +514,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     }
 
     private static AiClient.Names namesFor(NamingTarget target) throws Exception {
-        return background(() -> AiClient.names(target.request(), GLOSSARY_TERMS, METER, new EmptyProgressIndicator()));
+        return background(() -> AiClient.names(target.request(), GLOSSARY_TERMS, true, METER, new EmptyProgressIndicator()));
     }
 
     private Suggestion details(AiClient.Names names) throws Exception {
@@ -484,7 +522,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     }
 
     private static Suggestion detailsFor(NamingTarget target, AiClient.Names names) throws Exception {
-        return background(() -> AiClient.details(target.request(), names.suggestion().names(), GLOSSARY_TERMS, METER,
+        return background(() -> AiClient.details(target.request(), names, names.suggestion().names(), GLOSSARY_TERMS, METER,
                 new EmptyProgressIndicator()));
     }
 

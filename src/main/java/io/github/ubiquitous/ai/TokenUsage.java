@@ -20,6 +20,10 @@ public record TokenUsage(long input, long cached, long output, int unknown) {
         return new TokenUsage(input + other.input, cached + other.cached, output + other.output, unknown + other.unknown);
     }
 
+    TokenUsage minus(TokenUsage other) {
+        return new TokenUsage(input - other.input, cached - other.cached, output - other.output, unknown - other.unknown);
+    }
+
     /** Claude Code의 result 이벤트. 보조 모델까지 합친 modelUsage가 있으면 그것을 쓴다. */
     static TokenUsage claude(JsonObject event) {
         if (event.get("modelUsage") instanceof JsonObject models && !models.isEmpty()) {

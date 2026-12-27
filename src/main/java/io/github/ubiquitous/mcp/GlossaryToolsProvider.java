@@ -56,7 +56,7 @@ public final class GlossaryToolsProvider implements McpToolsProvider {
 
     private static final List<McpTool> TOOLS = List.of(
             new Tool("find_glossary_terms", Texts.get("mcp.find"), """
-                    Looks up the project's ubiquitous language glossary. ALWAYS call this before you name or rename a \
+                    Looks up the project's ubiquitous language glossary and the team's naming rules. ALWAYS call this before you name or rename a \
                     class, method, field, variable, table or API path that stands for a business concept. \
                     The glossary decides which English word the team uses, and it often differs from a literal translation.""",
                     Texts.get("mcp.find.description"), """

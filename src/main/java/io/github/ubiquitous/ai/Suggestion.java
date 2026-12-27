@@ -49,6 +49,21 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
                 .map(name -> new Name(name, "", List.of())).toList(), List.of());
     }
 
+    private record Details(List<Name> reasons, List<NewTerm> newTerms) {
+    }
+
+    /** 이름을 받은 뒤에 이어서 받은 이유와 용어 제안을 읽는다. */
+    static Suggestion parseDetails(String json, List<Term> glossary) {
+        Details raw;
+        try {
+            raw = new Gson().fromJson(json, Details.class);
+        } catch (JsonParseException e) {
+            throw new IllegalArgumentException(Texts.get("ai.unreadable"), e);
+        }
+        if (raw == null || raw.reasons == null) throw new IllegalArgumentException(Texts.get("ai.no.reasons"));
+        return check(new Suggestion(raw.reasons, raw.newTerms), glossary);
+    }
+
     /** AI 응답을 읽고, 이미 사전에 있는 용어와 중복된 항목을 걸러 낸다. */
     public static Suggestion parse(String json, List<Term> glossary) {
         Suggestion raw;
@@ -58,7 +73,10 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
             throw new IllegalArgumentException(Texts.get("ai.unreadable"), e);
         }
         if (raw == null || raw.names == null) throw new IllegalArgumentException(Texts.get("ai.no.names"));
+        return check(raw, glossary);
+    }
 
+    private static Suggestion check(Suggestion raw, List<Term> glossary) {
         List<Name> names = new ArrayList<>();
         Set<String> seenNames = new HashSet<>();
         for (Name name : raw.names) {

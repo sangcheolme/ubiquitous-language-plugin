@@ -106,6 +106,33 @@ public class TokenUsageTest extends BasePlatformTestCase {
                 UsageLog.getInstance().totals(LocalDate.now(), 1));
     }
 
+    /** modelUsage는 대화 전체를 더해 오므로, 이어서 물어도 두 번 세지 않아야 한다. */
+    public void test이어서_물은_토큰은_늘어난_만큼만_센다() throws Exception {
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        settings.provider = Provider.CLAUDE;
+        settings.claudePath = script("""
+                read -r line
+                echo '{"type":"result","structured_output":{"names":["enroll"]},"modelUsage":{"a":{"inputTokens":300,"outputTokens":20}}}'
+                read -r line || exit
+                echo '{"type":"result","structured_output":{"reasons":[],"newTerms":[]},"modelUsage":{"a":{"inputTokens":340,"cacheReadInputTokens":300,"outputTokens":90}}}'
+                """);
+        UsageLog.Meter meter = new UsageLog.Meter(UsageLog.Feature.NAMES);
+        AppExecutorUtil.getAppExecutorService().submit(() -> {
+            EmptyProgressIndicator indicator = new EmptyProgressIndicator();
+            try (AiClient.Names answer = AiClient.names(REQUEST, new Glossary(List.of()), true, meter, indicator)) {
+                assertTrue(answer.session().isAlive());
+                AiClient.details(REQUEST, answer, answer.suggestion().names(), new Glossary(List.of()), meter, indicator);
+            }
+            // 이유를 묻지 않고 닫아도 프로세스를 남기지 않는다
+            AiClient.Names closed = AiClient.names(REQUEST, new Glossary(List.of()), true, new UsageLog.Meter(UsageLog.Feature.NAMES), indicator);
+            closed.close();
+            for (int i = 0; i < 50 && closed.session().isAlive(); i++) Thread.sleep(100);
+            assertFalse(closed.session().isAlive());
+            return null;
+        }).get();
+        assertEquals(new TokenUsage(340, 300, 90, 0), meter.total());
+    }
+
     public void testCodex가_쓴_토큰과_오류를_읽는다() throws Exception {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CODEX;
