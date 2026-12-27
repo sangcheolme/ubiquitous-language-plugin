@@ -135,6 +135,10 @@ public final class GlossaryMarkdown {
         return tables.isEmpty() ? -1 : tables.getFirst().header;
     }
 
+    public static boolean hasTable(String markdown) {
+        return firstTable(markdown) >= 0;
+    }
+
     private static List<Table> tables(String[] lines) {
         List<Table> tables = new ArrayList<>();
         // 코드 블록 안의 표는 작성 예시다

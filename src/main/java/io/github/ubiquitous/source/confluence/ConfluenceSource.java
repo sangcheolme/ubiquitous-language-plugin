@@ -24,6 +24,7 @@ import org.jetbrains.annotations.Nullable;
 import javax.swing.JComponent;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -74,8 +75,20 @@ public final class ConfluenceSource implements GlossarySource {
     }
 
     @Override
-    public boolean ready() {
-        return ConfluenceClient.getInstance().login() != null;
+    public boolean ready(String location) {
+        return ConfluenceClient.getInstance().login(location.split("/")[0]) != null;
+    }
+
+    @Override
+    public Map<String, String> logins() {
+        Map<String, String> logins = new LinkedHashMap<>();
+        for (ConfluenceClient.Login login : ConfluenceClient.getInstance().logins()) logins.put(login.site(), login.site() + " (" + login.email() + ")");
+        return logins;
+    }
+
+    @Override
+    public boolean manyLogins() {
+        return true;
     }
 
     @Override
@@ -84,8 +97,8 @@ public final class ConfluenceSource implements GlossarySource {
     }
 
     @Override
-    public void signOut() {
-        ConfluenceClient.getInstance().signOut();
+    public void signOut(String login) {
+        ConfluenceClient.getInstance().signOut(login);
     }
 
     /** 취소하면 false다. 토큰이 틀리면 다시 묻는다. */
@@ -125,8 +138,7 @@ public final class ConfluenceSource implements GlossarySource {
         Matcher page = PAGE.matcher(address);
         if (!page.find()) throw new IOException(Texts.get("confluence.bad.address"));
         String site = site(address), id = page.group(1) != null ? page.group(1) : page.group(2);
-        ConfluenceClient.Login login = wait(project, () -> ConfluenceClient.getInstance().login());
-        if ((login == null || !login.site().equals(site)) && !signIn(project, null, site)) return null;
+        if (!wait(project, () -> ready(site)) && !signIn(project, null, site)) return null;
         List<Choice> choices;
         try {
             choices = wait(project, () -> choices(site, id));

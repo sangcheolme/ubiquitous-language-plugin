@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Nullable;
 import javax.swing.JComponent;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 프로젝트 밖에 있는 용어 사전의 원본. 새 원본은 이 인터페이스를 구현하고 plugin.xml의 glossarySource로 등록한다.
@@ -31,14 +32,22 @@ public interface GlossarySource {
     /** 사람이 브라우저에서 열 주소. */
     String url(String location);
 
-    /** 로그인한 적이 있어 묻지 않고 읽을 수 있다. 백그라운드에서 부른다. */
-    boolean ready();
+    /** 저장해 둔 로그인으로 location을 읽어 볼 수 있다. 백그라운드에서 부른다. */
+    boolean ready(String location);
+
+    /** 저장해 둔 로그인. 키는 {@link #signOut}에 쓰고 값은 화면에 보여 준다. 백그라운드에서 부른다. */
+    Map<String, String> logins();
+
+    /** 계정을 여러 개 로그인해 두고 위치에 맞는 것을 골라 쓸 수 있다. */
+    default boolean manyLogins() {
+        return false;
+    }
 
     /** 용어 사전과 연결하지 않고 로그인만 한다. 사용자가 취소하면 그대로 끝난다. parent 위에 창을 띄우며 EDT에서 부른다. */
     void signIn(JComponent parent) throws IOException;
 
-    /** 저장해 둔 로그인을 지운다. 연결과 사본은 그대로 둔다. 백그라운드에서 부른다. */
-    void signOut();
+    /** {@link #logins}의 키로 고른 로그인을 지운다. 연결과 사본은 그대로 둔다. 백그라운드에서 부른다. */
+    void signOut(String login);
 
     /**
      * 사용자에게 로그인과 선택을 받고 위치를 돌려준다. 취소하면 null이다. EDT에서 부른다.

@@ -148,7 +148,7 @@ final class GlossaryEdits {
         });
         if (link == null) return;
         GlossarySource source = link.source();
-        if (!source.ready()) {
+        if (!source.ready(link.location())) {
             throw new IOException("The glossary is kept in " + source.name() + " and the IDE is not signed in to it. "
                     + "Ask the user to press Refresh in the glossary tool window of the IDE and sign in.");
         }

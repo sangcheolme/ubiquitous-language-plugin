@@ -30,7 +30,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -266,26 +265,49 @@ public final class GlossaryService {
             copy(link, latest);
             return;
         }
-        AtomicReference<IOException> failure = new AtomicReference<>();
-        List<List<String>> after = progress(Texts.get("source.saving", source.name()), false, () -> {
+        Saved result = save(source, link.location(), before, change, expected);
+        copy(link, SourceLink.pull(text(), source, link.location(), result.rows));
+        // 답을 받지 못했을 뿐 저장됐을 수도 있으므로, 실패해도 사본은 지금의 원본과 맞춘다
+        if (result.failure != null) throw result.failure;
+        warnConcurrent(source, result.rows, expected);
+    }
+
+    /** 파일에만 있는 용어를 아직 연결하지 않은 원본에 더한다. 저장한 뒤의 표를 돌려주며 파일은 고치지 않는다. EDT에서 부른다. */
+    public List<List<String>> upload(GlossarySource source, String location, GlossarySource.Table before, List<Term> terms) throws IOException {
+        String latest = GlossaryMarkdown.replaceTables("", "", before.rows());
+        List<List<String>> expected = GlossaryMarkdown.rows(GlossaryMarkdown.merge(latest, List.of(), terms));
+        Saved result = save(source, location, before, TableChange.between(GlossaryMarkdown.rows(latest), expected), expected);
+        if (result.failure != null) throw result.failure;
+        warnConcurrent(source, result.rows, expected);
+        return result.rows;
+    }
+
+    /** 원본에 저장한 뒤의 표. 저장하지 못했으면 failure가 있다. */
+    private record Saved(List<List<String>> rows, @Nullable IOException failure) {
+    }
+
+    private Saved save(GlossarySource source, String location, GlossarySource.Table before, TableChange change,
+                       List<List<String>> expected) throws IOException {
+        return progress(Texts.get("source.saving", source.name()), false, () -> {
+            IOException failure = null;
             try {
-                source.write(link.location(), before, change);
+                source.write(location, before, change);
             } catch (IOException e) {
-                failure.set(e);
+                failure = e;
             }
             try {
-                return source.read(link.location()).rows();
+                return new Saved(source.read(location).rows(), failure);
             } catch (IOException e) {
                 // 저장은 끝났으므로 오류로 알리면 두 번 저장하게 된다
-                return failure.get() == null ? expected : before.rows();
+                return new Saved(failure == null ? expected : before.rows(), failure);
             }
         });
-        String saved = SourceLink.pull(text(), source, link.location(), after);
-        copy(link, saved);
-        // 답을 받지 못했을 뿐 저장됐을 수도 있으므로, 실패해도 사본은 지금의 원본과 맞춘다
-        if (failure.get() != null) throw failure.get();
-        // 읽고 저장하는 사이에 행이 밀렸으면 다른 용어를 고쳤을 수 있다
-        if (!contains(GlossaryMarkdown.rows(saved), expected)) SourceSync.warn(project, Texts.get("source.concurrent", source.name()));
+    }
+
+    /** 읽고 저장하는 사이에 행이 밀렸으면 다른 용어를 고쳤을 수 있다. */
+    private void warnConcurrent(GlossarySource source, List<List<String>> after, List<List<String>> expected) {
+        List<List<String>> saved = GlossaryMarkdown.rows(GlossaryMarkdown.replaceTables("", "", after));
+        if (!contains(saved, expected)) SourceSync.warn(project, Texts.get("source.concurrent", source.name()));
     }
 
     /**

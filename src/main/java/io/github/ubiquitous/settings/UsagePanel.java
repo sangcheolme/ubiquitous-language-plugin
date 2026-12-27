@@ -2,9 +2,7 @@ package io.github.ubiquitous.settings;
 
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.Messages;
-import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBScrollPane;
-import com.intellij.ui.components.panels.HorizontalLayout;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
 import io.github.ubiquitous.Texts;
@@ -13,13 +11,15 @@ import io.github.ubiquitous.ai.TokenUsage;
 import io.github.ubiquitous.ai.UsageLog;
 import io.github.ubiquitous.ui.Hint;
 
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellRenderer;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.event.ActionListener;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -40,10 +40,7 @@ final class UsagePanel extends JPanel {
     private final Hint hint = new Hint("", WIDTH);
 
     UsagePanel() {
-        super(new BorderLayout(0, JBUI.scale(4)));
-        JPanel top = new JPanel(new HorizontalLayout(JBUI.scale(8)));
-        top.add(period);
-        top.add(new ActionLink(Texts.get("tokens.clear"), (ActionListener) event -> clear()));
+        super(new BorderLayout());
         period.addActionListener(event -> refresh());
         table.getEmptyText().setText(Texts.get("tokens.empty"));
         DefaultTableCellRenderer right = new DefaultTableCellRenderer();
@@ -51,9 +48,21 @@ final class UsagePanel extends JPanel {
         for (int i = 1; i < table.getColumnCount(); i++) table.getColumnModel().getColumn(i).setCellRenderer(right);
         // 좁은 설정 창에도 들어가게 작게 시작하고, 남는 폭은 열의 비율대로 나눠 갖는다
         for (int i = 0; i < table.getColumnCount(); i++) table.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(i == 0 ? 140 : 60));
-        add(top, BorderLayout.NORTH);
-        add(new JBScrollPane(table), BorderLayout.CENTER);
-        add(hint, BorderLayout.SOUTH);
+        // 숫자의 제목도 숫자처럼 오른쪽에 맞춘다
+        TableCellRenderer header = table.getTableHeader().getDefaultRenderer();
+        table.getTableHeader().setDefaultRenderer((owner, value, selected, focused, row, column) -> {
+            Component cell = header.getTableCellRendererComponent(owner, value, selected, focused, row, column);
+            if (cell instanceof JLabel label) label.setHorizontalAlignment(column == 0 ? SwingConstants.LEFT : SwingConstants.RIGHT);
+            return cell;
+        });
+        add(SettingsLayout.panel(panel -> {
+            SettingsLayout.row(panel, Texts.get("tokens.period"), row -> {
+                row.cell(period);
+                row.button(Texts.get("tokens.clear"), SettingsLayout.unit(event -> clear()));
+            });
+            panel.row((JLabel) null, SettingsLayout.unit(row -> SettingsLayout.fill(row.cell(new JBScrollPane(table)))));
+            panel.row((JLabel) null, SettingsLayout.unit(row -> SettingsLayout.fill(row.cell(hint))));
+        }), BorderLayout.CENTER);
         refresh();
     }
 

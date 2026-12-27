@@ -15,6 +15,7 @@ import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.settings.AiSettings;
 import io.github.ubiquitous.source.google.GoogleClient;
 import io.github.ubiquitous.source.google.GoogleSheetSource;
+import io.github.ubiquitous.source.ConnectDialog;
 import io.github.ubiquitous.source.GlossarySource;
 import io.github.ubiquitous.source.SourceSync;
 import io.github.ubiquitous.source.TableChange;
@@ -272,11 +273,30 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(SHEET, values);
     }
 
+    /** 화면에 보이는 글. 설명문은 빼고 라벨만 모은다. */
+    private static List<String> labels(java.awt.Container panel) {
+        List<String> labels = new ArrayList<>();
+        for (java.awt.Component each : panel.getComponents()) {
+            if (!each.isVisible()) continue;
+            if (each instanceof javax.swing.JLabel label && !label.getText().isBlank()) labels.add(label.getText());
+            if (each instanceof java.awt.Container inner && !(each instanceof com.intellij.openapi.ui.ComboBox)) labels.addAll(labels(inner));
+        }
+        return labels;
+    }
+
+    private static void click(javax.swing.JComponent panel, String text) {
+        com.intellij.util.ui.UIUtil.findComponentsOfType(panel, javax.swing.JButton.class).stream()
+                .filter(button -> text.equals(button.getText())).findFirst().orElseThrow().doClick();
+    }
+
     public void test설정에서_원본을_바꾼다() throws Exception {
         VirtualFile file = myFixture.addFileToProject("glossary.md", FILE).getVirtualFile();
         var settings = new io.github.ubiquitous.settings.GlossaryConfigurable(getProject());
-        var box = com.intellij.util.ui.UIUtil.findComponentOfType(settings.createComponent(), com.intellij.openapi.ui.ComboBox.class);
+        var panel = settings.createComponent();
+        var box = com.intellij.util.ui.UIUtil.findComponentOfType(panel, com.intellij.openapi.ui.ComboBox.class);
         settings.reset();
+        // 프로젝트 파일이 원본이면 로그인과 용어 표를 묻지 않는다
+        assertEquals(List.of("용어 원본:", "프로젝트 파일", "경로:"), labels(panel));
         assertEquals(4, box.getItemCount());
         assertEquals("프로젝트 파일", box.getItem().toString());
         assertFalse(settings.isModified());
@@ -285,6 +305,13 @@ public class SheetSyncTest extends BasePlatformTestCase {
         box.setSelectedIndex(1);
         assertTrue(settings.isModified());
         assertTrue(authorization.isEmpty());
+        // 용어 표를 고르기 전에는 적용할 수 없고, 고르기만 해서는 파일이 바뀌지 않는다
+        assertThrows(com.intellij.openapi.options.ConfigurationException.class, settings::apply);
+        click(panel, "표 선택…");
+        assertFalse(authorization.isEmpty());
+        assertNull(service().link());
+        assertEquals(FILE, VfsUtilCore.loadText(file));
+        assertTrue(labels(panel).toString(), labels(panel).containsAll(List.of("용어 2개", "사본 파일")));
         settings.apply();
         assertEquals("google-sheet", service().link().sourceId());
         assertEquals("구글 시트", box.getItem().toString());
@@ -335,8 +362,9 @@ public class SheetSyncTest extends BasePlatformTestCase {
             public String id() { return "memory"; }
             public String name() { return "Memory"; }
             public String url(String location) { return "https://example.com/" + location; }
-            public boolean ready() { return true; }
-            public void signOut() { }
+            public Map<String, String> logins() { return Map.of(); }
+            public boolean ready(String location) { return true; }
+            public void signOut(String login) { }
             public void signIn(javax.swing.JComponent parent) { }
             public String connect(com.intellij.openapi.project.Project project, String wanted) { return "team/a.b"; }
             public Table read(String location) { return () -> List.copyOf(rows); }
@@ -381,18 +409,114 @@ public class SheetSyncTest extends BasePlatformTestCase {
         com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().saveAllDocuments();
     }
 
-    public void test파일에만_있는_용어가_있으면_연결하기_전에_묻는다() throws Exception {
-        values = SHEET.replace("회원", "고객");
-        VirtualFile file = myFixture.addFileToProject("glossary.md", FILE).getVirtualFile();
+    /** 메모리에 있는 표를 원본으로 등록한다. */
+    private GlossarySource memory(List<List<String>> rows) {
+        GlossarySource memory = new GlossarySource() {
+            public String id() { return "memory"; }
+            public String name() { return "Memory"; }
+            public String url(String location) { return "https://example.com/" + location; }
+            public Map<String, String> logins() { return Map.of(); }
+            public boolean ready(String location) { return true; }
+            public void signOut(String login) { }
+            public void signIn(javax.swing.JComponent parent) { }
+            public String connect(com.intellij.openapi.project.Project project, String wanted) { return "a"; }
+            public Table read(String location) { return () -> List.copyOf(rows); }
+            public void write(String location, Table before, TableChange change) throws IOException {
+                if (writeStatus != 200) throw new IOException("저장 실패");
+                assertEquals(List.of(), change.cells());
+                List<String> header = new ArrayList<>(rows.getFirst());
+                header.addAll(change.newColumns());
+                rows.set(0, header);
+                for (int i = 1; i < rows.size(); i++) {
+                    List<String> row = new ArrayList<>(rows.get(i));
+                    while (row.size() < header.size()) row.add("");
+                    rows.set(i, row);
+                }
+                rows.addAll(change.newRows());
+            }
+        };
+        com.intellij.testFramework.ExtensionTestUtil.maskExtensions(GlossarySource.EP, List.of(memory), getTestRootDisposable());
+        return memory;
+    }
+
+    private static final String LOCAL = "| 용어 | 코드 | 설명 | 담당 |\n|---|---|---|---|\n| 회원 | User | | |\n| 강의 | Course | 배우는 것 | 김 |\n| 쿠폰 | Coupon | | |\n";
+
+    public void test없어질_내용이_있으면_연결하기_전에_묻는다() throws Exception {
+        List<List<String>> rows = new ArrayList<>(List.of(List.of("용어", "코드"), List.of("회원", "Member"), List.of("쿠폰", "Coupon")));
+        GlossarySource memory = memory(rows);
+        VirtualFile file = myFixture.addFileToProject("glossary.md", LOCAL).getVirtualFile();
         List<String> messages = new ArrayList<>();
-        TestDialogManager.setTestDialog(message -> {
+        ConnectDialog.answerForTest(message -> {
             messages.add(message);
-            return com.intellij.openapi.ui.Messages.CANCEL;
+            return ConnectDialog.Answer.CANCEL;
         });
-        SourceSync.connect(getProject(), new GoogleSheetSource());
-        assertEquals(1, messages.size());
-        assertTrue(messages.getFirst(), messages.getFirst().contains("1개가 파일에서 사라집니다: 회원"));
-        assertEquals(FILE, VfsUtilCore.loadText(file));
+        SourceSync.connect(getProject(), memory);
+        assertEquals(List.of("파일에만 있는 용어 1개가 있습니다. Memory에 올리지 않으면 파일에서 사라집니다.\n올리면 Memory에 새 열이 생깁니다: 설명, 담당\n"
+                + "내용이 다른 용어 1개는 Memory의 내용으로 바뀝니다."), messages);
+        assertEquals(LOCAL, VfsUtilCore.loadText(file));
+        assertEquals(3, rows.size());
+
+        // 저장하지 못하면 연결하지 않는다
+        ConnectDialog.answerForTest(message -> ConnectDialog.Answer.UPLOAD);
+        writeStatus = 500;
+        List<String> errors = new ArrayList<>();
+        TestDialogManager.setTestDialog(message -> {
+            errors.add(message);
+            return com.intellij.openapi.ui.Messages.OK;
+        });
+        SourceSync.connect(getProject(), memory);
+        assertEquals(List.of("저장 실패"), errors);
+        assertNull(service().link());
+        assertEquals(LOCAL, VfsUtilCore.loadText(file));
+
+        // 파일에만 있는 용어만 올리고, 내용이 다른 용어는 원본을 따른다
+        writeStatus = 200;
+        SourceSync.connect(getProject(), memory);
+        assertEquals(List.of(List.of("용어", "코드", "설명", "담당"), List.of("회원", "Member", "", ""), List.of("쿠폰", "Coupon", "", ""),
+                List.of("강의", "Course", "배우는 것", "김")), rows);
+        assertEquals("a", service().link().location());
+        assertEquals(List.of("Member", "Coupon", "Course"), service().terms().stream().map(Term::code).toList());
+        // 파일과 원본이 같으면 묻지 않는다
+        ConnectDialog.answerForTest(message -> { throw new AssertionError(message); });
+        SourceSync.connect(getProject(), memory);
+    }
+
+    public void test올리지_않고_연결한다() throws Exception {
+        List<List<String>> rows = new ArrayList<>(List.of(List.of("용어", "코드"), List.of("회원", "Member")));
+        GlossarySource memory = memory(rows);
+        myFixture.addFileToProject("glossary.md", LOCAL);
+        ConnectDialog.answerForTest(message -> ConnectDialog.Answer.CONNECT);
+        SourceSync.connect(getProject(), memory);
+        assertEquals(2, rows.size());
+        assertEquals(List.of("Member"), service().terms().stream().map(Term::code).toList());
+    }
+
+    public void test묻는_동안_원본이_바뀌면_다시_묻는다() throws Exception {
+        List<List<String>> rows = new ArrayList<>(List.of(List.of("용어", "코드"), List.of("회원", "User"), List.of("쿠폰", "Coupon")));
+        GlossarySource memory = memory(rows);
+        myFixture.addFileToProject("glossary.md", LOCAL);
+        List<String> messages = new ArrayList<>();
+        ConnectDialog.answerForTest(message -> {
+            messages.add(message);
+            // 다른 사람이 같은 용어를 다른 코드 이름으로 먼저 더했다
+            if (messages.size() == 1) rows.add(List.of("강의", "Lecture"));
+            return messages.size() == 1 ? ConnectDialog.Answer.UPLOAD : ConnectDialog.Answer.CANCEL;
+        });
+        SourceSync.connect(getProject(), memory);
+        assertEquals(2, messages.size());
+        assertEquals("내용이 다른 용어 1개는 Memory의 내용으로 바뀝니다.", messages.getLast());
+        assertNull(service().link());
+        assertEquals(4, rows.size());
+    }
+
+    public void test머리글만_있는_원본에도_올린다() throws Exception {
+        List<List<String>> rows = new ArrayList<>(List.of(List.of("용어", "코드", "설명", "담당")));
+        GlossarySource memory = memory(rows);
+        myFixture.addFileToProject("glossary.md", LOCAL);
+        ConnectDialog.answerForTest(message -> ConnectDialog.Answer.UPLOAD);
+        SourceSync.connect(getProject(), memory);
+        assertEquals(4, rows.size());
+        assertEquals(3, service().terms().size());
     }
 
     public void test시트를_잘못_고치면_사본을_지킨다() throws Exception {
@@ -475,7 +599,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertTrue(google.signedIn());
 
         // 로그아웃해도 연결과 사본은 남는다
-        new GoogleSheetSource().signOut();
+        new GoogleSheetSource().signOut("");
         assertFalse(google.signedIn());
         assertNotNull(service().link());
         assertEquals("Course", service().terms().getLast().code());
@@ -542,6 +666,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
             GoogleClient.getInstance().bundleForTest(null);
             AiSettings.getInstance().loadState(new AiSettings.Data());
             TestDialogManager.setTestDialog(TestDialog.DEFAULT);
+            ConnectDialog.answerForTest(null);
         } catch (Throwable e) {
             addSuppressedException(e);
         } finally {

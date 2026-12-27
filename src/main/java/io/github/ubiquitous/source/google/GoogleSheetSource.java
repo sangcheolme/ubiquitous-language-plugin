@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /** 구글 시트의 탭 하나. 위치는 '스프레드시트 ID/탭 번호'다. */
 public final class GoogleSheetSource implements GlossarySource {
@@ -56,8 +57,13 @@ public final class GoogleSheetSource implements GlossarySource {
     }
 
     @Override
-    public boolean ready() {
+    public boolean ready(String location) {
         return GoogleClient.getInstance().signedIn();
+    }
+
+    @Override
+    public Map<String, String> logins() {
+        return GoogleClient.getInstance().signedIn() ? Map.of("", Texts.get("settings.signed.in")) : Map.of();
     }
 
     @Override
@@ -69,7 +75,7 @@ public final class GoogleSheetSource implements GlossarySource {
     }
 
     @Override
-    public void signOut() {
+    public void signOut(String login) {
         GoogleClient.getInstance().signOut();
     }
 

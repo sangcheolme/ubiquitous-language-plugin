@@ -12,14 +12,11 @@ import com.intellij.openapi.util.ThrowableComputable;
 import io.github.ubiquitous.Texts;
 import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.GlossaryService;
-import io.github.ubiquitous.glossary.Term;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /** 원본을 연결하고, 원본의 내용을 파일로 가져온다. 어떤 원본이든 같은 방식으로 다룬다. */
 public final class SourceSync {
@@ -41,32 +38,63 @@ public final class SourceSync {
         }
     }
 
-    /** 용어 사전의 원본을 source로 연결한다. EDT에서 호출한다. */
+    /** 용어 표를 고르게 하고 원본을 source로 연결한다. EDT에서 호출한다. */
     public static void connect(Project project, GlossarySource source) {
         try {
             String location = source.connect(project, null);
-            if (location == null) return;
-            List<List<String>> rows = ProgressManager.getInstance().runProcessWithProgressSynchronously(
-                    (ThrowableComputable<List<List<String>>, IOException>) () -> source.read(location).rows(),
-                    Texts.get("source.reading", source.name()), true, project);
-            GlossaryService glossary = GlossaryService.getInstance(project);
-            glossary.refresh(false);
-            if (confirmLost(project, source, glossary.terms(), rows)) glossary.pull(source, location, rows);
+            if (location != null) connect(project, source, location);
         } catch (IOException e) {
             Messages.showErrorDialog(project, e.getMessage(), source.name());
         }
     }
 
-    /** 연결하면 파일의 표가 원본의 내용으로 바뀌므로, 파일에만 있던 용어가 사라진다고 먼저 알린다. */
-    private static boolean confirmLost(Project project, GlossarySource source, List<Term> terms, List<List<String>> rows) {
-        Set<String> kept = new HashSet<>();
-        for (Term term : GlossaryMarkdown.parse(GlossaryMarkdown.replaceTables("", "", rows))) kept.add(term.word().toLowerCase());
-        List<String> lost = terms.stream().map(Term::word).filter(word -> !kept.contains(word.toLowerCase())).toList();
-        if (lost.isEmpty()) return true;
-        String names = String.join(", ", lost.subList(0, Math.min(5, lost.size())))
-                + (lost.size() > 5 ? " " + Texts.get("replace.more", lost.size() - 5) : "");
-        return Messages.showOkCancelDialog(project, Texts.get("source.lost", source.name(), lost.size(), names), source.name(),
-                Texts.get("source.connect.anyway"), Texts.get("panel.cancel"), Messages.getWarningIcon()) == Messages.OK;
+    /** 고른 용어 표의 위치와 그 안에 있는 용어의 수. */
+    public record Selection(String location, int terms) {
+    }
+
+    /** 연결하지 않고 용어 표만 고르게 한다. 취소하거나 읽지 못하면 null이다. EDT에서 호출한다. */
+    public static @Nullable Selection choose(Project project, GlossarySource source) {
+        try {
+            String location = source.connect(project, null);
+            if (location == null) return null;
+            List<List<String>> rows = read(project, source, location).rows();
+            return new Selection(location, GlossaryMarkdown.parse(GlossaryMarkdown.replaceTables("", "", rows)).size());
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), source.name());
+            return null;
+        }
+    }
+
+    /** 고른 용어 표로 연결한다. 파일에서 없어질 내용이 있으면 먼저 묻는다. EDT에서 호출한다. */
+    public static void connect(Project project, GlossarySource source, String location) {
+        GlossaryService glossary = GlossaryService.getInstance(project);
+        SourceDiff confirmed = null;
+        boolean upload = false;
+        try {
+            while (true) {
+                GlossarySource.Table table = read(project, source, location);
+                glossary.refresh(false);
+                SourceDiff diff = SourceDiff.between(glossary, table.rows());
+                if (diff.isEmpty() || diff.sameAs(confirmed)) {
+                    glossary.pull(source, location, upload && !diff.added().isEmpty()
+                            ? glossary.upload(source, location, table, diff.newTerms()) : table.rows());
+                    return;
+                }
+                // 묻는 동안 원본이 바뀌었을 수 있으므로 다시 읽어서, 확인한 것과 다르면 또 묻는다
+                ConnectDialog.Answer answer = ConnectDialog.ask(project, source, diff, glossary::title);
+                if (answer == ConnectDialog.Answer.CANCEL) return;
+                upload = answer == ConnectDialog.Answer.UPLOAD;
+                confirmed = diff;
+            }
+        } catch (IOException e) {
+            Messages.showErrorDialog(project, e.getMessage(), source.name());
+        }
+    }
+
+    private static GlossarySource.Table read(Project project, GlossarySource source, String location) throws IOException {
+        return ProgressManager.getInstance().runProcessWithProgressSynchronously(
+                (ThrowableComputable<GlossarySource.Table, IOException>) () -> source.read(location),
+                Texts.get("source.reading", source.name()), true, project);
     }
 
     /**
@@ -90,7 +118,7 @@ public final class SourceSync {
 
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
-                if (!asked && !source.ready()) return;
+                if (!asked && !source.ready(link.location())) return;
                 try {
                     rows = source.read(link.location()).rows();
                 } catch (IOException e) {

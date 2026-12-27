@@ -17,6 +17,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.sun.net.httpserver.HttpServer;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
+import io.github.ubiquitous.source.LoginStore;
 import io.github.ubiquitous.source.SignInDialog;
 import io.github.ubiquitous.source.SourceSync;
 
@@ -25,6 +26,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.HashMap;
 import java.util.Map;
 
 /** 노션을 흉내 내는 서버로 로그인부터 행 저장까지 확인한다. 실제 계정은 쓰지 않는다. */
@@ -42,6 +45,10 @@ public class NotionSourceTest extends BasePlatformTestCase {
     /** 이 번째 저장 요청부터 실패한다. */
     private int failFrom = Integer.MAX_VALUE, failTo = Integer.MAX_VALUE, writes;
     private boolean incomplete;
+    /** 토큰과 그 봇의 번호. allowed만 데이터베이스를 열 수 있다. */
+    private final Map<String, String> bots = new HashMap<>(Map.of("T", "company", "P", "home"));
+    private final List<String> used = new ArrayList<>();
+    private String allowed = "T";
 
     @Override
     protected void setUp() throws Exception {
@@ -57,7 +64,14 @@ public class NotionSourceTest extends BasePlatformTestCase {
             String answer;
             synchronized (requests) {
                 requests.add(method + " " + path);
-                if (!"Bearer T".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                String token = String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")).replace("Bearer ", "");
+                used.add(token);
+                if (path.equals("/users/me") && bots.containsKey(token)) {
+                    answer = "{\"id\":\"" + bots.get(token) + "\",\"name\":\"용어\",\"bot\":{\"workspace_name\":\"" + bots.get(token) + " 팀\"}}";
+                } else if (bots.containsKey(token) && !token.equals(allowed)) {
+                    status = 404;
+                    answer = "{}";
+                } else if (!token.equals(allowed)) {
                     status = 401;
                     answer = "{\"message\":\"API token is invalid.\"}";
                 } else if (busy > 0) {
@@ -81,7 +95,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
             exchange.close();
         });
         server.start();
-        NotionClient.getInstance().signOut();
+        signOut();
         NotionClient.getInstance().replaceForTest("http://127.0.0.1:" + server.getAddress().getPort() + "/");
         TestDialogManager.setTestInputDialog(message -> "https://www.notion.so/team/Terms-" + DATABASE + "?v=00000000000000000000000000000000");
         TestDialogManager.setTestDialog(message -> {
@@ -104,13 +118,18 @@ public class NotionSourceTest extends BasePlatformTestCase {
             SignInDialog.answerForTest(null);
             TestDialogManager.setTestDialog(TestDialog.DEFAULT);
             TestDialogManager.setTestInputDialog(TestInputDialog.DEFAULT);
-            NotionClient.getInstance().signOut();
+            signOut();
             NotionClient.getInstance().replaceForTest("https://api.notion.com/v1/");
         } catch (Throwable e) {
             addSuppressedException(e);
         } finally {
             super.tearDown();
         }
+    }
+
+    private static void signOut() {
+        NotionSource source = new NotionSource();
+        source.logins().keySet().forEach(source::signOut);
     }
 
     private void answer(String... tokens) {
@@ -306,12 +325,62 @@ public class NotionSourceTest extends BasePlatformTestCase {
         answer("wrong", "T");
         connected();
         assertEquals(1, messages.size());
-        NotionClient.getInstance().signOut();
+        signOut();
         assertThrows(IOException.class, () -> new NotionSource().read(LOCATION));
         assertEquals(List.of(), requests);
         answer("wrong");
         assertNull(new NotionSource().connect(getProject(), LOCATION));
-        assertFalse(new NotionSource().ready());
+        assertFalse(new NotionSource().ready(LOCATION));
+    }
+
+    public void test열_수_있는_로그인을_골라_기억한다() throws Exception {
+        NotionSource source = new NotionSource();
+        source.signIn(null);
+        answer("P");
+        source.signIn(null);
+        assertEquals(Map.of("company", "company 팀 / 용어", "home", "home 팀 / 용어"), source.logins());
+
+        // 나중에 로그인한 것부터 열어 보고, 다음부터는 열린 것만 쓴다
+        answer();
+        connected();
+        assertEquals(List.of(), messages);
+        used.clear();
+        source.read(LOCATION);
+        assertEquals(Set.of("T"), Set.copyOf(used));
+
+        // 다른 데이터베이스를 여는 로그인은 로그아웃해도 남는다
+        source.signOut("home");
+        assertEquals(Set.of("company"), source.logins().keySet());
+        source.read(LOCATION);
+    }
+
+    public void test열_수_없는_계정이면_저장하지_않고_다시_묻는다() throws Exception {
+        answer("P", "T");
+        connected();
+        assertEquals(1, messages.size());
+        assertEquals(Set.of("company"), new NotionSource().logins().keySet());
+    }
+
+    public void test토큰을_바꾸면_앞의_로그인을_대신한다() throws Exception {
+        connected();
+        bots.remove("T");
+        bots.put("T2", "company-2");
+        allowed = "T2";
+        answer("T2");
+        NotionSource source = new NotionSource();
+        assertThrows(IOException.class, () -> source.read(LOCATION));
+        assertEquals(LOCATION, source.connect(getProject(), LOCATION));
+        assertEquals(Set.of("company-2"), source.logins().keySet());
+        assertEquals(3, source.read(LOCATION).rows().size());
+    }
+
+    public void test이전_버전의_로그인을_이어_쓴다() throws Exception {
+        LoginStore store = new LoginStore("Notion");
+        store.set("token", "", "T");
+        answer();
+        assertEquals(3, new NotionSource().read(LOCATION).rows().size());
+        assertNull(store.get("token", ""));
+        assertEquals(3, new NotionSource().read(LOCATION).rows().size());
     }
 
     public void test되돌릴_때_꾸밈과_링크를_남긴다() {

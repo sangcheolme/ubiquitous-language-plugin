@@ -1,21 +1,22 @@
 package io.github.ubiquitous.settings;
 
 import io.github.ubiquitous.Texts;
-import io.github.ubiquitous.ui.Hint;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.ui.ComboBox;
+import com.intellij.openapi.ui.TextFieldWithBrowseButton;
 import com.intellij.ui.components.JBCheckBox;
-import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextField;
-import com.intellij.util.ui.FormBuilder;
+import com.intellij.ui.dsl.builder.Panel;
+import com.intellij.ui.dsl.builder.Row;
+import com.intellij.ui.dsl.builder.TopGap;
 import io.github.ubiquitous.ai.AiClient;
 import io.github.ubiquitous.ai.Provider;
 
 import javax.swing.JComponent;
-import javax.swing.JPanel;
-import java.util.ArrayList;
+import javax.swing.JLabel;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -33,9 +34,10 @@ public final class AiConfigurable implements Configurable {
     private ComboBox<Language> language;
     private ComboBox<Provider> provider;
     private JBCheckBox renameAi;
-    private JBTextField claudePath, claudeModel, codexPath, codexModel;
+    private TextFieldWithBrowseButton claudePath, codexPath;
+    private JBTextField claudeModel, codexModel;
     /** AI마다 그 AI를 골랐을 때만 보여 줄 줄. */
-    private final Map<Provider, List<JComponent>> rows = new EnumMap<>(Provider.class);
+    private final Map<Provider, List<Row>> rows = new EnumMap<>(Provider.class);
 
     @Override
     public String getDisplayName() {
@@ -47,43 +49,40 @@ public final class AiConfigurable implements Configurable {
         language = new ComboBox<>(new Language[]{new Language("", Texts.get("settings.language.auto")),
                 new Language("ko", "한국어"), new Language("en", "English")});
         provider = new ComboBox<>(Provider.values());
-        claudePath = field(Texts.get("settings.auto.path"));
+        claudePath = SettingsLayout.fileField(null, FileChooserDescriptorFactory.singleFile(), Texts.get("settings.auto.path"), path -> path);
         claudeModel = field(Texts.get("settings.auto.model"));
-        codexPath = field(Texts.get("settings.auto.path"));
+        codexPath = SettingsLayout.fileField(null, FileChooserDescriptorFactory.singleFile(), Texts.get("settings.auto.path"), path -> path);
         codexModel = field(Texts.get("settings.auto.model"));
         renameAi = new JBCheckBox(Texts.get("settings.rename"));
         provider.addActionListener(event -> showProvider());
-        FormBuilder form = FormBuilder.createFormBuilder()
-                .addLabeledComponent(Texts.get("settings.provider"), provider)
-                .addComponentToRightColumn(new Hint(Texts.get("settings.provider.hint"), 300), 1);
         rows.clear();
-        row(form, Provider.CLAUDE, Texts.get("settings.model", "Claude"), claudeModel);
-        row(form, Provider.CLAUDE, Texts.get("settings.executable", "Claude"), claudePath);
-        row(form, Provider.CODEX, Texts.get("settings.model", "Codex"), codexModel);
-        row(form, Provider.CODEX, Texts.get("settings.executable", "Codex"), codexPath);
+        JComponent panel = SettingsLayout.panel(page -> {
+            SettingsLayout.group(page, "AI", group -> {
+                SettingsLayout.row(group, Texts.get("settings.provider"), row -> SettingsLayout.comment(row.cell(provider), Texts.get("settings.provider.hint")));
+                rows(group, Provider.CLAUDE, claudeModel, claudePath);
+                rows(group, Provider.CODEX, codexModel, codexPath);
+                group.row((JLabel) null, SettingsLayout.unit(row -> SettingsLayout.comment(row.cell(renameAi), Texts.get("settings.rename.hint"))))
+                        .topGap(TopGap.SMALL);
+            });
+            SettingsLayout.group(page, Texts.get("settings.display"), group -> SettingsLayout.row(group, Texts.get("settings.language"),
+                    row -> SettingsLayout.comment(row.cell(language), Texts.get("settings.language.hint"))));
+        });
         showProvider();
-        return form.addComponent(renameAi)
-                .addComponentToRightColumn(new Hint(Texts.get("settings.rename.hint"), 300), 1)
-                .addSeparator()
-                .addLabeledComponent(Texts.get("settings.language"), language)
-                .addComponentToRightColumn(new Hint(Texts.get("settings.language.hint"), 300), 1)
-                .addComponentFillVertically(new JPanel(), 0)
-                .getPanel();
+        return panel;
     }
 
-    private void row(FormBuilder form, Provider owner, String text, JBTextField field) {
-        JBLabel label = new JBLabel(text);
-        form.addLabeledComponent(label, field);
-        rows.computeIfAbsent(owner, key -> new ArrayList<>()).addAll(List.of(label, field));
+    private void rows(Panel group, Provider owner, JBTextField model, TextFieldWithBrowseButton path) {
+        rows.put(owner, List.of(SettingsLayout.row(group, Texts.get("settings.model"), row -> row.cell(model)),
+                SettingsLayout.row(group, Texts.get("settings.executable"), row -> SettingsLayout.fill(row.cell(path)))));
     }
 
     /** 고른 AI의 설정만 보여 준다. 숨긴 값도 그대로 저장된다. */
     private void showProvider() {
-        rows.forEach((owner, components) -> components.forEach(component -> component.setVisible(owner == provider.getItem())));
+        rows.forEach((owner, each) -> each.forEach(row -> row.visible(owner == provider.getItem())));
     }
 
     private static JBTextField field(String hint) {
-        JBTextField field = new JBTextField();
+        JBTextField field = new JBTextField(25);
         field.getEmptyText().setText(hint);
         return field;
     }

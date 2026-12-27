@@ -1,5 +1,6 @@
 package io.github.ubiquitous.source.notion;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
@@ -21,7 +22,11 @@ import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** 노션에 API 토큰으로 요청한다. 네트워크를 기다리므로 모두 백그라운드에서 호출한다. */
 @Service(Service.Level.APP)
@@ -43,36 +48,98 @@ public final class NotionClient implements Disposable {
         this.root = root;
     }
 
-    public boolean signedIn() {
-        return LOGIN.get("token", "") != null;
+    /** 노션의 봇 사용자 하나. 토큰마다 봇이 하나씩 있다. databases는 이 토큰으로 열 데이터베이스의 번호다. */
+    record Login(String id, String label, String token, List<String> databases) {
     }
 
-    public void signOut() {
+    /** 한 데이터베이스를 읽고 고치는 동안 같은 토큰을 쓴다. */
+    final class Session {
+        private final String token;
+
+        private Session(String token) {
+            this.token = token;
+        }
+
+        JsonObject get(String path) throws IOException {
+            return check(send("GET", path, null, token)).json();
+        }
+
+        JsonObject post(String path, JsonObject body) throws IOException {
+            return check(send("POST", path, body, token)).json();
+        }
+
+        void patch(String path, JsonObject body) throws IOException {
+            check(send("PATCH", path, body, token));
+        }
+    }
+
+    synchronized List<Login> logins() {
+        List<Login> logins = LOGIN.all(Login[].class);
+        // 0.19.0은 토큰 하나만 보관했다
+        String old = logins.isEmpty() ? LOGIN.get("token", "") : null;
+        return old == null ? logins : List.of(new Login("", Texts.get("settings.signed.in"), old, List.of()));
+    }
+
+    private synchronized void save(List<Login> logins) {
+        LOGIN.setAll(logins);
         LOGIN.set("token", "", null);
     }
 
-    /** 토큰을 써 보고 맞으면 저장한다. */
-    void signIn(String token) throws IOException {
-        check(send("GET", "users/me", null, token));
-        LOGIN.set("token", "", token);
+    synchronized void signOut(String id) {
+        save(logins().stream().filter(login -> !login.id.equals(id)).toList());
     }
 
-    JsonObject get(String path) throws IOException {
-        return check(send("GET", path, null, token())).json();
+    /**
+     * 토큰을 써 보고 맞으면 저장한다. database가 있으면 그 데이터베이스를 열 수 있을 때만 저장하고, 앞으로 이 토큰으로 연다.
+     */
+    void signIn(String token, @Nullable String database) throws IOException {
+        JsonObject user = check(send("GET", "users/me", null, token)).json();
+        if (database != null) check(send("GET", "databases/" + database, null, token));
+        String id = user.get("id").getAsString();
+        JsonObject bot = user.has("bot") ? user.getAsJsonObject("bot") : new JsonObject();
+        String label = Stream.of(bot.get("workspace_name"), user.get("name")).filter(name -> name != null && !name.isJsonNull())
+                .map(JsonElement::getAsString).filter(name -> !name.isBlank()).distinct().collect(Collectors.joining(" / "));
+        synchronized (this) {
+            List<String> databases = logins().stream().filter(login -> login.id.equals(id)).findFirst().map(Login::databases).orElse(List.of());
+            List<Login> logins = new ArrayList<>(logins());
+            logins.removeIf(login -> login.id.equals(id) || login.token.equals(token));
+            logins.add(new Login(id, label.isEmpty() ? id : label, token, databases));
+            save(logins);
+            if (database != null) assign(database, id);
+        }
     }
 
-    JsonObject post(String path, JsonObject body) throws IOException {
-        return check(send("POST", path, body, token())).json();
+    /** 데이터베이스를 여는 토큰을 정한다. 쓰던 데이터베이스를 모두 넘겨준 로그인은 만료되었거나 권한이 없는 것이므로 지운다. */
+    private synchronized void assign(String database, String id) {
+        List<Login> logins = new ArrayList<>();
+        for (Login login : logins()) {
+            List<String> databases = new ArrayList<>(login.databases);
+            boolean removed = databases.remove(key(database));
+            if (login.id.equals(id)) databases.add(key(database));
+            if (!removed || !databases.isEmpty()) logins.add(new Login(login.id, login.label, login.token, databases));
+        }
+        save(logins);
     }
 
-    void patch(String path, JsonObject body) throws IOException {
-        check(send("PATCH", path, body, token()));
+    /** 주소를 복사한 곳에 따라 번호에 -가 있기도 하다. */
+    private static String key(String database) {
+        return database.replace("-", "");
     }
 
-    private static String token() throws IOException {
-        String token = LOGIN.get("token", "");
-        if (token == null) throw new AccessRequiredException(Texts.get("notion.sign.in"));
-        return token;
+    /** 전에 이 데이터베이스를 연 토큰을 쓴다. 처음이면 나중에 로그인한 것부터 열어 보고, 열리는 것을 기억한다. */
+    Session open(String database) throws IOException {
+        List<Login> logins = logins();
+        for (Login login : logins) if (login.databases.contains(key(database))) return new Session(login.token);
+        for (Login login : logins.reversed()) {
+            try {
+                check(send("GET", "databases/" + database, null, login.token));
+            } catch (AccessRequiredException e) {
+                continue;
+            }
+            assign(database, login.id);
+            return new Session(login.token);
+        }
+        throw new AccessRequiredException(Texts.get(logins.isEmpty() ? "notion.sign.in" : "notion.no.access"));
     }
 
     /** 요청이 많다고 거절하면 노션이 알려 준 만큼 기다렸다가 다시 보낸다. 이때 거절한 요청은 처리되지 않았다. */

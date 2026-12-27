@@ -17,6 +17,7 @@ import io.github.ubiquitous.source.TableChange;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class GlossaryToolsTest extends BasePlatformTestCase {
 
@@ -131,8 +132,9 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
             public String id() { return "memory"; }
             public String name() { return "Memory"; }
             public String url(String location) { return "https://example.com/" + location; }
-            public boolean ready() { return ready[0]; }
-            public void signOut() { }
+            public Map<String, String> logins() { return Map.of(); }
+            public boolean ready(String location) { return ready[0]; }
+            public void signOut(String login) { }
             public void signIn(javax.swing.JComponent parent) { }
             public String connect(Project project, String wanted) { return "a"; }
             public Table read(String location) { return () -> List.copyOf(sheet); }

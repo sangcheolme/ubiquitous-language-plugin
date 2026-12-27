@@ -15,7 +15,9 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 
 /** Confluence Cloud에 API 토큰으로 요청한다. 네트워크를 기다리므로 모두 백그라운드에서 호출한다. */
 @Service(Service.Level.APP)
@@ -41,16 +43,31 @@ public final class ConfluenceClient {
         this.root = root;
     }
 
-    @Nullable Login login() {
-        String saved = LOGIN.get("login", "");
+    /** 로그인은 사이트마다 하나씩 보관한다. */
+    synchronized List<Login> logins() {
+        List<Login> logins = LOGIN.all(Login[].class);
+        // 0.19.0은 한 사이트의 로그인만 보관했다
+        String old = logins.isEmpty() ? LOGIN.get("login", "") : null;
         try {
-            return saved == null ? null : new Gson().fromJson(saved, Login.class);
+            return old == null ? logins : List.of(new Gson().fromJson(old, Login.class));
         } catch (JsonParseException e) {
-            return null;
+            return List.of();
         }
     }
 
-    public void signOut() {
+    @Nullable Login login(String site) {
+        return logins().stream().filter(login -> login.site.equals(site)).findFirst().orElse(null);
+    }
+
+    void signOut(String site) {
+        replace(site, null);
+    }
+
+    private synchronized void replace(String site, @Nullable Login login) {
+        List<Login> logins = new ArrayList<>(logins());
+        logins.removeIf(other -> other.site.equals(site));
+        if (login != null) logins.add(login);
+        LOGIN.setAll(logins);
         LOGIN.set("login", "", null);
     }
 
@@ -68,7 +85,7 @@ public final class ConfluenceClient {
         }
         if (response == null) throw new AccessRequiredException(Texts.get("confluence.rejected"));
         if (response.status() != 200) throw failed(response);
-        LOGIN.set("login", "", new Gson().toJson(login));
+        replace(site, login);
     }
 
     /**
@@ -84,7 +101,7 @@ public final class ConfluenceClient {
 
     /** 저장 형식의 본문을 포함한 페이지. */
     JsonObject page(String site, String id) throws IOException {
-        JsonObject page = check(request(login(site), "pages/" + id + "?body-format=storage")).json();
+        JsonObject page = check(request(required(site), "pages/" + id + "?body-format=storage")).json();
         if (!page.get("status").getAsString().equals("current")) throw new AccessRequiredException(Texts.get("confluence.no.access"));
         return page;
     }
@@ -101,16 +118,15 @@ public final class ConfluenceClient {
         update.add("title", page.get("title"));
         update.add("body", body);
         update.add("version", version);
-        Login login = login(site);
+        Login login = required(site);
         check(ApiRequest.send(HttpRequests.put(url(login, "pages/" + page.get("id").getAsString()), "application/json; charset=utf-8"),
                 login.authorization(), update.toString()));
     }
 
-    /** 용어 사전 파일에 적힌 주소로 토큰을 보내지 않도록, 로그인한 사이트일 때만 요청한다. */
-    private Login login(String site) throws IOException {
-        Login login = login();
-        if (login == null) throw new AccessRequiredException(Texts.get("confluence.sign.in"));
-        if (!login.site.equals(site)) throw new AccessRequiredException(Texts.get("confluence.other.site", site, login.site));
+    /** 용어 사전 파일에 적힌 주소로 다른 사이트의 토큰을 보내지 않도록, 로그인한 사이트일 때만 요청한다. */
+    private Login required(String site) throws IOException {
+        Login login = login(site);
+        if (login == null) throw new AccessRequiredException(Texts.get("confluence.sign.in", site));
         return login;
     }
 

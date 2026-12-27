@@ -12,6 +12,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.sun.net.httpserver.HttpServer;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
+import io.github.ubiquitous.source.LoginStore;
 import io.github.ubiquitous.source.SignInDialog;
 import io.github.ubiquitous.source.SourceSync;
 
@@ -39,6 +40,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
     private volatile int version = 3;
     private volatile boolean scoped, edited, revoked, open;
     private volatile int pageStatus = 200;
+    private volatile String host = "team.atlassian.net";
     private String address = "https://team.atlassian.net/wiki/spaces/DEV/pages/123/Terms?x=1";
 
     @Override
@@ -50,7 +52,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
             synchronized (requests) {
                 requests.add(exchange.getRequestMethod() + " " + path);
             }
-            String api = scoped ? "/api.atlassian.com/ex/confluence/cloud-1/wiki/" : "/team.atlassian.net/wiki/";
+            String api = scoped ? "/api.atlassian.com/ex/confluence/cloud-1/wiki/" : "/" + host + "/wiki/";
             String login = "Basic " + Base64.getEncoder().encodeToString("me@example.com:T".getBytes(StandardCharsets.UTF_8));
             int status = 200;
             String answer = "{\"results\":[]}";
@@ -95,7 +97,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
             exchange.close();
         });
         server.start();
-        ConfluenceClient.getInstance().signOut();
+        signOut();
         ConfluenceClient.getInstance().replaceForTest("http://127.0.0.1:" + server.getAddress().getPort() + "/");
         TestDialogManager.setTestInputDialog(message -> address);
         TestDialogManager.setTestDialog(message -> {
@@ -112,13 +114,18 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
             SignInDialog.answerForTest(null);
             TestDialogManager.setTestDialog(TestDialog.DEFAULT);
             TestDialogManager.setTestInputDialog(com.intellij.openapi.ui.TestInputDialog.DEFAULT);
-            ConfluenceClient.getInstance().signOut();
+            signOut();
             ConfluenceClient.getInstance().replaceForTest("https://");
         } catch (Throwable e) {
             addSuppressedException(e);
         } finally {
             super.tearDown();
         }
+    }
+
+    private static void signOut() {
+        ConfluenceSource source = new ConfluenceSource();
+        source.logins().keySet().forEach(source::signOut);
     }
 
     /** 로그인 창에 토큰을 차례로 넣고, 다 쓰면 취소한다. */
@@ -202,12 +209,12 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertEquals(1, messages.size());
         assertTrue(messages.getFirst(), messages.getFirst().contains("토큰이 틀렸거나"));
 
-        ConfluenceClient.getInstance().signOut();
+        signOut();
         answer("wrong");
         String link = service().link().toString();
         SourceSync.connect(getProject(), new ConfluenceSource());
         assertEquals(link, service().link().toString());
-        assertFalse(new ConfluenceSource().ready());
+        assertFalse(new ConfluenceSource().ready("team.atlassian.net/123"));
     }
 
     public void test누구나_볼_수_있는_사이트에서도_틀린_토큰을_가려낸다() throws Exception {
@@ -217,11 +224,11 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertEquals(1, messages.size());
         assertTrue(messages.getFirst(), messages.getFirst().contains("토큰이 틀렸거나"));
 
-        ConfluenceClient.getInstance().signOut();
+        signOut();
         scoped = true;
         answer("T");
         new ConfluenceSource().signIn(null);
-        assertTrue(ConfluenceClient.getInstance().login().api().startsWith("api.atlassian.com/"));
+        assertTrue(ConfluenceClient.getInstance().login("team.atlassian.net").api().startsWith("api.atlassian.com/"));
     }
 
     public void test토큰이_만료되면_새로고침에서_다시_로그인한다() {
@@ -232,11 +239,41 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertEquals("Course", service().terms().getLast().code());
         revoked = false;
         storage = storage.replace("Course", "Lecture");
-        ConfluenceClient.getInstance().signOut();
+        signOut();
         answer("T");
         SourceSync.sync(getProject(), true);
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
         assertEquals("Lecture", service().terms().getLast().code());
+    }
+
+    public void test사이트마다_로그인을_보관한다() throws Exception {
+        connected();
+        ConfluenceSource source = new ConfluenceSource();
+        host = "home.atlassian.net";
+        answer("T");
+        address = "https://home.atlassian.net/wiki/spaces/DEV/pages/123/Terms";
+        requests.clear();
+        assertEquals("home.atlassian.net/123/" + ID, source.connect(getProject(), null));
+        assertTrue(requests.toString(), requests.stream().noneMatch(request -> request.contains("team.atlassian.net")));
+        assertEquals(List.of("team.atlassian.net", "home.atlassian.net"), List.copyOf(source.logins().keySet()));
+
+        // 앞에서 로그인한 사이트도 묻지 않고 읽는다
+        answer();
+        host = "team.atlassian.net";
+        assertEquals(3, source.read("team.atlassian.net/123/" + ID).rows().size());
+        source.signOut("team.atlassian.net");
+        assertFalse(source.ready("team.atlassian.net/123/" + ID));
+        assertTrue(source.ready("home.atlassian.net/123/" + ID));
+    }
+
+    public void test이전_버전의_로그인을_이어_쓴다() {
+        LoginStore store = new LoginStore("Confluence");
+        store.set("login", "", "{\"site\":\"team.atlassian.net\",\"email\":\"me@example.com\",\"token\":\"T\",\"api\":\"team.atlassian.net\"}");
+        answer();
+        connected();
+        signOut();
+        assertNull(store.get("login", ""));
+        assertTrue(new ConfluenceSource().logins().isEmpty());
     }
 
     public void test다른_사이트로는_토큰을_보내지_않는다() throws Exception {

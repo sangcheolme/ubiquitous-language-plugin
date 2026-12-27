@@ -20,6 +20,7 @@ import io.github.ubiquitous.source.SignInDialog;
 import io.github.ubiquitous.source.SignInDialog.Field;
 import io.github.ubiquitous.source.SourceTable;
 import io.github.ubiquitous.source.TableChange;
+import io.github.ubiquitous.source.notion.NotionClient.Session;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.JComponent;
@@ -80,29 +81,41 @@ public final class NotionSource implements GlossarySource {
     }
 
     @Override
-    public boolean ready() {
-        return NotionClient.getInstance().signedIn();
+    public boolean ready(String location) {
+        return !NotionClient.getInstance().logins().isEmpty();
+    }
+
+    @Override
+    public Map<String, String> logins() {
+        Map<String, String> logins = new LinkedHashMap<>();
+        for (NotionClient.Login login : NotionClient.getInstance().logins()) logins.put(login.id(), login.label());
+        return logins;
+    }
+
+    @Override
+    public boolean manyLogins() {
+        return true;
     }
 
     @Override
     public void signIn(JComponent parent) throws IOException {
-        signIn(null, parent);
+        signIn(null, parent, null);
     }
 
     @Override
-    public void signOut() {
-        NotionClient.getInstance().signOut();
+    public void signOut(String login) {
+        NotionClient.getInstance().signOut(login);
     }
 
     /** 취소하면 false다. 토큰이 틀리면 다시 묻는다. */
-    private boolean signIn(@Nullable Project project, @Nullable JComponent parent) throws IOException {
+    private boolean signIn(@Nullable Project project, @Nullable JComponent parent, @Nullable String database) throws IOException {
         while (true) {
             List<String> answer = SignInDialog.ask(project, parent, Texts.get("token.title", name()), Texts.get("notion.token.hint"),
                     "https://www.notion.so/developers/tokens", List.of(new Field(Texts.get("token.label"), "", true)));
             if (answer == null) return false;
             try {
                 return ModalWork.run(project, parent, Texts.get("token.checking"), () -> {
-                    NotionClient.getInstance().signIn(answer.getFirst());
+                    NotionClient.getInstance().signIn(answer.getFirst(), database);
                     return null;
                 });
             } catch (AccessRequiredException e) {
@@ -113,18 +126,18 @@ public final class NotionSource implements GlossarySource {
 
     @Override
     public @Nullable String connect(Project project, @Nullable String wanted) throws IOException {
-        if (wanted != null) return signIn(project, null) ? wanted : null;
+        if (wanted != null) return signIn(project, null, database(wanted)) ? wanted : null;
         String address = Messages.showInputDialog(project, Texts.get("notion.address"), name(), null);
         if (address == null) return null;
         String id = databaseId(address);
-        if (!wait(project, this::ready) && !signIn(project, null)) return null;
+        if (!wait(project, () -> ready(id)) && !signIn(project, null, id)) return null;
         List<Choice> choices;
         try {
             choices = wait(project, () -> choices(id));
         } catch (AccessRequiredException e) {
             // 토큰이 만료되었거나 다른 계정에만 권한이 있을 수 있다
             Messages.showErrorDialog(project, e.getMessage(), name());
-            if (!signIn(project, null)) return null;
+            if (!signIn(project, null, id)) return null;
             choices = wait(project, () -> choices(id));
         }
         if (choices.isEmpty()) throw new IOException(Texts.get("notion.no.access"));
@@ -149,10 +162,14 @@ public final class NotionSource implements GlossarySource {
 
     private static List<Choice> choices(String id) throws IOException {
         List<Choice> choices = new ArrayList<>();
-        for (JsonElement source : NotionClient.getInstance().get("databases/" + id).getAsJsonArray("data_sources")) {
+        for (JsonElement source : NotionClient.getInstance().open(id).get("databases/" + id).getAsJsonArray("data_sources")) {
             choices.add(new Choice(source.getAsJsonObject().get("id").getAsString(), source.getAsJsonObject().get("name").getAsString()));
         }
         return choices;
+    }
+
+    private static String database(String location) {
+        return location.split("/")[0];
     }
 
     private static String dataSource(String location) {
@@ -161,8 +178,9 @@ public final class NotionSource implements GlossarySource {
 
     @Override
     public Table read(String location) throws IOException {
-        List<NotionProperty> properties = properties(dataSource(location));
-        List<JsonObject> pages = pages(dataSource(location));
+        Session session = NotionClient.getInstance().open(database(location));
+        List<NotionProperty> properties = properties(session, dataSource(location));
+        List<JsonObject> pages = pages(session, dataSource(location));
         List<List<String>> all = new ArrayList<>(List.of(header(properties)));
         for (JsonObject page : pages) {
             JsonObject values = page.getAsJsonObject("properties");
@@ -173,9 +191,9 @@ public final class NotionSource implements GlossarySource {
     }
 
     /** 노션은 열의 순서를 알려 주지 않으므로, 읽을 때마다 같도록 역할과 이름으로 정한다. */
-    private static List<NotionProperty> properties(String dataSource) throws IOException {
+    private static List<NotionProperty> properties(Session session, String dataSource) throws IOException {
         List<NotionProperty> properties = new ArrayList<>();
-        for (Map.Entry<String, JsonElement> entry : NotionClient.getInstance().get("data_sources/" + dataSource).getAsJsonObject("properties").entrySet()) {
+        for (Map.Entry<String, JsonElement> entry : session.get("data_sources/" + dataSource).getAsJsonObject("properties").entrySet()) {
             NotionProperty property = new NotionProperty(entry.getKey(), entry.getValue().getAsJsonObject().get("type").getAsString());
             if (property.readable()) properties.add(property);
         }
@@ -195,7 +213,7 @@ public final class NotionSource implements GlossarySource {
     }
 
     /** 만든 순서로 읽는다. 만든 시각은 분까지만 있어 같을 수 있으므로 ID로 한 번 더 정한다. */
-    private static List<JsonObject> pages(String dataSource) throws IOException {
+    private static List<JsonObject> pages(Session session, String dataSource) throws IOException {
         List<JsonObject> pages = new ArrayList<>();
         JsonObject query = new JsonObject(), sort = new JsonObject();
         sort.addProperty("timestamp", "created_time");
@@ -205,7 +223,7 @@ public final class NotionSource implements GlossarySource {
         query.add("sorts", sorts);
         query.addProperty("page_size", 100);
         while (true) {
-            JsonObject answer = NotionClient.getInstance().post("data_sources/" + dataSource + "/query", query);
+            JsonObject answer = session.post("data_sources/" + dataSource + "/query", query);
             for (JsonElement page : answer.getAsJsonArray("results")) pages.add(page.getAsJsonObject());
             JsonElement status = answer.get("request_status");
             // 일부만 읽은 표를 가져오면 나머지 용어가 사라진 것으로 보인다
@@ -226,6 +244,7 @@ public final class NotionSource implements GlossarySource {
     @Override
     public void write(String location, Table before, TableChange change) throws IOException {
         NotionTable table = (NotionTable) before;
+        Session session = NotionClient.getInstance().open(database(location));
         String dataSource = dataSource(location);
         List<NotionProperty> columns = new ArrayList<>(table.source.columns().stream().map(table.properties::get).toList());
         JsonObject added = new JsonObject();
@@ -244,7 +263,7 @@ public final class NotionSource implements GlossarySource {
                 JsonObject read = page.getAsJsonObject("properties").getAsJsonObject(property.name());
                 old.add(property.name(), read == null ? value(property, "") : NotionProperty.restore(read));
             }
-            steps.add(new Step(() -> patch(page, "properties", values), () -> patch(page, "properties", old)));
+            steps.add(new Step(() -> patch(session, page, "properties", values), () -> patch(session, page, "properties", old)));
         }
         for (List<String> row : change.newRows()) {
             JsonObject values = new JsonObject(), parent = new JsonObject(), page = new JsonObject(), created = new JsonObject();
@@ -253,13 +272,13 @@ public final class NotionSource implements GlossarySource {
             parent.addProperty("data_source_id", dataSource);
             page.add("parent", parent);
             page.add("properties", values);
-            steps.add(new Step(() -> created.add("id", NotionClient.getInstance().post("pages", page).get("id")), () -> trash(created, true)));
+            steps.add(new Step(() -> created.add("id", session.post("pages", page).get("id")), () -> trash(session, created, true)));
         }
         for (int row : change.deletedRows()) {
             JsonObject page = table.pages.get(table.source.lines().get(row));
-            steps.add(new Step(() -> trash(page, true), () -> trash(page, false)));
+            steps.add(new Step(() -> trash(session, page, true), () -> trash(session, page, false)));
         }
-        if (!change.newColumns().isEmpty()) NotionClient.getInstance().patch("data_sources/" + dataSource, wrap("properties", added));
+        if (!change.newColumns().isEmpty()) session.patch("data_sources/" + dataSource, wrap("properties", added));
         run(steps);
     }
 
@@ -288,11 +307,11 @@ public final class NotionSource implements GlossarySource {
         return value;
     }
 
-    private static void patch(JsonObject page, String key, JsonElement value) throws IOException {
-        NotionClient.getInstance().patch("pages/" + page.get("id").getAsString(), wrap(key, value));
+    private static void patch(Session session, JsonObject page, String key, JsonElement value) throws IOException {
+        session.patch("pages/" + page.get("id").getAsString(), wrap(key, value));
     }
 
-    private static void trash(JsonObject page, boolean trashed) throws IOException {
-        patch(page, "in_trash", new JsonPrimitive(trashed));
+    private static void trash(Session session, JsonObject page, boolean trashed) throws IOException {
+        patch(session, page, "in_trash", new JsonPrimitive(trashed));
     }
 }
