@@ -122,6 +122,8 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
             public String name() { return "Memory"; }
             public String url(String location) { return "https://example.com/" + location; }
             public boolean ready() { return ready[0]; }
+            public void signOut() { }
+            public void signIn(com.intellij.openapi.progress.ProgressIndicator indicator) { }
             public String connect(Project project, String wanted) { return "a"; }
             public Table read(String location) { return () -> List.copyOf(sheet); }
             public void write(String location, Table before, TableChange change) { sheet.addAll(change.newRows()); }

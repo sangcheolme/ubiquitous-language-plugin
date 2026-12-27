@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.ubiquitous"
-version = "0.17.0"
+version = "0.18.0"
 
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(25) }
@@ -54,6 +54,13 @@ intellijPlatform {
 }
 
 tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
+// 구글 앱의 clientId와 clientSecret을 적은 파일. 저장소에 올리지 않으며, 없으면 사용자가 앱을 직접 등록해야 한다
+val googleOauth = layout.projectDirectory.file("google-oauth.properties").asFile
+tasks.processResources { from(googleOauth) { into("oauth") } }
+tasks.buildPlugin {
+    val file = googleOauth
+    doLast { if (!file.exists()) logger.warn("google-oauth.properties가 없어 구글 앱을 넣지 않았다. 배포용 빌드라면 먼저 만든다") }
+}
 tasks.test {
     // 테스트의 기대값은 한국어 화면을 기준으로 적었다
     jvmArgs("-Duser.language=ko")

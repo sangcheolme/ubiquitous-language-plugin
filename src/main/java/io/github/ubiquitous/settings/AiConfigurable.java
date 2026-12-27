@@ -29,7 +29,9 @@ public final class AiConfigurable implements Configurable {
 
     private ComboBox<Language> language;
     private ComboBox<Provider> provider;
-    private JBCheckBox renameAi;
+    private JBCheckBox renameAi, googleOwn;
+    private JPanel googleFields;
+    private AccountsPanel accounts;
     private UsagePanel usage;
     private JBTextField claudePath, claudeModel, codexPath, codexModel, googleClientId;
     /** 저장된 값은 보여 주지 않는다. 적으면 새 값으로 바꾼다. */
@@ -52,6 +54,13 @@ public final class AiConfigurable implements Configurable {
         googleClientId = field("");
         googleSecret = new JBPasswordField();
         googleSecret.getEmptyText().setText(Texts.get("settings.google.secret.hint"));
+        googleOwn = new JBCheckBox(Texts.get("settings.google.own"));
+        googleFields = FormBuilder.createFormBuilder()
+                .addLabeledComponent(Texts.get("settings.google.id"), googleClientId)
+                .addLabeledComponent(Texts.get("settings.google.secret"), googleSecret)
+                .getPanel();
+        googleOwn.addActionListener(event -> googleFields.setVisible(googleOwn.isSelected()));
+        accounts = new AccountsPanel();
         renameAi = new JBCheckBox(Texts.get("settings.rename"));
         usage = new UsagePanel();
         return FormBuilder.createFormBuilder()
@@ -68,9 +77,11 @@ public final class AiConfigurable implements Configurable {
                 .addLabeledComponent(Texts.get("settings.executable", "Codex"), codexPath)
                 .addLabeledComponent(Texts.get("settings.model", "Codex"), codexModel)
                 .addSeparator()
-                .addLabeledComponent(Texts.get("settings.google.id"), googleClientId)
-                .addLabeledComponent(Texts.get("settings.google.secret"), googleSecret)
-                .addComponentToRightColumn(new Hint(Texts.get("settings.google.hint"), 300), 1)
+                .addComponent(accounts)
+                .addComponent(googleOwn)
+                .addComponent(googleFields)
+                .addComponentToRightColumn(new Hint(Texts.get(GoogleClient.getInstance().hasBundledApp()
+                        ? "settings.google.hint" : "settings.google.missing"), 300), 1)
                 .addSeparator()
                 .addLabeledComponent(Texts.get("settings.language"), language)
                 .addComponentToRightColumn(new Hint(Texts.get("settings.language.hint"), 300), 1)
@@ -84,13 +95,17 @@ public final class AiConfigurable implements Configurable {
         return field;
     }
 
+    private String ownId() {
+        return googleOwn.isSelected() ? googleClientId.getText().strip() : "";
+    }
+
     @Override
     public boolean isModified() {
         AiSettings.Data data = AiSettings.getInstance().getState();
         return provider.getItem() != data.provider || !language.getItem().code.equals(data.language) || renameAi.isSelected() != data.renameAi
                 || !claudePath.getText().equals(data.claudePath) || !claudeModel.getText().equals(data.claudeModel)
                 || !codexPath.getText().equals(data.codexPath) || !codexModel.getText().equals(data.codexModel)
-                || !googleClientId.getText().equals(data.googleClientId) || googleSecret.getPassword().length > 0;
+                || !ownId().equals(data.googleClientId) || googleOwn.isSelected() && googleSecret.getPassword().length > 0;
     }
 
     @Override
@@ -109,14 +124,17 @@ public final class AiConfigurable implements Configurable {
         data.claudeModel = claudeModel.getText();
         data.codexPath = codexPath.getText();
         data.codexModel = codexModel.getText();
-        boolean changed = !data.googleClientId.equals(googleClientId.getText());
-        data.googleClientId = googleClientId.getText();
-        String secret = new String(googleSecret.getPassword()).strip();
+        String before = data.googleClientId, id = ownId(), secret = new String(googleSecret.getPassword()).strip();
+        data.googleClientId = id;
         googleSecret.setText("");
         ApplicationManager.getApplication().executeOnPooledThread(() -> {
             // 다른 클라이언트로 받은 로그인은 쓸 수 없다
-            if (changed) GoogleClient.getInstance().signOut();
-            if (!secret.isEmpty()) GoogleClient.saveSecret(secret);
+            if (!before.equals(id)) {
+                GoogleClient.getInstance().signOut();
+                GoogleClient.saveSecret(before, null);
+            }
+            if (!id.isEmpty() && !secret.isEmpty()) GoogleClient.saveSecret(id, secret);
+            accounts.refresh();
             AiClient.warmUp();
         });
     }
@@ -134,6 +152,9 @@ public final class AiConfigurable implements Configurable {
         codexPath.setText(data.codexPath);
         codexModel.setText(data.codexModel);
         googleClientId.setText(data.googleClientId);
+        googleOwn.setSelected(!data.googleClientId.isEmpty());
+        googleFields.setVisible(googleOwn.isSelected());
+        accounts.refresh();
         usage.refresh();
         googleSecret.setText("");
     }

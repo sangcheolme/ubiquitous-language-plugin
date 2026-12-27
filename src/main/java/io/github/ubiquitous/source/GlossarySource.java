@@ -1,6 +1,7 @@
 package io.github.ubiquitous.source;
 
 import com.intellij.openapi.extensions.ExtensionPointName;
+import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.project.Project;
 import org.jetbrains.annotations.Nullable;
 
@@ -32,6 +33,12 @@ public interface GlossarySource {
 
     /** 로그인한 적이 있어 묻지 않고 읽을 수 있다. 백그라운드에서 부른다. */
     boolean ready();
+
+    /** 용어 사전과 연결하지 않고 로그인만 한다. 백그라운드에서 부른다. */
+    void signIn(ProgressIndicator indicator) throws IOException;
+
+    /** 저장해 둔 로그인을 지운다. 연결과 사본은 그대로 둔다. 백그라운드에서 부른다. */
+    void signOut();
 
     /**
      * 사용자에게 로그인과 선택을 받고 위치를 돌려준다. 취소하면 null이다. EDT에서 부른다.

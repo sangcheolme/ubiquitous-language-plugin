@@ -88,7 +88,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         google.start();
         String url = "http://127.0.0.1:" + google.getAddress().getPort();
         AiSettings.getInstance().getState().googleClientId = "client";
-        GoogleClient.saveSecret("비밀");
+        GoogleClient.saveSecret("client", "비밀");
         GoogleClient.getInstance().signOut();
         GoogleClient.getInstance().replaceForTest(new GoogleClient.Endpoints(url + "/auth", url + "/token", url + "/sheets"), this::browse);
     }
@@ -249,6 +249,8 @@ public class SheetSyncTest extends BasePlatformTestCase {
             public String name() { return "Memory"; }
             public String url(String location) { return "https://example.com/" + location; }
             public boolean ready() { return true; }
+            public void signOut() { }
+            public void signIn(com.intellij.openapi.progress.ProgressIndicator indicator) { }
             public String connect(com.intellij.openapi.project.Project project, String wanted) { return "team/a.b"; }
             public Table read(String location) { return () -> List.copyOf(rows); }
             public void write(String location, Table before, TableChange change) { rows.addAll(change.newRows()); }
@@ -372,6 +374,77 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertFalse(GoogleClient.getInstance().signedIn());
     }
 
+    public void test플러그인에_든_앱으로_설정_없이_로그인한다() throws Exception {
+        AiSettings.getInstance().getState().googleClientId = "";
+        GoogleClient google = GoogleClient.getInstance();
+        google.bundleForTest(null);
+        assertFalse(google.configured());
+        google.bundleForTest(new GoogleClient.App("bundled", "비밀"));
+        assertTrue(google.configured());
+        connected();
+        assertEquals("bundled", authorization.get("client_id"));
+        assertTrue(google.signedIn());
+
+        // 직접 등록한 앱이 있으면 그것을 쓰고, 다른 앱으로 받은 로그인은 쓰지 않는다
+        AiSettings.getInstance().getState().googleClientId = "client";
+        assertFalse(google.signedIn());
+        sync();
+        assertEquals("client", authorization.get("client_id"));
+        assertTrue(google.signedIn());
+
+        // 로그아웃해도 연결과 사본은 남는다
+        new GoogleSheetSource().signOut();
+        assertFalse(google.signedIn());
+        assertNotNull(service().link());
+        assertEquals("Course", service().terms().getLast().code());
+    }
+
+    public void test시트를_고르지_않고_로그인만_한다() throws Exception {
+        GoogleClient google = GoogleClient.getInstance();
+        redirectExtra = "&code=C";
+        com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread(() -> {
+            new GoogleSheetSource().signIn(new com.intellij.openapi.progress.EmptyProgressIndicator());
+            return null;
+        }).get();
+        assertTrue(google.signedIn());
+        assertFalse(authorization.containsKey("trigger_onepick"));
+        assertEquals("https://www.googleapis.com/auth/drive.file", authorization.get("scope"));
+
+        // 연결할 때는 시트를 골라야 한다
+        redirectExtra = "";
+        connected();
+        assertEquals("true", authorization.get("trigger_onepick"));
+        google.signOut();
+        redirectExtra = "&error=access_denied";
+        try {
+            google.signIn(new com.intellij.openapi.progress.EmptyProgressIndicator());
+            fail();
+        } catch (java.io.IOException e) {
+            assertFalse(google.signedIn());
+        }
+    }
+
+    public void test설정에서_앱을_바꾸면_앞의_로그인을_지운다() throws Exception {
+        connected();
+        var page = new io.github.ubiquitous.settings.AiConfigurable();
+        var own = com.intellij.util.ui.UIUtil.findComponentsOfType(page.createComponent(), com.intellij.ui.components.JBCheckBox.class).stream()
+                .filter(box -> box.getText().contains("구글")).findFirst().orElseThrow();
+        page.reset();
+        assertFalse(page.isModified());
+        assertTrue(own.isSelected());
+        own.doClick();
+        assertTrue(page.isModified());
+        page.apply();
+        assertEquals("", AiSettings.getInstance().getState().googleClientId);
+        PlatformTestUtil.waitWithEventsDispatching("로그인이 지워지지 않았다", () -> {
+            AiSettings.getInstance().getState().googleClientId = "client";
+            boolean gone = !GoogleClient.getInstance().signedIn();
+            AiSettings.getInstance().getState().googleClientId = "";
+            return gone;
+        }, 5);
+        assertFalse(page.isModified());
+    }
+
     private static Map<String, String> query(String text) {
         Map<String, String> values = new HashMap<>();
         for (String pair : text.split("&")) {
@@ -394,6 +467,8 @@ public class SheetSyncTest extends BasePlatformTestCase {
         try {
             google.stop(0);
             GoogleClient.getInstance().signOut();
+            GoogleClient.saveSecret("client", null);
+            GoogleClient.getInstance().bundleForTest(null);
             AiSettings.getInstance().loadState(new AiSettings.Data());
             TestDialogManager.setTestDialog(TestDialog.DEFAULT);
         } catch (Throwable e) {

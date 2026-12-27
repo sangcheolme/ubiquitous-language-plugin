@@ -1,30 +1,28 @@
 package io.github.ubiquitous.source.google;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import com.intellij.credentialStore.CredentialAttributes;
-import com.intellij.credentialStore.CredentialAttributesKt;
 import com.intellij.ide.BrowserUtil;
-import com.intellij.ide.passwordSafe.PasswordSafe;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.components.Service;
 import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.util.io.HttpRequests;
 import com.intellij.util.io.RequestBuilder;
 import com.sun.net.httpserver.HttpServer;
 import io.github.ubiquitous.Texts;
 import io.github.ubiquitous.settings.AiSettings;
+import io.github.ubiquitous.source.ApiRequest;
+import io.github.ubiquitous.source.ApiRequest.Response;
 import io.github.ubiquitous.source.GlossarySource.AccessRequiredException;
+import io.github.ubiquitous.source.LoginStore;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -33,12 +31,12 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 /**
  * 구글 로그인과 요청. 사용자가 구글의 파일 선택 창에서 고른 시트에만 접근하는 drive.file 권한을 쓴다.
@@ -50,16 +48,21 @@ public final class GoogleClient {
     public record Endpoints(String auth, String token, String sheets) {
     }
 
-    private record Response(int status, String body) {
+    /** 구글에 등록한 앱. 데스크톱 앱의 secret은 구글도 비밀로 보지 않지만, 로그인할 때 함께 보내야 한다. */
+    public record App(String id, String secret) {
     }
 
     private static final String SCOPE = "https://www.googleapis.com/auth/drive.file";
     private static final int SIGN_IN_MINUTES = 5;
+    private static final LoginStore LOGIN = new LoginStore("Google");
 
     private Endpoints endpoints = new Endpoints("https://accounts.google.com/o/oauth2/v2/auth",
             "https://oauth2.googleapis.com/token", "https://sheets.googleapis.com/v4/spreadsheets");
     private Consumer<String> browser = BrowserUtil::browse;
+    private @Nullable App bundled = bundled();
     private @Nullable String accessToken;
+    /** accessToken을 받은 앱의 id. */
+    private String tokenOwner = "";
     private long expiresAt;
 
     public static GoogleClient getInstance() {
@@ -73,29 +76,80 @@ public final class GoogleClient {
         accessToken = null;
     }
 
-    public static boolean configured() {
-        return !AiSettings.getInstance().getState().googleClientId.isBlank();
+    public void bundleForTest(@Nullable App app) {
+        bundled = app;
     }
 
-    public static void saveSecret(String secret) {
-        PasswordSafe.getInstance().setPassword(key("client-secret"), secret);
+    /** 빌드할 때 google-oauth.properties로 넣은 앱. 그 파일 없이 빌드했으면 null이다. */
+    private static @Nullable App bundled() {
+        try (InputStream file = GoogleClient.class.getResourceAsStream("/oauth/google-oauth.properties")) {
+            if (file == null) return null;
+            Properties values = new Properties();
+            values.load(file);
+            String id = values.getProperty("clientId", "").strip();
+            return id.isEmpty() ? null : new App(id, values.getProperty("clientSecret", "").strip());
+        } catch (IOException e) {
+            return null;
+        }
     }
 
+    /** 플러그인에 들어 있는 앱으로 로그인할 수 있다. */
+    public boolean hasBundledApp() {
+        return bundled != null;
+    }
+
+    public boolean configured() {
+        return bundled != null || !ownId().isEmpty();
+    }
+
+    private static String ownId() {
+        return AiSettings.getInstance().getState().googleClientId.strip();
+    }
+
+    /** 설정에 직접 등록한 앱이 있으면 그것을 쓴다. */
+    private App app() throws IOException {
+        String id = ownId();
+        if (!id.isEmpty()) return new App(id, StringUtil.notNullize(LOGIN.get("client-secret", id)));
+        if (bundled == null) throw new IOException(Texts.get("sheet.setup"));
+        return bundled;
+    }
+
+    /** 설정에 직접 등록한 앱의 비밀번호. null이면 지운다. */
+    public static void saveSecret(String id, @Nullable String secret) {
+        LOGIN.set("client-secret", id, secret);
+    }
+
+    /** 앱을 바꾸면 앞의 앱으로 받은 로그인은 쓸 수 없다. */
     public boolean signedIn() {
-        return PasswordSafe.getInstance().getPassword(key("refresh-token")) != null;
+        try {
+            return LOGIN.get("refresh-token", app().id) != null;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     public synchronized void signOut() {
         accessToken = null;
-        PasswordSafe.getInstance().setPassword(key("refresh-token"), null);
-    }
-
-    private static CredentialAttributes key(String name) {
-        return new CredentialAttributes(CredentialAttributesKt.generateServiceName("Ubiquitous Language Google", name));
+        LOGIN.set("refresh-token", "", null);
     }
 
     /** 브라우저에서 로그인하고 시트를 고르게 한 뒤 그 시트의 ID를 돌려준다. wanted가 있으면 그 시트를 고르도록 보여 준다. */
     public String pick(@Nullable String wanted, ProgressIndicator indicator) throws IOException {
+        Map<String, String> picker = new LinkedHashMap<>();
+        picker.put("trigger_onepick", "true");
+        picker.put("mimetypes", "application/vnd.google-apps.spreadsheet");
+        if (wanted != null) picker.put("file_ids", wanted);
+        return authorize(picker, "sheet.browser.done", indicator);
+    }
+
+    /** 시트를 고르지 않고 로그인만 한다. 권한은 고른 시트에만 생기므로, 연결하려면 {@link #pick}이 필요하다. */
+    public void signIn(ProgressIndicator indicator) throws IOException {
+        authorize(Map.of(), "sheet.browser.signed.in", indicator);
+    }
+
+    /** picker가 비어 있으면 로그인만 하고 빈 문자열을 돌려준다. */
+    private String authorize(Map<String, String> picker, String done, ProgressIndicator indicator) throws IOException {
+        App app = app();
         String verifier = random(), state = random();
         CompletableFuture<Map<String, String>> answer = new CompletableFuture<>();
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
@@ -103,7 +157,7 @@ public final class GoogleClient {
             Map<String, String> query = parse(exchange.getRequestURI().getRawQuery());
             // 다른 프로그램이나 웹 페이지가 보낸 요청은 state가 다르다
             boolean ours = state.equals(query.get("state"));
-            byte[] page = ("<!DOCTYPE html><meta charset=utf-8><p>" + (ours ? Texts.get("sheet.browser.done") : "")).getBytes(StandardCharsets.UTF_8);
+            byte[] page = ("<!DOCTYPE html><meta charset=utf-8><p>" + (ours ? Texts.get(done) : "")).getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
             exchange.sendResponseHeaders(ours ? 200 : 404, page.length);
             exchange.getResponseBody().write(page);
@@ -114,28 +168,26 @@ public final class GoogleClient {
         try {
             String redirect = "http://127.0.0.1:" + server.getAddress().getPort();
             Map<String, String> query = new LinkedHashMap<>();
-            query.put("client_id", AiSettings.getInstance().getState().googleClientId.strip());
+            query.put("client_id", app.id);
             query.put("redirect_uri", redirect);
             query.put("response_type", "code");
             query.put("scope", SCOPE);
             query.put("access_type", "offline");
             query.put("prompt", "consent");
-            query.put("trigger_onepick", "true");
-            query.put("mimetypes", "application/vnd.google-apps.spreadsheet");
-            if (wanted != null) query.put("file_ids", wanted);
+            query.putAll(picker);
             query.put("state", state);
             query.put("code_challenge", challenge(verifier));
             query.put("code_challenge_method", "S256");
-            browser.accept(endpoints.auth + "?" + form(query));
+            browser.accept(endpoints.auth + "?" + ApiRequest.form(query));
 
             Map<String, String> result = await(answer, indicator);
             if (result.containsKey("error")) throw new IOException(Texts.get("sheet.denied", result.get("error")));
             String picked = result.getOrDefault("picked_file_ids", "").split(",")[0];
-            if (picked.isEmpty() || !result.containsKey("code")) throw new IOException(Texts.get("sheet.not.picked"));
-            JsonObject token = token(Map.of("grant_type", "authorization_code", "code", result.get("code"),
+            if (!picker.isEmpty() && picked.isEmpty() || !result.containsKey("code")) throw new IOException(Texts.get("sheet.not.picked"));
+            JsonObject token = token(app, Map.of("grant_type", "authorization_code", "code", result.get("code"),
                     "code_verifier", verifier, "redirect_uri", redirect));
             if (token.has("refresh_token")) {
-                PasswordSafe.getInstance().setPassword(key("refresh-token"), token.get("refresh_token").getAsString());
+                LOGIN.set("refresh-token", app.id, token.get("refresh_token").getAsString());
             }
             return picked;
         } finally {
@@ -167,45 +219,35 @@ public final class GoogleClient {
     }
 
     private JsonObject send(RequestBuilder builder, @Nullable String body) throws IOException {
-        String token = accessToken();
-        Response response = builder.throwStatusCodeException(false).gzip(false)
-                .tuner(connection -> connection.setRequestProperty("Authorization", "Bearer " + token))
-                .connect(request -> {
-                    if (body != null) request.write(body);
-                    return read(request);
-                });
-        if (response.status == 200) return json(response.body);
+        Response response = ApiRequest.send(builder, "Bearer " + accessToken(), body);
+        if (response.status() == 200) return json(response);
         String detail = error(response);
-        if (response.status == 401) {
+        if (response.status() == 401) {
             synchronized (this) {
                 accessToken = null;
             }
             throw new AccessRequiredException(Texts.get("sheet.expired"));
         }
         // 직접 고르지 않은 시트는 있어도 404로 답한다
-        if (response.status == 404) throw new AccessRequiredException(Texts.get("sheet.no.access"));
+        if (response.status() == 404) throw new AccessRequiredException(Texts.get("sheet.no.access"));
         throw new IOException(Texts.get("sheet.failed", detail));
     }
 
     private synchronized String accessToken() throws IOException {
-        if (accessToken != null && System.currentTimeMillis() < expiresAt) return accessToken;
-        String refresh = PasswordSafe.getInstance().getPassword(key("refresh-token"));
+        App app = app();
+        if (accessToken != null && tokenOwner.equals(app.id) && System.currentTimeMillis() < expiresAt) return accessToken;
+        String refresh = LOGIN.get("refresh-token", app.id);
         if (refresh == null) throw new AccessRequiredException(Texts.get("sheet.sign.in"));
-        token(Map.of("grant_type", "refresh_token", "refresh_token", refresh));
+        token(app, Map.of("grant_type", "refresh_token", "refresh_token", refresh));
         return accessToken;
     }
 
-    private synchronized JsonObject token(Map<String, String> grant) throws IOException {
+    private synchronized JsonObject token(App app, Map<String, String> grant) throws IOException {
         Map<String, String> form = new LinkedHashMap<>(grant);
-        form.put("client_id", AiSettings.getInstance().getState().googleClientId.strip());
-        String secret = PasswordSafe.getInstance().getPassword(key("client-secret"));
-        if (secret != null && !secret.isBlank()) form.put("client_secret", secret);
-        Response response = HttpRequests.post(endpoints.token, "application/x-www-form-urlencoded")
-                .throwStatusCodeException(false).gzip(false).connect(request -> {
-                    request.write(form(form));
-                    return read(request);
-                });
-        if (response.status != 200) {
+        form.put("client_id", app.id);
+        if (!app.secret.isBlank()) form.put("client_secret", app.secret);
+        Response response = ApiRequest.send(HttpRequests.post(endpoints.token, "application/x-www-form-urlencoded"), null, ApiRequest.form(form));
+        if (response.status() != 200) {
             String detail = error(response);
             if (detail.contains("invalid_grant")) {
                 signOut();
@@ -213,27 +255,18 @@ public final class GoogleClient {
             }
             throw new IOException(Texts.get("sheet.failed", detail));
         }
-        JsonObject token = json(response.body);
+        JsonObject token = json(response);
+        tokenOwner = app.id;
         accessToken = token.get("access_token").getAsString();
         // 요청하는 도중에 만료되지 않도록 1분 일찍 새로 받는다
         expiresAt = System.currentTimeMillis() + (token.get("expires_in").getAsLong() - 60) * 1000;
         return token;
     }
 
-    private static Response read(HttpRequests.Request request) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) request.getConnection();
-        int status = connection.getResponseCode();
-        if (status < 400) return new Response(status, request.readString());
-        // 오류의 본문은 따로 읽어야 한다
-        try (InputStream body = connection.getErrorStream()) {
-            return new Response(status, body == null ? "" : new String(body.readAllBytes(), StandardCharsets.UTF_8));
-        }
-    }
-
-    private static JsonObject json(String body) throws IOException {
+    private static JsonObject json(Response response) throws IOException {
         try {
-            return JsonParser.parseString(body).getAsJsonObject();
-        } catch (JsonParseException | IllegalStateException e) {
+            return response.json();
+        } catch (IOException e) {
             throw new IOException(Texts.get("sheet.failed", e.getMessage()), e);
         }
     }
@@ -241,10 +274,10 @@ public final class GoogleClient {
     /** 로그인 오류는 error가 문자열이고, 시트 오류는 error.message에 설명이 있다. */
     private static String error(Response response) {
         try {
-            var error = JsonParser.parseString(response.body).getAsJsonObject().get("error");
-            return response.status + " " + (error.isJsonObject() ? error.getAsJsonObject().get("message") : error).getAsString();
+            var error = JsonParser.parseString(response.body()).getAsJsonObject().get("error");
+            return response.status() + " " + (error.isJsonObject() ? error.getAsJsonObject().get("message") : error).getAsString();
         } catch (RuntimeException e) {
-            return String.valueOf(response.status);
+            return String.valueOf(response.status());
         }
     }
 
@@ -264,14 +297,6 @@ public final class GoogleClient {
 
     private static String base64(byte[] bytes) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    static String encode(String text) {
-        return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
-    }
-
-    private static String form(Map<String, String> values) {
-        return values.entrySet().stream().map(entry -> entry.getKey() + "=" + encode(entry.getValue())).collect(Collectors.joining("&"));
     }
 
     private static Map<String, String> parse(@Nullable String query) {

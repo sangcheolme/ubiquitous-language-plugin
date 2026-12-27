@@ -3,3 +3,4 @@ build/
 .idea/
 .intellijPlatform/
 *.iml
+google-oauth.properties

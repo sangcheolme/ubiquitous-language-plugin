@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.intellij.openapi.options.ShowSettingsUtil;
+import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
@@ -14,6 +15,7 @@ import com.intellij.openapi.util.ThrowableComputable;
 import io.github.ubiquitous.Texts;
 import io.github.ubiquitous.exchange.Sheet;
 import io.github.ubiquitous.settings.AiConfigurable;
+import io.github.ubiquitous.source.ApiRequest;
 import io.github.ubiquitous.source.GlossarySource;
 import io.github.ubiquitous.source.TableChange;
 import org.jetbrains.annotations.Nullable;
@@ -59,8 +61,18 @@ public final class GoogleSheetSource implements GlossarySource {
     }
 
     @Override
+    public void signIn(ProgressIndicator indicator) throws IOException {
+        GoogleClient.getInstance().signIn(indicator);
+    }
+
+    @Override
+    public void signOut() {
+        GoogleClient.getInstance().signOut();
+    }
+
+    @Override
     public @Nullable String connect(Project project, @Nullable String wanted) throws IOException {
-        if (!GoogleClient.configured()) {
+        if (!GoogleClient.getInstance().configured()) {
             if (Messages.showOkCancelDialog(project, Texts.get("sheet.setup"), name(), Texts.get("settings.open"),
                     Texts.get("panel.cancel"), Messages.getInformationIcon()) == Messages.OK) {
                 ShowSettingsUtil.getInstance().showSettingsDialog(project, AiConfigurable.class);
@@ -87,11 +99,11 @@ public final class GoogleSheetSource implements GlossarySource {
 
     @Override
     public Table read(String location) throws IOException {
-        String id = GoogleClient.encode(spreadsheet(location));
+        String id = ApiRequest.encode(spreadsheet(location));
         // 탭 이름은 바뀔 수 있으므로 번호로 찾는다
         Tab tab = tabs(spreadsheet(location)).stream().filter(other -> other.id == tabId(location)).findFirst()
                 .orElseThrow(() -> new IOException(Texts.get("sheet.no.tab")));
-        JsonObject answer = GoogleClient.getInstance().get(id + "/values/" + GoogleClient.encode("'" + tab.title.replace("'", "''") + "'"));
+        JsonObject answer = GoogleClient.getInstance().get(id + "/values/" + ApiRequest.encode("'" + tab.title.replace("'", "''") + "'"));
         List<List<String>> all = new ArrayList<>();
         for (JsonElement row : array(answer, "values")) {
             List<String> cells = new ArrayList<>();
@@ -145,7 +157,7 @@ public final class GoogleSheetSource implements GlossarySource {
             requests.add(request("deleteDimension", object("range", object("sheetId", tab, "dimension", "ROWS",
                     "startIndex", line, "endIndex", line + 1))));
         }
-        GoogleClient.getInstance().post(GoogleClient.encode(spreadsheet(location)) + ":batchUpdate", object("requests", requests));
+        GoogleClient.getInstance().post(ApiRequest.encode(spreadsheet(location)) + ":batchUpdate", object("requests", requests));
     }
 
     private static JsonObject update(int tab, int row, int column, String value) {
@@ -179,8 +191,8 @@ public final class GoogleSheetSource implements GlossarySource {
     }
 
     private static List<Tab> tabs(String spreadsheetId) throws IOException {
-        JsonObject answer = GoogleClient.getInstance().get(GoogleClient.encode(spreadsheetId)
-                + "?fields=" + GoogleClient.encode("sheets.properties(sheetId,title,sheetType,gridProperties.columnCount)"));
+        JsonObject answer = GoogleClient.getInstance().get(ApiRequest.encode(spreadsheetId)
+                + "?fields=" + ApiRequest.encode("sheets.properties(sheetId,title,sheetType,gridProperties.columnCount)"));
         List<Tab> tabs = new ArrayList<>();
         for (JsonElement sheet : array(answer, "sheets")) {
             JsonObject properties = sheet.getAsJsonObject().getAsJsonObject("properties");
