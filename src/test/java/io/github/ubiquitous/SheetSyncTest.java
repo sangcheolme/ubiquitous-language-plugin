@@ -1,5 +1,7 @@
 package io.github.ubiquitous;
 
+import com.intellij.notification.Notification;
+import com.intellij.notification.Notifications;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.ui.TestDialog;
 import com.intellij.openapi.ui.TestDialogManager;
@@ -44,6 +46,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
     private HttpServer google;
     private volatile String values = SHEET, redirectExtra = "";
     private volatile int sheetStatus = 200, writeStatus = 200;
+    private volatile boolean shifted;
     private volatile boolean refreshFails;
     private Map<String, String> authorization = Map.of();
 
@@ -73,6 +76,8 @@ public class SheetSyncTest extends BasePlatformTestCase {
                 status = sheetStatus;
                 answer = "{\"error\":{\"message\":\"막힘\"}}";
             } else if (path.endsWith(":batchUpdate")) {
+                // 읽고 저장하는 사이에 다른 사람이 행을 넣었다
+                if (shifted) values = values.replace("[\"회원\"", "[\"수료\",\"Completion\"],[\"회원\"");
                 if (writeStatus == 200) values = FakeSheet.apply(values, body);
                 status = writeStatus;
                 answer = "{}";
@@ -213,6 +218,33 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertThrows(IOException.class, () -> service().update(stale, "담당", "운영"));
         assertEquals(before, values);
         assertEquals("Lecture", service().terms().getLast().code());
+    }
+
+    public void test저장하는_사이에_행이_밀리면_알린다() throws Exception {
+        connected();
+        List<String> warnings = new ArrayList<>();
+        getProject().getMessageBus().connect(getTestRootDisposable()).subscribe(Notifications.TOPIC, new Notifications() {
+            @Override
+            public void notify(Notification notification) {
+                warnings.add(notification.getContent());
+            }
+        });
+        service().update(service().terms().getLast(), "담당", "콘텐츠");
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+        assertEquals(List.of(), warnings);
+        shifted = true;
+        service().update(service().terms().getLast(), "담당", "운영");
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.getFirst(), warnings.getFirst().contains("맞는 용어에 저장됐는지"));
+    }
+
+    public void test화면_언어가_달라도_사본은_그대로다() throws Exception {
+        VirtualFile file = connected();
+        String before = VfsUtilCore.loadText(file);
+        AiSettings.getInstance().getState().language = "en";
+        sync();
+        assertEquals(before, VfsUtilCore.loadText(file));
     }
 
     public void test시트에_저장하지_못하면_사본도_바꾸지_않는다() throws Exception {

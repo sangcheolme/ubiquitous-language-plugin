@@ -25,6 +25,7 @@ public class ExternalChangeTest extends HeavyPlatformTestCase {
         Files.writeString(file, "| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n");
         GlossarySettings.getInstance(getProject()).getState().path = file.toString();
         GlossaryService service = GlossaryService.getInstance(getProject());
+        service.refresh(false);
         assertEquals(1, service.terms().size());
 
         Files.writeString(file, "| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n| 강의 | Course |\n");
@@ -39,6 +40,7 @@ public class ExternalChangeTest extends HeavyPlatformTestCase {
         Files.writeString(file, "| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n");
         GlossarySettings.getInstance(getProject()).getState().path = file.toString();
         GlossaryService service = GlossaryService.getInstance(getProject());
+        service.refresh(false);
         assertEquals("Member", service.terms().getFirst().code());
 
         Files.writeString(file, "| 한국어 | 영어 |\n|---|---|\n| 회원 | Customer |\n");

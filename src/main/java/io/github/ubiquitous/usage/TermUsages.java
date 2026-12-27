@@ -46,7 +46,14 @@ public final class TermUsages {
 
     private static final Pattern IDENTIFIER = Pattern.compile("[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*");
     /** 주석에만 나오는 말은 이름에 쓴 것이 아니다. 문자열 안의 //는 주석이 아니므로 문자열을 먼저 읽고 넘어간다. */
-    private static final Pattern COMMENT = Pattern.compile("(\"(?:[^\"\\\\\\n]|\\\\.)*+\"|'(?:[^'\\\\\\n]|\\\\.)*+')|/\\*(?s:.*?)\\*/|//[^\\n]*");
+    private static final String STRING = "(\"(?:[^\"\\\\\\n]|\\\\.)*+\"|'(?:[^'\\\\\\n]|\\\\.)*+')|", BLOCK = "/\\*(?s:.*?)\\*/|";
+    private static final Pattern COMMENT = Pattern.compile(STRING + BLOCK + "//[^\\n]*");
+    /** 언어마다 주석을 시작하는 기호가 다르다. Python의 //는 나눗셈이고, PHP의 #[은 속성이다. */
+    private static final Map<String, Pattern> COMMENTS = Map.of(
+            "py", Pattern.compile(STRING + "#[^\\n]*"),
+            "rb", Pattern.compile(STRING + "#[^\\n]*"),
+            "sql", Pattern.compile(STRING + BLOCK + "--[^\\n]*"),
+            "php", Pattern.compile(STRING + BLOCK + "//[^\\n]*|#(?!\\[)[^\\n]*"));
     /** 코드 이름이 Class나 Package인 용어를 예약어에서 찾지 않는다. */
     private static final Set<String> KEYWORDS = Set.of("abstract", "break", "case", "class", "const", "continue", "default", "do", "else", "enum",
             "extends", "final", "for", "function", "goto", "if", "implements", "import", "in", "interface", "module", "namespace", "new", "object",
@@ -122,7 +129,7 @@ public final class TermUsages {
         Set<String> seen = new HashSet<>();
         Set<Term> used = new HashSet<>();
         ProjectFiles.readCode(project, (file, text) -> {
-            Matcher matcher = IDENTIFIER.matcher(withoutComments(text));
+            Matcher matcher = IDENTIFIER.matcher(withoutComments(text, file.getExtension()));
             while (matcher.find()) if (seen.add(matcher.group()) && !KEYWORDS.contains(matcher.group())) used.addAll(names.in(matcher.group()));
         });
         return terms.stream().filter(term -> !used.contains(term)).toList();
@@ -177,7 +184,7 @@ public final class TermUsages {
         return PARAMETERS.matcher(text.substring(end)).matches() && !TYPE_BEFORE.matcher(text.substring(0, start)).matches();
     }
 
-    static String withoutComments(String text) {
-        return COMMENT.matcher(text).replaceAll(match -> match.group(1) == null ? " " : Matcher.quoteReplacement(match.group(1)));
+    static String withoutComments(String text, String extension) {
+        return COMMENTS.getOrDefault(extension.toLowerCase(), COMMENT).matcher(text).replaceAll(match -> match.group(1) == null ? " " : Matcher.quoteReplacement(match.group(1)));
     }
 }

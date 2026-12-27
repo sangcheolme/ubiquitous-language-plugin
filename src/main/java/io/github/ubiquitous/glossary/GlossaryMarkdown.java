@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -135,17 +136,14 @@ public final class GlossaryMarkdown {
         return tables;
     }
 
-    /** 코드 이름 열이 없으면, 용어가 모두 영어라서 코드 이름을 만들 수 있는 표만 용어 표로 본다. 아직 행이 없는 표도 용어 표다. */
+    /** 코드 이름 열이 없으면, 영어 용어가 있어 코드 이름을 만들 수 있는 표만 용어 표로 본다. 아직 행이 없는 표도 용어 표다. */
     private static boolean isGlossary(List<String> names, String[] lines, int from, int end) {
         if (!names.contains(TERM)) return false;
         if (names.contains(CODE)) return true;
         if (!names.contains(DESCRIPTION)) return false;
-        for (int row = from; row < end; row++) {
-            List<String> cells = cells(lines[row]);
-            int term = names.indexOf(TERM);
-            if (term >= cells.size() || Term.codeOf(cells.get(term)).isEmpty()) return false;
-        }
-        return true;
+        int term = names.indexOf(TERM);
+        return from == end || Arrays.stream(lines, from, end).map(GlossaryMarkdown::cells)
+                .anyMatch(cells -> term < cells.size() && !Term.codeOf(cells.get(term)).isEmpty());
     }
 
     /** 화면에 보여 줄 열 제목. 파일에 적힌 제목을 쓰고, 파일에 없는 열은 기본 제목을 쓴다. */
@@ -194,6 +192,14 @@ public final class GlossaryMarkdown {
             }
         }
         return terms;
+    }
+
+    /** 용어 표에 있지만 용어나 코드 이름을 알 수 없어 {@link #parse}가 뺀 행의 수. 빈 행은 세지 않는다. */
+    public static int unread(String markdown) {
+        String[] lines = lines(markdown);
+        long rows = tables(lines).stream().flatMap(table -> Arrays.stream(lines, table.header + 2, table.end))
+                .filter(line -> cells(line).stream().anyMatch(cell -> !cell.isEmpty())).count();
+        return (int) rows - parse(markdown).size();
     }
 
     /** 모든 용어 표에 있는 열을 합친 목록. 기본 세 열은 표에 없어도 넣는다. */
@@ -269,8 +275,17 @@ public final class GlossaryMarkdown {
     }
 
     /** 여러 용어를 한꺼번에 고치고 추가한다. 값을 적을 표에 열이 없으면 먼저 더한다. */
-    public static String merge(String markdown, List<Edit> edits, List<Term> newTerms) {
-        List<Table> tables = tables(lines(markdown));
+    public static String merge(String markdown, List<Edit> changes, List<Term> newTerms) {
+        String[] lines = lines(markdown);
+        List<Table> tables = tables(lines);
+        List<Edit> edits = new ArrayList<>(changes);
+        for (Edit edit : changes) {
+            // 영어 용어로 만들던 코드 이름을 더는 만들 수 없으면 쓰던 이름을 적어 둔다
+            Table table = tableAt(tables, edit.line);
+            if (!edit.column.equals(TERM) || table.index(CODE) >= 0 || !Term.codeOf(edit.value).isEmpty()
+                    || changes.stream().anyMatch(other -> other.line == edit.line && other.column.equals(CODE))) continue;
+            edits.add(new Edit(edit.line, CODE, Term.codeOf(cells(lines[edit.line]).get(table.index(TERM)))));
+        }
         Set<String> missing = new LinkedHashSet<>();
         for (Edit edit : edits) if (tableAt(tables, edit.line).index(edit.column) < 0) missing.add(edit.column);
         List<String> target = tables.isEmpty() ? newColumns() : tables.getFirst().names;

@@ -1,3 +1,4 @@
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel
 
@@ -8,6 +9,10 @@ plugins {
 
 group = "io.github.ubiquitous"
 version = "0.18.0"
+
+// 이 경로에 IDE가 없는 컴퓨터와 CI에서는 ideVersion을 내려받는다
+val localIde = providers.gradleProperty("localIdePath").filter { file(it).exists() }
+val ideVersion = providers.gradleProperty("ideVersion")
 
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(25) }
@@ -20,7 +25,7 @@ repositories {
 
 dependencies {
     intellijPlatform {
-        local(providers.gradleProperty("localIdePath"))
+        if (localIde.isPresent) local(localIde) else intellijIdea(ideVersion)
         bundledPlugin("com.intellij.mcpServer")
         bundledPlugin("com.intellij.platform.vcs")
         bundledModule("intellij.platform.vcs.core")
@@ -41,9 +46,8 @@ dependencies {
 intellijPlatform {
     buildSearchableOptions = false
     pluginVerification {
-        // Rename 목록의 표시(RenameMarks)가 내부 API를 쓴다. 보고서에는 남기고 실패로 처리하지 않는다. 마켓 공개 전에 다시 정한다
-        failureLevel = FailureLevel.ALL - FailureLevel.INTERNAL_API_USAGES
-        ides { local(providers.gradleProperty("localIdePath")) }
+        failureLevel = FailureLevel.ALL
+        ides { if (localIde.isPresent) local(localIde) else create(IntelliJPlatformType.IntellijIdea, ideVersion) }
     }
     pluginConfiguration {
         ideaVersion {

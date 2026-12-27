@@ -42,10 +42,14 @@ public record SourceLink(String sourceId, String location, String hash) {
     /** 용어 표를 원본의 내용으로 바꾼다. 표가 아닌 글은 그대로 둔다. rows의 첫 행은 머리글이다. */
     public static String pull(String markdown, GlossarySource source, String location, List<List<String>> rows) {
         String plain = remove(markdown);
+        // 팀원마다 화면 언어가 달라도 파일이 바뀌지 않게, 같은 원본이면 적혀 있는 안내를 그대로 둔다
+        Matcher intro = INTRO.matcher(markdown);
+        String notice = intro.find() && intro.group(1).equals(source.id()) && intro.group(2).equals(location) && intro.group(4) != null
+                ? intro.group(4) : "> " + Texts.get("source.notice", source.name(), source.url(location)) + "\n";
         // 해시는 표만으로 계산하므로 안내를 넣기 전에 구할 수 있다
         String hash = GlossaryMarkdown.hash(GlossaryMarkdown.replaceTables(plain, "", rows));
         return GlossaryMarkdown.replaceTables(plain, "<!-- ubiquitous-language source=" + source.id() + " location=" + location
-                + " hash=" + hash + " -->\n> " + Texts.get("source.notice", source.name(), source.url(location)) + "\n\n", rows);
+                + " hash=" + hash + " -->\n" + notice + "\n", rows);
     }
 
     /** 연결을 끊으면 파일이 다시 원본이 된다. */

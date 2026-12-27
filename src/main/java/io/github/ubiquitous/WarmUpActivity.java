@@ -15,10 +15,10 @@ public final class WarmUpActivity implements ProjectActivity {
 
     @Override
     public Object execute(@NotNull Project project, @NotNull Continuation<? super Unit> continuation) {
-        if (!ApplicationManager.getApplication().isUnitTestMode()
-                && ReadAction.computeBlocking(() -> GlossaryService.getInstance(project).findFile()) != null) {
-            AiClient.warmUp();
-        }
+        if (ApplicationManager.getApplication().isUnitTestMode()) return Unit.INSTANCE;
+        GlossaryService glossary = GlossaryService.getInstance(project);
+        glossary.refresh(false);
+        if (ReadAction.computeBlocking(glossary::findFile) != null) AiClient.warmUp();
         return Unit.INSTANCE;
     }
 }

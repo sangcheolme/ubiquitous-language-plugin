@@ -1,5 +1,6 @@
 package io.github.ubiquitous.action;
 
+import io.github.ubiquitous.ProjectFiles;
 import io.github.ubiquitous.Texts;
 import com.intellij.execution.ExecutionException;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
@@ -69,6 +70,10 @@ public final class SuggestNamesAction extends AnAction {
         PsiElement element = NamingTarget.findElement(editor);
         if (element != null && !element.isWritable()) {
             notify(project, Texts.get("suggest.readonly"), NotificationType.WARNING);
+            return;
+        }
+        if (ProjectFiles.isSecret(NamingTarget.contextFile(file, element).getName())) {
+            notify(project, Texts.get("suggest.secret"), NotificationType.WARNING);
             return;
         }
         String intent = "";

@@ -209,6 +209,30 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(List.of("loadParty", "findParty"), shown.subList(shown.size() - 2, shown.size()));
     }
 
+    public void testRename_목록에서_우리가_더한_이름만_출처를_표시한다() throws Exception {
+        TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
+        myFixture.addFileToProject("glossary.md", """
+                | 용어 | 코드 |
+                |---|---|
+                | Customer | Party |
+                """);
+        myFixture.configureByText("A.java", "class A { Object find<caret>Customer() { return customer; } String customer; Object b() { return findCustomer(); } }");
+        target("").remember(List.of("loadParty"));
+        myFixture.performEditorAction("RenameElement");
+        LookupImpl lookup = (LookupImpl) myFixture.getLookup();
+        List<String> marks = lookup.getItems().stream().map(item -> {
+            var shown = com.intellij.codeInsight.lookup.LookupElementPresentation.renderElement(item);
+            assertEquals(shown.getTypeText() != null, shown.getIcon() != null);
+            return shown.getItemText() + ":" + shown.getTypeText();
+        }).toList();
+        assertEquals(List.of("customer:null", "loadParty:AI 추천", "findParty:용어 사전"), marks);
+        // 표시를 붙여도 고르면 사용처까지 바뀐다
+        lookup.setCurrentItem(lookup.getItems().getLast());
+        lookup.finishLookup('\n');
+        waitUntil(() -> TemplateManagerImpl.getTemplateState(myFixture.getEditor()) == null);
+        myFixture.checkResult("class A { Object findParty() { return customer; } String customer; Object b() { return findParty(); } }");
+    }
+
     public void testRename_목록에_AI_추천이_뒤늦게_채워지고_고르면_바뀐다() throws Exception {
         LookupImpl lookup = renameWithAi(true);
         assertTrue(lookup.isCalculating());

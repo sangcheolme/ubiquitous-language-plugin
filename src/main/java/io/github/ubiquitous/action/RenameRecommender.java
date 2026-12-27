@@ -1,14 +1,11 @@
 package io.github.ubiquitous.action;
 
+import io.github.ubiquitous.ProjectFiles;
 import io.github.ubiquitous.Texts;
 import com.intellij.codeInsight.completion.PlainPrefixMatcher;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
-import com.intellij.codeInsight.lookup.LookupEvent;
-import com.intellij.codeInsight.lookup.LookupListener;
 import com.intellij.codeInsight.lookup.impl.LookupImpl;
-import com.intellij.codeInsight.template.impl.TemplateManagerImpl;
-import com.intellij.codeInsight.template.impl.TemplateState;
 import com.intellij.execution.ExecutionException;
 import com.intellij.notification.NotificationAction;
 import com.intellij.notification.NotificationGroupManager;
@@ -22,7 +19,6 @@ import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.Key;
-import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiNamedElement;
 import io.github.ubiquitous.ai.AiClient;
@@ -64,7 +60,8 @@ public final class RenameRecommender {
         if (!isRelevant(project)) return null;
         if (!AiSettings.getInstance().getState().renameAi) return lookup -> ask(project);
         if (!(element instanceof PsiNamedElement named) || named.getName() == null
-                || element.getContainingFile() == null || !element.isWritable()) return null;
+                || element.getContainingFile() == null || !element.isWritable()
+                || ProjectFiles.isSecret(element.getContainingFile().getName())) return null;
         NamingTarget target = NamingTarget.ofRename(named);
         return lookup -> start(project, lookup, target);
     }
@@ -119,17 +116,7 @@ public final class RenameRecommender {
             lookup.addItem(item, new PlainPrefixMatcher(""));
         }
         message(lookup, added.isEmpty() ? Texts.get("rename.empty") : Texts.get("rename.done"));
-        lookup.addLookupListener(new LookupListener() {
-            @Override
-            public void itemSelected(@NotNull LookupEvent event) {
-                // 처음부터 있던 항목은 IDE가 처리한다. 나중에 더한 항목은 여기서 Rename을 끝낸다
-                if (!added.contains(event.getItem())) return;
-                TemplateState state = TemplateManagerImpl.getTemplateState(lookup.getEditor());
-                if (state == null || state.isFinished()) return;
-                PsiDocumentManager.getInstance(lookup.getProject()).commitAllDocuments();
-                state.considerNextTabOnLookupItemSelected(event.getItem());
-            }
-        });
+        RenameMarks.finishOnSelect(lookup, added);
         lookup.refreshUi(false, false);
     }
 

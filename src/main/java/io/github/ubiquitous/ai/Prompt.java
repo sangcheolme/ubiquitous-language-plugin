@@ -98,7 +98,8 @@ final class Prompt {
             - Do not rename packages or folders. Do not touch code unrelated to the term.
             - Do not rename files yourself. List them in renames. file is the path relative to the current folder, name is the new file name with its extension.
               Always list a file whose name must match its class, as in Java.
-            - List places you left on purpose in skipped, one entry per file. reason is one sentence in {language}. Use an empty array if there are none.
+            - List places you left on purpose in skipped, one entry per line. text is the whole line as it now stands in the file, or the file name if you kept that.
+              For a file you did not change at all, such as a migration, add a single entry with an empty text. reason is one sentence in {language}. Use an empty array if there are none.
             - Before you finish, search for the old term again and make sure nothing was missed in the files to edit.
             """;
 
@@ -112,7 +113,7 @@ final class Prompt {
             + "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"file\",\"name\"],\"properties\":"
             + "{\"file\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"}}}},"
             + "\"skipped\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,"
-            + "\"required\":[\"file\",\"reason\"],\"properties\":{\"file\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}}}}}}";
+            + "\"required\":[\"file\",\"text\",\"reason\"],\"properties\":{\"file\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}}}}}}";
 
     private static final String DISCOVER_RULES = """
             You draft the ubiquitous language glossary of a software project from names and comments found in its code.
