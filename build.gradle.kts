@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "io.github.ubiquitous"
-version = "0.17.1"
+version = "0.17.0"
 
 // 이 경로에 IDE가 없는 컴퓨터와 CI에서는 ideVersion을 내려받는다
 val localIde = providers.gradleProperty("localIdePath").filter { file(it).exists() }
