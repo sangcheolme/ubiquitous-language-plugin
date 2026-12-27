@@ -1,7 +1,7 @@
 package io.github.ubiquitous.discover;
 
+import io.github.ubiquitous.Notices;
 import com.intellij.execution.ExecutionException;
-import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.progress.ProgressIndicator;
@@ -27,6 +27,7 @@ import java.awt.BorderLayout;
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /** 프로젝트의 코드에서 용어를 찾아 사전 초안을 만든다. 후보를 모으고, 보낼 내용을 확인받고, AI의 초안에서 사용자가 고른다. */
@@ -76,8 +77,8 @@ public final class TermDiscovery {
     static Set<String> known(List<Term> terms) {
         Set<String> known = new HashSet<>();
         for (Term term : terms) {
-            known.add(term.code().toLowerCase());
-            if (!term.abbreviation().isEmpty()) known.add(term.abbreviation().toLowerCase());
+            known.add(term.code().toLowerCase(Locale.ROOT));
+            if (!term.abbreviation().isEmpty()) known.add(term.abbreviation().toLowerCase(Locale.ROOT));
         }
         return known;
     }
@@ -154,8 +155,7 @@ public final class TermDiscovery {
     }
 
     private static void inform(Project project, String message, NotificationType type) {
-        ApplicationManager.getApplication().invokeLater(() -> NotificationGroupManager.getInstance()
-                .getNotificationGroup("Ubiquitous Language").createNotification(message, type).notify(project), project.getDisposed());
+        ApplicationManager.getApplication().invokeLater(() -> Notices.create(message, type).notify(project), project.getDisposed());
     }
 
     /** 고른 용어를 사전에 저장한다. 그사이 추가된 용어와 겹치면 저장하지 않는다. */
@@ -163,9 +163,9 @@ public final class TermDiscovery {
         GlossaryService glossary = GlossaryService.getInstance(project);
         glossary.refresh(false);
         Set<String> words = new HashSet<>(), codes = known(glossary.terms());
-        for (Term term : glossary.terms()) words.add(term.word().toLowerCase());
+        for (Term term : glossary.terms()) words.add(term.word().toLowerCase(Locale.ROOT));
         for (Term term : selected) {
-            if (!words.add(term.word().toLowerCase()) | !codes.add(term.code().toLowerCase())) {
+            if (!words.add(term.word().toLowerCase(Locale.ROOT)) | !codes.add(term.code().toLowerCase(Locale.ROOT))) {
                 throw new IOException(Texts.get("discover.duplicate", term.word(), term.code()));
             }
         }

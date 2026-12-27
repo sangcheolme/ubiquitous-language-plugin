@@ -8,6 +8,7 @@ import io.github.ubiquitous.glossary.Term;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
@@ -86,14 +87,14 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
 
         Set<String> known = new HashSet<>();
         for (Term term : glossary) {
-            known.add(term.word().toLowerCase());
-            known.add(term.code().toLowerCase());
+            known.add(term.word().toLowerCase(Locale.ROOT));
+            known.add(term.code().toLowerCase(Locale.ROOT));
         }
         List<NewTerm> newTerms = new ArrayList<>();
         for (NewTerm term : raw.newTerms == null ? List.<NewTerm>of() : raw.newTerms) {
             if (term == null || blank(term.word) || blank(term.code)) continue;
             // 영어로 적은 용어는 두 표기가 같을 수 있으므로 둘 다 확인한 뒤에 기억한다
-            String word = term.word.toLowerCase(), code = term.code.toLowerCase();
+            String word = term.word.toLowerCase(Locale.ROOT), code = term.code.toLowerCase(Locale.ROOT);
             if (!known.contains(word) && !known.contains(code)) {
                 known.add(word);
                 known.add(code);

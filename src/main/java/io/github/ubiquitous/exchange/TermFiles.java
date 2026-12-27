@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** 확장자에 맞는 형식으로 표를 읽고 쓴다. */
 public final class TermFiles {
@@ -27,6 +28,7 @@ public final class TermFiles {
             case "xlsx" -> Xlsx.read(bytes);
             case "csv", "tsv" -> {
                 List<List<String>> rows = parseCsv(decode(bytes));
+                rows.forEach(row -> row.replaceAll(TermFiles::unguard));
                 yield rows.isEmpty() ? List.of() : List.of(new Sheet(file.getFileName().toString(), rows));
             }
             default -> throw new IOException(Texts.get("file.type.read"));
@@ -44,7 +46,7 @@ public final class TermFiles {
 
     private static String extension(Path file) {
         String name = file.getFileName().toString();
-        return name.substring(name.lastIndexOf('.') + 1).toLowerCase();
+        return name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
     }
 
     /** 한국어 Windows의 엑셀은 CSV를 MS949로 저장하므로, UTF-8로 읽을 수 없으면 MS949로 읽는다. */
@@ -113,10 +115,22 @@ public final class TermFiles {
         return best;
     }
 
+    /**
+     * 엑셀은 =, +, -, @로 시작하는 칸을 수식으로 실행한다. 앞에 '를 붙여 글자로 보이게 하고, 다시 읽을 때 {@link #unguard}로 뗀다.
+     * 원래 '로 시작하던 값도 하나를 더 붙여 구별한다.
+     */
+    private static String guard(String cell) {
+        return cell.matches("(?s)'*[=+\\-@\t\r].*") ? "'" + cell : cell;
+    }
+
+    private static String unguard(String cell) {
+        return cell.matches("(?s)'+[=+\\-@\t\r].*") ? cell.substring(1) : cell;
+    }
+
     static String formatCsv(List<List<String>> rows) {
         StringBuilder text = new StringBuilder();
         for (List<String> row : rows) {
-            text.append(String.join(",", row.stream().map(cell -> cell.matches("(?s).*[\",\\n\\r].*|\\s.*|.*\\s")
+            text.append(String.join(",", row.stream().map(TermFiles::guard).map(cell -> cell.matches("(?s).*[\",\\n\\r].*|\\s.*|.*\\s")
                     ? "\"" + cell.replace("\"", "\"\"") + "\"" : cell).toList())).append("\r\n");
         }
         return text.toString();

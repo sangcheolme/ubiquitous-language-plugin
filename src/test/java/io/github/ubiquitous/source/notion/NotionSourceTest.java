@@ -293,6 +293,28 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals(before, VfsUtilCore.loadText(file));
     }
 
+    public void test예상하지_못한_오류에도_되돌린다() {
+        List<String> done = new ArrayList<>();
+        assertThrows(IllegalStateException.class, () -> NotionSource.run(List.of(
+                new NotionSource.Step(() -> done.add("저장"), () -> done.add("되돌림")),
+                new NotionSource.Step(() -> {
+                    throw new IllegalStateException();
+                }, () -> done.add("실행하지 않은 것")))));
+        assertEquals(List.of("저장", "되돌림"), done);
+    }
+
+    public void test토큰에_다른_글자가_섞여도_토큰을_보여_주지_않는다() {
+        try {
+            NotionClient.getInstance().signIn("ntn_비밀", null);
+            fail();
+        } catch (IOException e) {
+            assertTrue(e.getClass().getSimpleName().equals("AccessRequiredException"));
+            java.io.StringWriter text = new java.io.StringWriter();
+            e.printStackTrace(new java.io.PrintWriter(text));
+            assertFalse(text.toString(), text.toString().contains("비밀"));
+        }
+    }
+
     public void test되돌리지도_못하면_알리고_사본을_지금의_내용과_맞춘다() {
         connected();
         failFrom = 2;

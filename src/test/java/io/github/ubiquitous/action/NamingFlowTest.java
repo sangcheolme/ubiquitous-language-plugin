@@ -172,6 +172,13 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                 echo '{"type":"result","structured_output":{"names":["enroll"]}}'
                 """.formatted(used));
         AiClient.warmUp();
+        assertFalse("동의하기 전에는 켜지 않는다", Files.exists(used));
+        settings.agree();
+        settings.standby = false;
+        AiClient.warmUp();
+        assertFalse(Files.exists(used));
+        settings.standby = true;
+        AiClient.warmUp();
         for (int i = 0; i < 50 && !Files.exists(used); i++) Thread.sleep(100);
         assertTrue(Files.exists(used));
         assertEquals("enroll", names().suggestion().names().getFirst().name());
@@ -268,7 +275,47 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(1, asked.size());
         ((com.intellij.notification.NotificationAction) asked.getFirst().getActions().getFirst())
                 .actionPerformed(com.intellij.testFramework.TestActionEvent.createTestEvent(), asked.getFirst());
-        assertTrue(AiSettings.getInstance().getState().renameAi);
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        assertTrue(settings.renameAi && settings.agreed());
+        // 다른 AI로 바꾸면 그곳으로 보내도 되는지 다시 묻는다
+        settings.provider = Provider.CODEX;
+        assertFalse(settings.agreed());
+    }
+
+    public void test코드를_처음_보내기_전에_묻는다() {
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        List<String> asked = new java.util.ArrayList<>();
+        int[] answer = {com.intellij.openapi.ui.Messages.NO};
+        com.intellij.openapi.ui.TestDialogManager.setTestDialog(message -> {
+            asked.add(message);
+            return answer[0];
+        });
+        try {
+            assertFalse(SuggestNamesAction.agreed(getProject()));
+            answer[0] = com.intellij.openapi.ui.Messages.YES;
+            assertTrue(SuggestNamesAction.agreed(getProject()));
+            assertTrue(SuggestNamesAction.agreed(getProject()));
+            assertEquals(2, asked.size());
+            assertTrue(asked.getFirst(), asked.getFirst().contains("Claude Code") && asked.getFirst().contains("2,000자"));
+            settings.provider = Provider.CODEX;
+            assertTrue(SuggestNamesAction.agreed(getProject()));
+            assertEquals(3, asked.size());
+        } finally {
+            com.intellij.openapi.ui.TestDialogManager.setTestDialog(com.intellij.openapi.ui.TestDialog.DEFAULT);
+        }
+    }
+
+    public void test설정을_다시_읽어도_동의가_남는다() {
+        AiSettings.Data data = new AiSettings.Data();
+        data.provider = Provider.CODEX;
+        data.agree();
+        AiSettings.Data copy = com.intellij.util.xmlb.XmlSerializer.deserialize(com.intellij.util.xmlb.XmlSerializer.serialize(data), AiSettings.Data.class);
+        assertTrue(copy.agreed());
+        // 0.20 이전에 Rename을 켜 둔 사람에게는 다시 묻지 않는다
+        AiSettings.Data old = new AiSettings.Data();
+        old.renameAi = true;
+        AiSettings.getInstance().loadState(old);
+        assertTrue(AiSettings.getInstance().getState().agreed());
     }
 
     public void test클래스_Rename에도_AI_추천이_나온다() throws Exception {
@@ -317,6 +364,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CLAUDE;
         settings.renameAi = enabled;
+        if (enabled) settings.agree();
         settings.claudePath = script("""
                 read -r line; sleep 0.3
                 echo '{"type":"result","structured_output":{"names":["process","enroll"]}}'
@@ -346,6 +394,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CLAUDE;
         settings.claudePath = "";
+        settings.agree();
         AiClient.warmUp();
         Thread.sleep(2500);
         long start = System.nanoTime();
@@ -480,6 +529,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     public void test실제_Claude_계정으로_큰_사전을_쓴다() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
         AiSettings.getInstance().getState().provider = Provider.CLAUDE;
+        AiSettings.getInstance().getState().agree();
         Glossary large = new Glossary(io.github.ubiquitous.GlossarySearchTest.large(10_000));
         String[][] cases = {
                 {"// 회원이 강의를 신청한다", "do<caret>It(long memberId)", "enroll"},
@@ -542,7 +592,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
 
     private String script(String body) throws Exception {
         Path script = Files.createTempFile("fake-ai", ".sh");
-        Files.writeString(script, "#!/bin/sh\n[ -n \"$ANTHROPIC_API_KEY$CODEX_API_KEY\" ] && exit 9\n" + body);
+        Files.writeString(script, "#!/bin/sh\n" + body);
         assertTrue(script.toFile().setExecutable(true));
         script.toFile().deleteOnExit();
         return script.toString();

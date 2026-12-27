@@ -52,6 +52,16 @@ public final class GoogleSheetSource implements GlossarySource {
     }
 
     @Override
+    public boolean experimental() {
+        return true;
+    }
+
+    @Override
+    public boolean accepts(String location) {
+        return location.matches("[A-Za-z0-9_-]+/\\d{1,10}") && Long.parseLong(location.substring(location.lastIndexOf('/') + 1)) <= Integer.MAX_VALUE;
+    }
+
+    @Override
     public String url(String location) {
         return "https://docs.google.com/spreadsheets/d/" + spreadsheet(location) + "/edit#gid=" + tabId(location);
     }

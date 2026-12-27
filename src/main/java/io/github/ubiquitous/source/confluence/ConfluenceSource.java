@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
@@ -66,6 +67,16 @@ public final class ConfluenceSource implements GlossarySource {
     @Override
     public String name() {
         return "Confluence";
+    }
+
+    @Override
+    public boolean experimental() {
+        return true;
+    }
+
+    @Override
+    public boolean accepts(String location) {
+        return location.matches("[a-z0-9-]+\\.atlassian\\.net/\\d+/[A-Za-z0-9-]+");
     }
 
     @Override
@@ -127,7 +138,7 @@ public final class ConfluenceSource implements GlossarySource {
     private static String site(String address) throws AccessRequiredException {
         Matcher matcher = SITE.matcher(address.strip());
         if (!matcher.matches()) throw new AccessRequiredException(Texts.get("confluence.bad.site"));
-        return matcher.group(1).toLowerCase();
+        return matcher.group(1).toLowerCase(Locale.ROOT);
     }
 
     @Override

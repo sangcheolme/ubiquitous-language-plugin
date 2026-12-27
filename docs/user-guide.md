@@ -1,246 +1,212 @@
-# Ubiquitous Language 사용 안내
+# Ubiquitous Language User Guide
 
-팀이 합의한 용어 사전을 기준으로 클래스, 메서드, 필드의 이름을 추천하는 JetBrains IDE 플러그인입니다.
-사전에 `회원 = Member`라고 적어 두면 누가 이름을 짓든 `User`나 `Customer`가 아니라 `Member`가 나옵니다.
+[한국어](user-guide.ko.md)
 
-- [시작하기](#시작하기)
-- [이름 추천받기](#이름-추천받기)
-- [용어 사전 관리하기](#용어-사전-관리하기)
-- [용어 사전 파일 형식](#용어-사전-파일-형식)
-- [팀과 함께 쓰기](#팀과-함께-쓰기)
-- [코딩 에이전트와 함께 쓰기](#코딩-에이전트와-함께-쓰기)
-- [AI로 보내는 내용](#ai로-보내는-내용)
-- [문제 해결](#문제-해결)
+Ubiquitous Language suggests names for classes, methods and fields from a glossary your team agrees on.
+If the glossary says `Customer = Party`, everyone gets `Party`, not `Client` or `Account`.
 
-## 시작하기
+- [Get started](#get-started)
+- [Get name suggestions](#get-name-suggestions)
+- [Manage the glossary](#manage-the-glossary)
+- [Glossary file format](#glossary-file-format)
+- [Work as a team](#work-as-a-team)
+- [Use it with coding agents](#use-it-with-coding-agents)
+- [What is sent to AI](#what-is-sent-to-ai)
+- [Troubleshooting](#troubleshooting)
 
-**필요한 것**
+## Get started
 
-- 2026.3 이상의 JetBrains IDE
-- 터미널에서 로그인한 Claude Code 또는 Codex CLI. API 키는 필요 없고, 로그인한 계정의 사용량을 씁니다.
+**What you need**
 
-AI 없이도 용어 관리, 용어 뜻 보기, 쓰인 코드 찾기, `Rename`의 사전 후보는 쓸 수 있습니다.
+- A JetBrains IDE, version 2026.3 or later
+- For AI features, the Claude Code or Codex CLI signed in from your terminal. Requests use your account's allowance. If an API key is set in an environment variable, the CLI may use that key and API charges may apply. The settings page tells you when this is the case.
 
-**설치**
+Managing terms, looking up meanings, finding usages and the glossary names in **Rename** work without AI.
 
-1. 플러그인 zip 파일을 준비합니다. 저장소에서 `./gradlew buildPlugin`을 실행하면 `build/distributions`에 생깁니다.
-2. `Settings > Plugins`의 톱니바퀴에서 `Install Plugin from Disk...`를 눌러 zip 파일을 고릅니다.
-3. Codex를 쓴다면 `Settings > Tools > Ubiquitous Language`의 `사용할 AI`에서 바꿉니다. 기본은 Claude Code입니다.
+**Create your first glossary**
 
-**첫 용어 사전 만들기**
+Open the **Glossary** window on the right side of the IDE and choose what fits.
 
-IDE 오른쪽의 `용어 사전` 창을 열고 상황에 맞는 방법을 고릅니다.
-
-| 상황 | 방법 |
+| Your situation | What to do |
 | --- | --- |
-| 이미 코드가 많다 | `프로젝트에서 용어 찾기`로 AI가 쓴 초안을 받아 필요한 용어만 고릅니다. |
-| 엑셀이나 CSV로 정리해 두었다 | `파일에서 가져오기`로 옮깁니다. |
-| 구글 시트에서 관리한다 | [구글 시트를 원본으로 연결](#구글-시트를-원본으로-쓰기)합니다. |
-| Confluence나 노션에서 관리한다 | [Confluence](#confluence를-원본으로-쓰기)나 [노션](#노션을-원본으로-쓰기)을 원본으로 연결합니다. |
-| 처음부터 만든다 | `용어 추가`로 하나씩 적습니다. |
+| The project already has code | **Find Terms in Project** drafts terms with AI. You keep the ones you need. |
+| Terms are in Excel or CSV | **Import from File** |
+| Terms are in Notion | [Link the Notion database](#use-notion-as-the-source) |
+| You are starting from nothing | **Add Term** |
 
-용어를 처음 추가하면 프로젝트 루트에 `glossary.md`가 생깁니다. 이 파일을 커밋하면 팀이 같은 사전을 씁니다.
+The first term you add creates `glossary.md` in the project root. Commit the file to share the glossary with your team.
 
-## 이름 추천받기
+To use Codex instead of Claude Code, change the AI in **Settings > Tools > Ubiquitous Language**.
 
-`⌥⇧U`(Windows, Linux는 `Alt+Shift+U`)를 누르거나, 편집기에서 우클릭하고 `용어 사전으로 이름 추천`을 고릅니다.
+## Get name suggestions
 
-| 커서의 위치 | 결과 |
+Press `Alt+Shift+U` (`⌥⇧U` on macOS), or right-click in the editor and choose **Suggest Names from Glossary**. The NetBeans keymap already uses this shortcut, so assign another one there.
+
+The first time, the plugin shows what it sends and to which AI, and asks for your agreement. It asks again if you switch to another AI.
+
+| Where the caret is | Result |
 | --- | --- |
-| 이름 위 | 이름을 고르면 선언과 사용처를 함께 바꿉니다. |
-| `회원이 강의를 신청하는 메서드`처럼 설명을 선택한 상태 | 선택한 글을 고른 이름으로 바꿉니다. |
-| 빈 자리 | 설명을 입력하면 그 자리에 이름을 넣습니다. |
+| On a name | The name you choose replaces the declaration and all usages. |
+| On selected text such as `cancels an order that has not shipped` | The text is replaced with the name. |
+| On an empty spot | You type a description, and the name is inserted. |
 
-추천 창에는 이름이 먼저 나오고, 이유와 새 용어 제안은 조금 뒤에 채워집니다. 기다리지 않고 바로 이름을 골라도 됩니다.
+Names appear first. Reasons and proposed terms follow a moment later, and you can choose a name without waiting for them.
 
-사전에 없는 개념은 창 아래쪽에 나옵니다. 셀을 눌러 다듬은 뒤 `사전에 추가`를 누르면 저장됩니다. **이름을 적용해도 용어가 저절로 추가되지는 않습니다.**
+Concepts missing from the glossary are listed at the bottom. Edit them if needed and click **Add to Glossary**. **Applying a name does not add terms.**
 
-### Rename(⇧F6)에서 고르기
+### Choose in Rename
 
-평소처럼 `Rename`을 실행하면 IDE의 제안 아래에 사전으로 만든 후보가 나옵니다.
-AI 추천도 목록에서 받을 수 있습니다. 처음 쓸 때 켤지 묻고, 나중에 설정의 `Rename(⇧F6) 목록에서 AI 추천 받기`로 바꿀 수 있습니다. 켜면 `Rename`을 할 때마다 계정 사용량을 씁니다.
+Run **Rename** (`Shift+F6`) as usual. Names made from the glossary appear below the IDE's suggestions.
+You can also get AI suggestions in this list. The plugin asks the first time, and you can change it later in the settings. When it is on, every **Rename** uses your account's allowance.
 
-### 코드에서 용어 뜻 보기
+### Look up a term in code
 
-코드의 이름에 마우스를 올리면 그 안에 든 용어의 뜻이 나옵니다. 경고나 오류가 있는 이름에서는 IDE의 메시지에 가려집니다.
+Hover over a name to see the meaning of the terms in it. If the name has a warning or an error, the IDE shows that message instead.
 
-## 용어 사전 관리하기
+## Manage the glossary
 
-모두 `용어 사전` 창에서 합니다. 버튼에 마우스를 올리면 이름이 나옵니다.
+Everything is in the **Glossary** window. Hover over a button to see its name.
 
-| 하고 싶은 일 | 방법 |
+| To do this | Use |
 | --- | --- |
-| 값 고치기 | 셀을 더블클릭합니다. 긴 값은 아래 `상세`에서 고칩니다. |
-| 모든 값과 수정한 사람 보기 | 용어를 클릭합니다. |
-| 분류, 축약어, 담당 팀 같은 열 더하기 | `열 추가` |
-| 팀의 이름 규칙 적기 | [`이름 규칙`](#팀의-이름-규칙-적기) |
-| 용어를 이름에 쓴 코드 보기 | 용어를 고르고 `쓰인 코드 찾기` |
-| 쓰이지 않는 용어 추리기 | `코드에 없는 용어만 보기` |
-| 언제, 누가, 왜 바꿨는지 보기 | `용어 변경 이력` |
-| 엑셀이나 CSV로 저장하기 | `파일로 내보내기` |
+| Edit a value | Double-click the cell. Edit long values in **Details** below the table. |
+| See every value and who edited the term | Click the term. |
+| Write the team's naming rules | [**Naming Rules**](#write-naming-rules) |
+| See the code that uses a term | Select the term and click **Find Names Using Term**. |
+| Find terms that are not used | **Show Only Terms Missing from Code** |
+| See when, by whom and why a term changed | **Term History** |
+| Save as Excel or CSV | **Export to File** |
 
-수정한 사람과 변경 이력은 커밋 기록에서 찾으므로, 사전 파일을 커밋해야 나옵니다.
+Authors and history come from your commits, so they appear only after you commit the glossary file.
 
-### 용어를 바꾸고 코드에도 반영하기
+### Apply a changed term to the code
 
-용어나 코드 이름을 고쳤을 때 이전 용어가 코드에 남아 있으면 AI로 함께 바꿀지 묻습니다.
+If the old term still appears in the code after you edit a term, the plugin asks whether to update the code with AI.
 
-- `AI로 수정`: AI가 임시 사본을 고칩니다. 바뀐 내용을 비교해 보고 `적용`을 눌러야 프로젝트에 반영됩니다.
-- `사전만 수정`: 코드는 그대로 둡니다.
+- **Update with AI:** AI edits a temporary copy. Compare the changes and apply them. The project does not change before that.
+- **Glossary Only:** the code is left as it is.
 
-확인 창의 `⚠ 이전 용어가 설명 없이 남아 있습니다` 목록은 AI가 빠뜨렸을 수 있는 곳이니 적용하기 전에 살펴보세요.
-이전 용어가 나오는 파일이 100개를 넘으면 사전만 바뀝니다. 분류가 `동사`인 용어는 코드에 반영할지 묻지 않습니다.
+Before you apply, check the list of places where the old term remains without an explanation. AI may have missed them.
+If the old term appears in more than 100 files, only the glossary changes. The plugin does not ask for terms whose type is `Verb`.
 
-### 팀의 이름 규칙 적기
+### Write naming rules
 
-`API 응답 클래스는 Response로 끝낸다`처럼 용어로 나타낼 수 없는 규칙은 `이름 규칙` 버튼을 눌러 한 줄에 하나씩 적습니다. 이름을 추천할 때 AI가 이 규칙을 따릅니다.
+Some rules are not terms, such as `API response classes end with Response`. Click **Naming Rules** and write one rule per line. AI follows them when it suggests names.
 
-- 적지 않은 부분은 AI가 알아서 고릅니다. 팀이 정한 것만 적으세요.
-- 용어의 코드 이름은 규칙보다 용어 사전을 먼저 따릅니다.
-- 2,000자까지 적을 수 있습니다. 추천할 때마다 함께 보내므로 짧을수록 좋습니다.
-- 사전만으로 만드는 `Rename` 후보에는 쓰이지 않습니다.
+- Write only what your team has decided. AI chooses the rest.
+- For the code name of a term, the glossary comes before the rules.
+- The limit is 2,000 characters. The rules are sent with every request, so shorter is better.
+- Glossary names in **Rename** do not use the rules.
 
-### 프로젝트에서 용어 찾기
+### Find terms in the project
 
-코드의 이름과 주석에서 후보를 모아 AI가 용어와 설명의 초안을 씁니다. 보낼 내용을 먼저 보여 주므로 주석에 민감한 내용이 없는지 확인하세요.
-AI가 실제 업무를 알고 쓴 설명이 아닙니다. 맞는지 확인하고 체크한 용어만 추가됩니다.
+The plugin collects candidates from names and comments, and AI drafts terms and descriptions. It shows what it will send first, so check that the comments contain nothing sensitive.
+AI does not know your business. Check each draft. Only the terms you select are added.
 
-### 엑셀, CSV에서 가져오기
+### Import from Excel or CSV
 
-`.xlsx`, `.csv`, `.tsv` 파일을 읽습니다. 파일의 열을 사전의 어느 열에 넣을지 고르면 추가되거나 바뀔 내용을 미리 보여 줍니다.
-이미 있는 용어도 파일의 값으로 고치려면 `이미 있는 용어는 파일의 값으로 고치기`를 켭니다. 파일의 빈 칸은 기존 값을 지우지 않습니다.
+`.xlsx`, `.csv` and `.tsv` files are supported. Choose the glossary column for each column in the file, and preview what will be added or changed.
+To update existing terms, turn on **Update existing terms with the values in the file**. Empty cells never erase existing values.
 
-## 용어 사전 파일 형식
+In exported CSV files, values that start with `=`, `+`, `-` or `@` get a leading `'` so that Excel does not run them as formulas. Importing the file with this plugin restores the original values.
 
-사전은 마크다운 표입니다. 직접 고쳐도 되고, 표 밖의 글은 자유롭게 적어도 됩니다. `이름 규칙` 제목 아래에 적은 글은 팀의 이름 규칙으로 읽습니다.
+## Glossary file format
+
+The glossary is a Markdown table. You can edit it by hand, and write anything you like outside the table.
 
 ```markdown
-## 이름 규칙
-- API 응답 클래스는 Response로 끝낸다
+## Naming Rules
+- API response classes end with Response
 
-## 용어
+## Terms
 
-| 용어 | 코드 이름 | 설명 | 분류 | 축약어 |
+| Term | Code | Description | Type | Abbreviation |
 | --- | --- | --- | --- | --- |
-| 회원 | Member | 가입을 마친 사람 | 엔티티 | |
-| 수량 | Quantity | 주문한 상품의 개수 | 속성 | qty |
-| 조회 | find | 없을 수 있는 대상을 찾는다 | 동사 | |
-| 확인 | check | 참이나 거짓을 답하는 메서드에 쓴다 | 동사 | |
+| Customer | Party | A company that places orders | Entity | |
+| Quantity | Quantity | Number of items ordered | Attribute | qty |
+| Look up | find | Looks for something that may not exist | Verb | |
 ```
 
-| 열 | 쓰임 |
+| Column | Use |
 | --- | --- |
-| 용어 | 꼭 필요합니다. `명칭`, `한국어`, `Term`, `用語` 같은 제목도 알아봅니다. |
-| 코드 이름 | 코드에 쓸 영어 이름입니다. 설명 열이 있는 표에서는 영어 용어의 코드 이름을 생략할 수 있습니다(`Sales order` → `SalesOrder`). |
-| 설명 | 비슷한 용어를 구별하는 근거가 되므로 적어 두는 편이 좋습니다. |
-| 분류 | `동사`로 적은 용어는 팀이 메서드 이름에 쓰기로 정한 동사입니다. 설명이 메서드에 맞으면 추천이 그 동사로 시작하므로, 설명에 언제 쓰는지 적어 두세요. |
-| 축약어 | 팀이 정한 줄임말입니다. |
+| Term | Required. |
+| Code | The English name used in code. If the table has a description column, you can leave it out for English terms (`Sales order` → `SalesOrder`). |
+| Description | Worth writing, because it is what tells similar terms apart. |
+| Type | Terms marked `Verb` are the verbs your team uses in method names. Say when to use each one in its description. |
+| Abbreviation | A short form your team allows. |
 
-그 밖의 열은 자유롭게 더할 수 있고, 이름을 추천할 때 AI로 보내지 않습니다.
+You can add other columns. They are not sent to AI for name suggestions.
 
-**파일 위치:** 프로젝트 루트, `docs` 폴더 순서로 `glossary.md`를 찾습니다. 다른 파일을 쓰려면 `Settings > Tools > Ubiquitous Language > 용어 사전`의 `경로`에 `.md` 파일의 경로를 적거나 폴더 아이콘으로 고릅니다.
+**Location:** the plugin looks for `glossary.md` in the project root, then in `docs`. To use another `.md` file, set its path in **Settings > Tools > Ubiquitous Language > Glossary**.
 
-## 팀과 함께 쓰기
+## Work as a team
 
-### 파일을 원본으로 쓰기 (기본)
+### Keep the glossary in the project (default)
 
-`glossary.md`를 코드와 함께 커밋합니다. 용어 변경도 코드처럼 리뷰할 수 있고 이력이 남습니다.
+Commit `glossary.md` with the code. Term changes can be reviewed like code and keep their history.
 
-### 구글 시트를 원본으로 쓰기
+### Use Notion as the source
 
-개발자가 아닌 사람도 용어를 고친다면 구글 시트를 원본으로 둘 수 있습니다. IDE에서 고친 내용은 시트에 저장되고, 프로젝트의 파일은 시트의 사본이 됩니다.
+If people other than developers edit terms, a Notion database can be the source. Edits in the IDE are saved to Notion, and the file in the project becomes a copy. Simple tables inside a page are not supported.
 
-> 이 기능은 아직 실제 구글 계정으로 확인하지 않았습니다. 중요한 시트라면 복사본으로 먼저 시험하세요.
+1. Copy the link of the database from its `•••` menu.
+2. In **Settings > Tools > Ubiquitous Language > Glossary**, choose **Notion** as the source, click **Select Table…** and paste the link.
+3. In the sign-in window, open the link to create an API token in Notion, and enter a personal access token. If you use the token of a connection, add that connection to the database from its `•••` menu.
+4. Click **Apply**. The source does not change before that.
 
-1. `Settings > Tools > Ubiquitous Language > 용어 사전`의 `용어 원본`에서 `구글 시트`를 고릅니다.
-2. `표 선택`을 누르면 브라우저가 열립니다. 구글 계정으로 로그인하고 시트를 고릅니다. 플러그인은 여기서 고른 시트에만 접근합니다.
-3. `Apply`를 누릅니다. 누르기 전에는 원본이 바뀌지 않습니다.
+The database needs properties for the term and the code name, such as `Term` and `Code`.
 
-`용어 사전` 창의 지구본 버튼에서 구글 시트를 골라도 됩니다. 이때는 시트를 고르면 바로 연결합니다.
+**When you link**
 
-로그인 상태는 같은 설정의 `계정`에서 보고, 그 자리에서 로그인하거나 로그아웃할 수 있습니다. 로그인은 컴퓨터마다 한 번씩 필요합니다.
+- **The terms in the file are replaced with those in Notion.** If anything in the file would be lost, the plugin lists it and asks first. Terms that are only in the file can be uploaded. If a term differs, Notion wins.
+- To go back, choose **Project file** as the source. The current terms stay in the file.
 
-회사에서 외부 앱을 막아 두었으면 로그인할 수 없습니다. 관리자에게 이 플러그인의 구글 앱을 허용해 달라고 요청하세요.
+**After you link**
 
-시트에는 `용어`, `코드 이름` 같은 머리글이 있는 표가 있어야 합니다.
+- Click **Refresh** to get changes made in Notion.
+- Do not edit the copy by hand. Those edits are lost when it is replaced.
+- Naming rules are saved in the file, not in Notion, and refreshing keeps them.
+- Deleted terms go to the trash in Notion.
+- Notion saves each row separately. If saving fails partway, the plugin undoes the rows it already saved, and tells you if it cannot.
+- Columns such as people and automatic IDs are read-only. Formulas, edit times and relations are not imported.
+- Databases with more than 10,000 terms are not supported.
 
-- **연결하면 파일의 용어 표가 시트의 내용으로 바뀝니다.** 파일의 내용이 없어진다면 먼저 목록을 보여 주고 묻습니다. 파일에만 있는 용어는 시트에 올리고 연결할 수 있습니다. 양쪽의 내용이 다른 용어는 시트를 따릅니다.
-- 시트에서 고친 내용은 `새로고침`을 누르면 가져옵니다.
-- 연결한 뒤에는 사본 파일을 직접 고치지 마세요. 시트의 내용으로 덮어쓸 때 사라집니다.
-- 이름 규칙은 시트가 아니라 파일에 저장되고, 시트를 가져와도 지워지지 않습니다.
-- 되돌리려면 같은 설정이나 버튼에서 `프로젝트 파일`을 고릅니다. 지금 내용은 파일에 남습니다.
+Sign in once on each computer. You can sign in to several accounts, and the plugin uses the one that can open the database.
 
-Confluence와 노션도 위의 규칙을 똑같이 따릅니다.
+## Use it with coding agents
 
-회사와 개인처럼 계정이 여러 개면 모두 로그인해 둘 수 있습니다. Confluence는 사이트마다 계정 하나를 보관하고, 노션은 데이터베이스를 열 수 있는 계정을 찾아 기억합니다. 구글은 계정 하나만 쓸 수 있습니다. 계정은 설정에서 그 원본을 고르면 나오는 `계정 추가`에서 더하거나, 원본을 연결할 때 로그인하면 저장됩니다.
+Agents such as Claude Code and Codex can use the same glossary.
 
-### Confluence를 원본으로 쓰기
+1. Turn on **Settings > Tools > MCP Server** and connect the agent. This is needed for agents that run outside the IDE.
+2. In the **Glossary** window, click **Add Agent Instructions** to add instructions to `CLAUDE.md` or `AGENTS.md`. Without them, agents rarely look at the glossary.
 
-Confluence 페이지에 있는 용어 표를 원본으로 씁니다. 주소가 `.atlassian.net`으로 끝나는 Confluence Cloud만 지원합니다.
+Agents also receive your naming rules when they look up terms.
+When an agent wants to add or edit terms, the IDE shows the changes and saves only the rows you approve. Agents cannot delete terms.
 
-> 이 기능은 아직 실제 Confluence 계정으로 확인하지 않았습니다. 복사한 페이지로 먼저 시험하세요.
+## What is sent to AI
 
-1. `용어 원본`에서 `Confluence`를 고르고 `표 선택`을 누른 뒤, 용어 표가 있는 페이지의 주소를 붙여 넣습니다.
-2. 로그인 창의 `API 토큰 만들기`로 Atlassian에서 토큰을 만들고, 이메일과 함께 넣습니다. 토큰의 권한 범위를 고른다면 `read:page:confluence`와 `write:page:confluence`를 넣습니다.
-3. 페이지에 용어 표가 여러 개면 하나를 고릅니다.
-4. `Apply`를 누릅니다.
+Content is sent only when you use the features below, and only to the AI you selected. Nothing is sent to the developers of the plugin. See the [privacy policy](privacy-policy.md).
 
-- IDE에서 고치면 바뀐 칸만 저장되고, 페이지의 다른 글과 표는 그대로 남습니다. 고친 칸 안의 굵은 글씨나 링크 같은 서식은 사라집니다.
-- 저장하는 사이에 다른 사람이 페이지를 고치면 저장하지 않고 알려 줍니다.
-- 합친 칸이 있는 표는 쓸 수 없습니다. 칸을 나눈 뒤 연결하세요.
-- 토큰은 길어도 1년 뒤에 만료됩니다. 만료되면 `새로고침`을 누르고 새 토큰을 넣습니다.
-
-### 노션을 원본으로 쓰기
-
-노션 데이터베이스를 원본으로 씁니다. 페이지에 넣은 단순한 표는 쓸 수 없습니다.
-
-> 이 기능은 아직 실제 노션 계정으로 확인하지 않았습니다. 복제한 데이터베이스로 먼저 시험하세요.
-
-1. 데이터베이스의 `•••` 메뉴에서 링크를 복사합니다.
-2. `용어 원본`에서 `노션`을 고르고 `표 선택`을 누른 뒤 링크를 붙여 넣습니다.
-3. 로그인 창의 `API 토큰 만들기`로 노션에서 개인 액세스 토큰을 만들어 넣습니다. 연결(connection)의 토큰을 쓴다면 데이터베이스의 `•••` 메뉴에서 그 연결을 추가해야 합니다.
-4. `Apply`를 누릅니다.
-
-- 용어를 삭제하면 노션의 휴지통으로 옮깁니다.
-- 노션은 행마다 따로 저장합니다. 도중에 실패하면 앞서 저장한 행을 되돌리고, 되돌리지도 못하면 알려 줍니다.
-- 사람이나 자동 번호처럼 IDE에서 고칠 수 없는 열은 보기만 할 수 있습니다. 수식, 수정 시각, 관계형 열은 가져오지 않습니다.
-- 용어가 1만 개를 넘는 데이터베이스는 쓸 수 없습니다.
-
-## 코딩 에이전트와 함께 쓰기
-
-Claude Code나 Codex 같은 에이전트도 같은 사전을 보고 이름을 짓게 할 수 있습니다.
-
-1. `Settings > Tools > MCP Server`를 켜고 에이전트를 연결합니다. IDE 밖에서 실행한 에이전트에 필요합니다.
-2. `용어 사전` 창의 전구 버튼(`에이전트 지침 추가`)으로 `CLAUDE.md`나 `AGENTS.md`에 지침을 넣습니다. 지침이 없으면 에이전트가 사전을 거의 찾아보지 않습니다.
-
-에이전트가 용어를 찾으면 팀의 이름 규칙도 함께 전달됩니다.
-에이전트가 용어를 추가하거나 고치려고 하면 IDE에 확인 창이 뜨고, 승인한 행만 저장됩니다. 에이전트는 용어를 삭제할 수 없습니다.
-
-## AI로 보내는 내용
-
-아래 기능을 쓸 때만 `사용할 AI`에서 고른 서비스로 보냅니다.
-
-| 기능 | 보내는 내용 |
+| Feature | What is sent |
 | --- | --- |
-| 이름 추천, AI 추천을 켠 `Rename` | 용어 사전과 이름 규칙, 대상 앞뒤의 코드 약 2,000자씩. 용어가 200개를 넘으면 관련 있는 용어를 골라 보냅니다. |
-| 프로젝트에서 용어 찾기 | 코드에서 모은 이름과 주석, 용어 사전 일부. 보내기 전에 모두 보여 줍니다. |
-| 용어 변경을 코드에 반영 | 이전 용어가 나오는 파일. 보내기 전에 파일 수와 예상 토큰을 보여 줍니다. |
+| Name suggestions, and **Rename** with AI suggestions on | The glossary, the naming rules, the file name, and about 2,000 characters of code on each side of the target. If the glossary has more than 200 terms, only related ones are sent. |
+| Find Terms in Project | Names and comments collected from the code, and part of the glossary. You see all of it first. |
+| Applying a changed term | Files that contain the old term. You see the number of files and an estimate of the tokens first. |
 
-`.env`, 인증서, `credentials.json`, `secrets.yml`처럼 비밀번호나 키가 들어 있을 만한 파일은 보내지 않습니다. 파일 이름으로 가려내므로, 일반 코드에 직접 적은 비밀번호까지 막지는 못합니다.
+Files whose names suggest secrets, such as `.env`, certificates, `credentials.json` and `secrets.yml`, are not sent. The check uses file names, so it cannot detect a password written in ordinary code.
 
-사용한 토큰은 추천 창과 `Settings > Tools > Ubiquitous Language > 토큰 사용량`에서 볼 수 있습니다.
+The tokens used appear in the suggestion window and in **Settings > Tools > Ubiquitous Language > Token Usage**.
 
-## 문제 해결
+## Troubleshooting
 
-| 증상 | 해결 |
+| Problem | Solution |
 | --- | --- |
-| `CLI가 설치되어 있지 않습니다` | 터미널에서 `claude`나 `codex`가 실행되고 로그인되어 있는지 확인합니다. 그래도 찾지 못하면 설정의 `실행 파일`에 경로를 적습니다. |
-| `읽지 못한 행이 …개 있습니다` | 용어나 코드 이름이 빈 행입니다. `파일에서 보기`로 파일을 열어 채웁니다. |
-| 용어를 적었는데 사전이 비어 있다 | 표의 머리글에 용어 열과 코드 이름 열이 있는지 확인합니다. 코드 블록 안의 표는 읽지 않습니다. |
-| `인덱싱이 끝난 뒤 다시 실행하세요` | IDE 아래쪽의 인덱싱이 끝난 뒤 다시 실행합니다. |
-| `이 빌드에는 구글 앱이 들어 있지 않아`로 시작하는 안내가 나온다 | 구글 앱 없이 빌드한 플러그인입니다. 앱이 든 zip 파일을 받아 다시 설치합니다. |
-| Confluence나 노션이 API 토큰을 받지 않는다 | 토큰이 만료되지 않았는지 확인하고 `새로고침`을 눌러 새 토큰을 넣습니다. Confluence는 이메일도 확인합니다. |
-| 노션 데이터베이스를 찾지 못한다 | 내가 열 수 있는 데이터베이스인지, 연결의 토큰이면 데이터베이스에 그 연결을 추가했는지 확인합니다. |
-| `Rename`에 AI 추천이 나오지 않는다 | 설정에서 켰는지, 용어 사전 파일이 있는지 확인합니다. |
-| 변경 이력이 비어 있다 | 사전 파일을 커밋했는지, 변경한 브랜치를 체크아웃했는지 확인합니다. |
-| 화면이 다른 언어로 나온다 | `Settings > Tools > Ubiquitous Language`의 `언어`에서 고릅니다. |
+| The CLI is not found | Check that `claude` or `codex` runs in your terminal and is signed in. If it is still not found, enter its path in the settings. |
+| Some rows are skipped | The term or the code name is empty. Open the file and fill it in. |
+| The glossary looks empty | Check that the table has columns for the term and the code name. Tables inside code blocks are ignored. |
+| Notion does not accept the token | Check that the token has not expired, then click **Refresh** and enter a new one. |
+| The Notion database is not found | Check that you can open it. If you use a connection's token, add the connection to the database. |
+| **Rename** has no AI suggestions | Check that they are turned on, and that the project has a glossary file. |
+| The history is empty | Commit the glossary file, and check out the branch that has the change. |
+| A `claude` process uses memory | It is started ahead of time to make suggestions faster. Turn off **Start Claude Code ahead of time** in the settings. |
+| The plugin is in another language | Change the language in **Settings > Tools > Ubiquitous Language**. |

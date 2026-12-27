@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -58,10 +59,10 @@ public final class NotionSource implements GlossarySource {
     }
 
     /** 요청 하나와, 뒤의 요청이 실패했을 때 되돌리는 방법. */
-    private record Step(Request send, Request undo) {
+    record Step(Request send, Request undo) {
     }
 
-    private interface Request {
+    interface Request {
         void run() throws IOException;
     }
 
@@ -73,6 +74,11 @@ public final class NotionSource implements GlossarySource {
     @Override
     public String name() {
         return Texts.get("notion.title");
+    }
+
+    @Override
+    public boolean accepts(String location) {
+        return location.matches("[A-Za-z0-9-]+/[A-Za-z0-9-]+");
     }
 
     @Override
@@ -149,7 +155,7 @@ public final class NotionSource implements GlossarySource {
 
     /** 주소의 물음표 뒤에는 보기의 번호가 있으므로 그 앞에서 찾는다. 제목이 앞에 붙으므로 마지막 것이 번호다. */
     private static String databaseId(String address) throws IOException {
-        Matcher matcher = ID.matcher(address.strip().split("[?#]")[0].toLowerCase());
+        Matcher matcher = ID.matcher(address.strip().split("[?#]")[0].toLowerCase(Locale.ROOT));
         String id = null;
         while (matcher.find()) id = matcher.group();
         if (id == null) throw new IOException(Texts.get("notion.bad.address"));
@@ -282,7 +288,7 @@ public final class NotionSource implements GlossarySource {
         run(steps);
     }
 
-    private static void run(List<Step> steps) throws IOException {
+    static void run(List<Step> steps) throws IOException {
         ProgressIndicator indicator = ProgressManager.getInstance().getProgressIndicator();
         int done = 0;
         try {
@@ -291,10 +297,11 @@ public final class NotionSource implements GlossarySource {
                 step.send.run();
                 done++;
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
+            // 답을 읽지 못했거나 취소했을 때도 일부만 저장된 채로 두지 않는다
             try {
                 for (Step step : steps.subList(0, done).reversed()) step.undo.run();
-            } catch (IOException undo) {
+            } catch (IOException | RuntimeException undo) {
                 throw new IOException(Texts.get("notion.partial", e.getMessage()), e);
             }
             throw e;

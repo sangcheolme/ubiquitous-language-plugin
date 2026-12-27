@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
@@ -394,7 +395,7 @@ public final class GlossaryService {
     /** 설정한 경로에 만들고, 폴더가 없으면 함께 만든다. 설정하지 않았으면 프로젝트 루트에 만든다. */
     private VirtualFile create() throws IOException {
         String path = path();
-        if (!path.toLowerCase().endsWith(".md")) throw new IOException(Texts.get("error.not.markdown", path));
+        if (!path.toLowerCase(Locale.ROOT).endsWith(".md")) throw new IOException(Texts.get("error.not.markdown", path));
         String directory = path.contains("/") ? path.substring(0, path.lastIndexOf('/')) : "";
         VirtualFile parent;
         if (FileUtil.isAbsolute(path)) {

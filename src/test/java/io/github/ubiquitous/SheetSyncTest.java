@@ -17,6 +17,7 @@ import io.github.ubiquitous.source.google.GoogleClient;
 import io.github.ubiquitous.source.google.GoogleSheetSource;
 import io.github.ubiquitous.source.ConnectDialog;
 import io.github.ubiquitous.source.GlossarySource;
+import io.github.ubiquitous.source.SourceLink;
 import io.github.ubiquitous.source.SourceSync;
 import io.github.ubiquitous.source.TableChange;
 
@@ -54,6 +55,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
     @Override
     protected void setUp() throws Exception {
         super.setUp();
+        com.intellij.openapi.util.registry.Registry.get(GlossarySource.EXPERIMENTAL).setValue(true, getTestRootDisposable());
         google = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         google.createContext("/", exchange -> {
             String path = exchange.getRequestURI().toString(), body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -330,6 +332,28 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertNull(service().link());
         assertFalse(VfsUtilCore.loadText(file).contains("docs.google.com"));
         assertEquals(SHEET, values);
+    }
+
+    public void test확인하지_않은_원본은_연결했을_때만_보여_준다() {
+        var experimental = com.intellij.openapi.util.registry.Registry.get(GlossarySource.EXPERIMENTAL);
+        experimental.setValue(false);
+        assertEquals(List.of("notion"), GlossarySource.available(null).stream().map(GlossarySource::id).toList());
+        assertTrue(GlossarySource.available("google-sheet").stream().anyMatch(source -> source.id().equals("google-sheet")));
+        experimental.setValue(true);
+        assertEquals(3, GlossarySource.available(null).size());
+    }
+
+    public void test파일에_적힌_원본의_위치가_망가졌으면_알린다() throws Exception {
+        for (String broken : List.of("google-sheet SHEET", "google-sheet SHEET/", "google-sheet SHEET/99999999999", "confluence team.atlassian.net",
+                "confluence evil.com/123/n1", "confluence team.atlassian.net/123", "notion abc", "notion a/b/c")) {
+            String[] parts = broken.split(" ");
+            assertThrows(IOException.class, () -> new SourceLink(parts[0], parts[1], "0").source());
+        }
+        for (String valid : List.of("google-sheet SHEET_1/2147483647", "confluence team.atlassian.net/123/n1",
+                "notion 0123abcd-0123-0123-0123-0123456789ab/0123abcd012301230123012345678901")) {
+            String[] parts = valid.split(" ");
+            assertEquals(parts[0], new SourceLink(parts[0], parts[1], "0").source().id());
+        }
     }
 
     public void test경로만_바꾸면_그_파일의_원본을_보여_준다() throws Exception {

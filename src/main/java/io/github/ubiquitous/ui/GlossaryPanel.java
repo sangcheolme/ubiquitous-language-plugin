@@ -1,9 +1,9 @@
 package io.github.ubiquitous.ui;
 
+import io.github.ubiquitous.Notices;
 import io.github.ubiquitous.Texts;
 import com.intellij.icons.AllIcons;
 import com.intellij.ide.BrowserUtil;
-import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.ActionManager;
@@ -73,6 +73,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -267,7 +268,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             @Override
             public AnAction @NotNull [] getChildren(AnActionEvent event) {
                 List<AnAction> actions = new ArrayList<>(List.of(sourceAction(null)));
-                for (GlossarySource source : GlossarySource.EP.getExtensionList()) actions.add(sourceAction(source));
+                SourceLink link = glossary.link();
+                for (GlossarySource source : GlossarySource.available(link == null ? null : link.sourceId())) actions.add(sourceAction(source));
                 return actions.toArray(AnAction.EMPTY_ARRAY);
             }
         };
@@ -391,9 +393,9 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
 
     private void filter() {
         List<Term> selected = selected();
-        String query = search.getText().strip().toLowerCase();
+        String query = search.getText().strip().toLowerCase(Locale.ROOT);
         shown = all.stream().filter(term -> columns.stream()
-                .anyMatch(column -> term.get(column).toLowerCase().contains(query)))
+                .anyMatch(column -> term.get(column).toLowerCase(Locale.ROOT).contains(query)))
                 .filter(term -> unused == null || unused.contains(key(term))).toList();
         filtering = true;
         try {
@@ -583,8 +585,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     }
 
     private void inform(String message) {
-        NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
-                .createNotification(message, NotificationType.INFORMATION).notify(project);
+        Notices.create(message, NotificationType.INFORMATION).notify(project);
     }
 
     private void addGuide() {

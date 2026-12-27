@@ -1,6 +1,6 @@
 package io.github.ubiquitous.usage;
 
-import com.intellij.notification.NotificationGroupManager;
+import io.github.ubiquitous.Notices;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.progress.ProgressIndicator;
@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -81,8 +82,7 @@ public final class TermUsages {
             @Override
             public void onSuccess() {
                 if (usages.length == 0) {
-                    NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
-                            .createNotification(Texts.get("usage.none", title), NotificationType.INFORMATION).notify(project);
+                    Notices.create(Texts.get("usage.none", title), NotificationType.INFORMATION).notify(project);
                     return;
                 }
                 UsageViewPresentation view = new UsageViewPresentation();
@@ -185,6 +185,6 @@ public final class TermUsages {
     }
 
     static String withoutComments(String text, String extension) {
-        return COMMENTS.getOrDefault(extension.toLowerCase(), COMMENT).matcher(text).replaceAll(match -> match.group(1) == null ? " " : Matcher.quoteReplacement(match.group(1)));
+        return COMMENTS.getOrDefault(extension.toLowerCase(Locale.ROOT), COMMENT).matcher(text).replaceAll(match -> match.group(1) == null ? " " : Matcher.quoteReplacement(match.group(1)));
     }
 }

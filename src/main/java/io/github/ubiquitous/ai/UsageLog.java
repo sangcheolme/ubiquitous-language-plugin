@@ -12,6 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** 플러그인이 쓴 토큰 수를 날짜와 기능별로 이 컴퓨터에만 남긴다. 보낸 내용은 남기지 않는다. */
 @Service(Service.Level.APP)
@@ -25,7 +26,7 @@ public final class UsageLog implements PersistentStateComponent<UsageLog.Data> {
 
         @Override
         public String toString() {
-            return Texts.get("tokens." + name().toLowerCase());
+            return Texts.get("tokens." + name().toLowerCase(Locale.ROOT));
         }
     }
 

@@ -4,3 +4,6 @@ build/
 .intellijPlatform/
 *.iml
 google-oauth.properties
+*.pem
+*.crt
+*.key

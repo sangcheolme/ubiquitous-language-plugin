@@ -33,6 +33,7 @@ import java.awt.BorderLayout;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -205,7 +206,7 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
     @Override
     public void apply() throws ConfigurationException {
         String text = path.getText().strip();
-        if (!text.isEmpty() && !text.toLowerCase().endsWith(".md")) throw new ConfigurationException(Texts.get("error.not.markdown", text));
+        if (!text.isEmpty() && !text.toLowerCase(Locale.ROOT).endsWith(".md")) throw new ConfigurationException(Texts.get("error.not.markdown", text));
         Choice chosen = source.getItem();
         if (chosen.source != null && !chosen.id.equals(shown) && selection == null) throw new ConfigurationException(Texts.get("settings.table.required"));
         GlossarySettings.getInstance(project).getState().path = path.getText();
@@ -232,7 +233,7 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
     private void showSource() {
         shown = current();
         List<Choice> choices = new ArrayList<>(List.of(new Choice("", Texts.get("source.file"), null)));
-        for (GlossarySource each : GlossarySource.EP.getExtensionList()) choices.add(new Choice(each.id(), each.name(), each));
+        for (GlossarySource each : GlossarySource.available(shown)) choices.add(new Choice(each.id(), each.name(), each));
         if (choices.stream().noneMatch(choice -> choice.id.equals(shown))) choices.add(new Choice(shown, shown, null));
         source.setModel(new DefaultComboBoxModel<>(choices.toArray(Choice[]::new)));
         for (Choice choice : choices) if (choice.id.equals(shown)) source.setItem(choice);

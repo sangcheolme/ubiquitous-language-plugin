@@ -1,6 +1,6 @@
 package io.github.ubiquitous.source;
 
-import com.intellij.notification.NotificationGroupManager;
+import io.github.ubiquitous.Notices;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.progress.ProgressIndicator;
@@ -164,7 +164,6 @@ public final class SourceSync {
     }
 
     public static void warn(Project project, String message) {
-        ApplicationManager.getApplication().invokeLater(() -> NotificationGroupManager.getInstance()
-                .getNotificationGroup("Ubiquitous Language").createNotification(message, NotificationType.WARNING).notify(project), project.getDisposed());
+        ApplicationManager.getApplication().invokeLater(() -> Notices.create(message, NotificationType.WARNING).notify(project), project.getDisposed());
     }
 }

@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.MatchResult;
@@ -57,7 +58,7 @@ public final class GlossaryNames {
      * 기준 용어가 둘 이상이면 그대로 두고, 메서드의 첫 단어는 동사이므로 명사인 용어로 바꾸지 않는다.
      */
     public String correct(String name, String kind) {
-        boolean method = kind.toLowerCase().contains("method") || kind.toLowerCase().contains("function");
+        boolean method = kind.toLowerCase(Locale.ROOT).contains("method") || kind.toLowerCase(Locale.ROOT).contains("function");
         return replace(name, method ? 1 : 0, true);
     }
 
@@ -123,7 +124,7 @@ public final class GlossaryNames {
     private static String spell(Match found, String name, int from) {
         String code = found.plural ? plural(found.replacement.code) : found.replacement.code;
         boolean upper = name.matches(".*\\p{Lu}.*"), lower = name.matches(".*\\p{Ll}.*");
-        if (upper && !lower && name.length() > 1) return String.join("_", words(code)).toUpperCase();
+        if (upper && !lower && name.length() > 1) return String.join("_", words(code)).toUpperCase(Locale.ROOT);
         if (!upper && name.contains("_")) return String.join("_", words(code));
         char first = name.charAt(from);
         // 한글처럼 대소문자가 없으면 앞에 다른 단어가 있는지로 정한다
@@ -131,10 +132,10 @@ public final class GlossaryNames {
         if (capital) return Character.toUpperCase(code.charAt(0)) + code.substring(1);
         // APIKey는 aPIKey가 아니라 apiKey가 된다
         int head = words(code).getFirst().length();
-        return code.substring(0, head).toLowerCase() + code.substring(head);
+        return code.substring(0, head).toLowerCase(Locale.ROOT) + code.substring(head);
     }
 
     static List<String> words(String text) {
-        return WORD.matcher(text).results().map(MatchResult::group).map(String::toLowerCase).toList();
+        return WORD.matcher(text).results().map(MatchResult::group).map(word -> word.toLowerCase(Locale.ROOT)).toList();
     }
 }

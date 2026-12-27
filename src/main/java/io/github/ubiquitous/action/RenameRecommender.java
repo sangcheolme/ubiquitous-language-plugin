@@ -58,7 +58,9 @@ public final class RenameRecommender {
     public static @Nullable Consumer<LookupImpl> prepare(PsiElement element) {
         Project project = element.getProject();
         if (!isRelevant(project)) return null;
-        if (!AiSettings.getInstance().getState().renameAi) return lookup -> ask(project);
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        // 켠 뒤에 다른 AI로 바꿨으면 그곳으로 보내도 되는지 다시 묻는다
+        if (!settings.renameAi || !settings.agreed()) return lookup -> ask(project);
         if (!(element instanceof PsiNamedElement named) || named.getName() == null
                 || element.getContainingFile() == null || !element.isWritable()
                 || ProjectFiles.isSecret(element.getContainingFile().getName())) return null;
@@ -141,9 +143,13 @@ public final class RenameRecommender {
                 .addAction(NotificationAction.createSimpleExpiring(Texts.get("rename.on"), () -> {
                     settings.renameAi = true;
                     settings.renameAiAnswered = true;
+                    settings.agree();
                     SuggestNamesAction.notify(project, Texts.get("rename.enabled"), NotificationType.INFORMATION);
                 }))
-                .addAction(NotificationAction.createSimpleExpiring(Texts.get("rename.off"), () -> settings.renameAiAnswered = true))
+                .addAction(NotificationAction.createSimpleExpiring(Texts.get("rename.off"), () -> {
+                    settings.renameAi = false;
+                    settings.renameAiAnswered = true;
+                }))
                 .notify(project);
     }
 }

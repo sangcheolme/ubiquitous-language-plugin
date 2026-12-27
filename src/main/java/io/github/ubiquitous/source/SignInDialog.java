@@ -81,6 +81,8 @@ public final class SignInDialog extends DialogWrapper {
         List<String> values = values();
         for (int i = 0; i < values.size(); i++) {
             if (values.get(i).isEmpty()) return new ValidationInfo(Texts.get("token.required"), inputs.get(i));
+            // 토큰은 영문과 숫자, 기호로만 되어 있다. 한글 자판으로 치거나 앞뒤의 글까지 복사하면 다른 글자가 섞인다
+            if (fields.get(i).secret && !values.get(i).chars().allMatch(c -> c > ' ' && c < 127)) return new ValidationInfo(Texts.get("token.invalid"), inputs.get(i));
         }
         return null;
     }

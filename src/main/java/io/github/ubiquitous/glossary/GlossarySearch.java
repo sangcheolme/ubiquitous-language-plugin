@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -109,7 +110,7 @@ final class GlossarySearch {
     private static Set<String> tokens(String text, boolean query) {
         Set<String> result = new HashSet<>();
         WORD.matcher(text).results().forEach(match -> {
-            String word = match.group().toLowerCase();
+            String word = match.group().toLowerCase(Locale.ROOT);
             if (!Character.isIdeographic(word.codePointAt(0)) && Character.getType(word.charAt(0)) != Character.OTHER_LETTER) {
                 if (word.length() > 1) result.add(singular(word));
                 return;

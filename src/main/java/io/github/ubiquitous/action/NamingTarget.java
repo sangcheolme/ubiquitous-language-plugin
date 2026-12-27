@@ -79,6 +79,8 @@ final class NamingTarget {
         PsiFile contextFile = contextFile(file, element);
         int offset = element == null || element.getContainingFile() == null ? start : element.getTextOffset();
         String text = contextFile.getText();
+        // 소스가 없는 선언의 위치는 -1이다
+        offset = Math.clamp(offset, 0, text.length());
         String code = text.substring(Math.max(0, offset - CONTEXT_CHARS), Math.min(text.length(), offset + CONTEXT_CHARS));
 
         return new NamingRequest(

@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -21,7 +22,7 @@ public record ImportPlan(List<Row> rows) {
 
         @Override
         public String toString() {
-            return Texts.get("status." + name().toLowerCase());
+            return Texts.get("status." + name().toLowerCase(Locale.ROOT));
         }
     }
 
@@ -109,7 +110,7 @@ public record ImportPlan(List<Row> rows) {
     }
 
     private static String key(String text) {
-        return clean(text).toLowerCase();
+        return clean(text).toLowerCase(Locale.ROOT);
     }
 
     private static String pair(Term term) {

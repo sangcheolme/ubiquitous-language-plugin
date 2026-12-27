@@ -10,6 +10,7 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.util.EnvironmentUtil;
 import io.github.ubiquitous.glossary.Glossary;
 import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.settings.AiSettings;
@@ -54,7 +55,8 @@ public final class AiClient {
     /** 다음 추천이 바로 시작되도록 프로세스를 준비한다. 백그라운드에서 호출한다. */
     public static void warmUp() {
         AiSettings.Data settings = AiSettings.getInstance().getState();
-        if (settings.provider != Provider.CLAUDE) {
+        // 한 번도 쓰지 않은 사람의 컴퓨터에서 프로세스를 켜 두지 않는다
+        if (settings.provider != Provider.CLAUDE || !settings.standby || !settings.agreed()) {
             ClaudeStandby.getInstance().stop();
             return;
         }
@@ -63,6 +65,11 @@ public final class AiClient {
         } catch (ExecutionException ignored) {
             // 실행 파일이 없다는 안내는 실제로 추천을 요청할 때 한다
         }
+    }
+
+    /** 로그인한 계정 대신 쓰일 수 있는 API 키의 환경 변수 이름. 없으면 null이다. */
+    public static @Nullable String apiKey(Provider provider) {
+        return Cli.apiKey(provider, EnvironmentUtil.getEnvironmentMap());
     }
 
     /** 이름만 받는다. */

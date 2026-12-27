@@ -2,6 +2,7 @@ package io.github.ubiquitous.source;
 
 import com.intellij.openapi.extensions.ExtensionPointName;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.registry.Registry;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.JComponent;
@@ -15,7 +16,16 @@ import java.util.Map;
  */
 public interface GlossarySource {
 
-    ExtensionPointName<GlossarySource> EP = ExtensionPointName.create("io.github.ubiquitous.language.glossarySource");
+    ExtensionPointName<GlossarySource> EP = ExtensionPointName.create("io.github.sangcheolme.ubiquitous-language.glossarySource");
+
+    /** 실제 계정으로 확인하지 않은 원본도 고를 수 있게 하는 레지스트리 키. */
+    String EXPERIMENTAL = "ubiquitous.language.experimental.sources";
+
+    /** 사용자가 고를 수 있는 원본. 이미 연결한 원본은 시험 중이어도 보여 준다. */
+    static List<GlossarySource> available(@Nullable String linked) {
+        return EP.getExtensionList().stream()
+                .filter(source -> !source.experimental() || source.id().equals(linked) || Registry.is(EXPERIMENTAL, false)).toList();
+    }
 
     /** 원본에서 읽은 표. 구현은 {@link #write}에 필요한 위치 정보를 함께 담을 수 있다. */
     interface Table {
@@ -28,6 +38,16 @@ public interface GlossarySource {
 
     /** 화면에 보여 줄 이름. */
     String name();
+
+    /** 아직 실제 계정으로 확인하지 않았다. {@link #EXPERIMENTAL}을 켠 사람에게만 보여 준다. */
+    default boolean experimental() {
+        return false;
+    }
+
+    /** 용어 사전 파일에 적힌 위치를 쓸 수 있는지. 사람이 파일을 고치다 망가뜨렸을 수 있다. */
+    default boolean accepts(String location) {
+        return true;
+    }
 
     /** 사람이 브라우저에서 열 주소. */
     String url(String location);

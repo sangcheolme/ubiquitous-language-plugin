@@ -1,95 +1,63 @@
 # Ubiquitous Language
 
-프로젝트의 용어 사전(마크다운 표)을 기준으로 이름을 추천하고, 사전에 없는 개념은 추가할 용어로 제안하는 JetBrains IDE 플러그인이다.
-API 키 대신 터미널에서 로그인한 Claude Code 또는 Codex CLI를 실행한다.
-처음 쓴다면 [사용 안내](docs/user-guide.md)를 먼저 본다.
+[한국어](README.ko.md)
 
-## 사용법
+A JetBrains IDE plugin that names code with your team's shared terms. You keep a glossary in the project, and the plugin suggests class, method and variable names that follow it. Concepts missing from the glossary are proposed as new terms.
 
-- 이름 위에 커서를 두고 `⌥⇧U`(또는 우클릭 > 용어 사전으로 이름 추천): 고른 이름으로 사용처까지 리팩터링한다.
-- 설명 글을 선택하고 실행: 선택한 글을 추천 이름으로 바꾼다.
-- 빈 자리에서 실행: 설명을 입력받아 이름을 써 넣는다.
-- `⇧F6`(Rename): 사전만으로 만든 후보와, 그 이름에서 앞서 받은 AI 추천이 IDE 제안 아래에 아이콘과 함께 나온다. 설정을 켜면 처음 보는 이름도 AI에 요청해 목록에 채운다. 기본은 꺼짐이고 처음 쓸 때 켤지 묻는다.
-- 오른쪽 `용어 사전` 창: 용어를 검색, 추가, 수정, 삭제하고 열을 더한다. 셀을 더블클릭하면 고칠 수 있다.
-- 용어나 코드 이름을 고치면 프로젝트에도 반영할지 묻는다. AI가 사본에서 고친 결과를 비교해 보고 적용한다.
-- 사전이 비어 있으면 `프로젝트에서 용어 찾기`로 초안을 만든다. 코드의 이름과 주석에서 후보를 모으고, 보낼 내용을 확인받은 뒤 AI가 용어와 설명을 쓴다. 체크한 용어만 추가한다.
-- `이름 규칙` 버튼으로 "API 응답 클래스는 Response로 끝낸다" 같은 팀의 규칙을 적는다. 용어 사전 파일에 저장되고 추천할 때 함께 보낸다.
-- 엑셀(`.xlsx`), CSV, TSV 파일에서 용어를 가져오고, 엑셀이나 CSV로 내보낸다. 가져올 때는 열을 연결하고 바뀔 내용을 미리 본다. AI는 쓰지 않는다.
-- 표에서 용어를 클릭하면 아래에 모든 값과 등록자, 수정자, 수정 이력이 나온다. 이력은 버전 관리의 기록에서 찾는다. `수정`을 누르면 여러 줄 설명까지 고칠 수 있다.
-- 코드의 이름에 마우스를 올리면 그 속에 든 용어의 뜻이 나온다. 경고나 오류가 있는 이름에서는 IDE의 메시지에 가려진다.
-- 용어를 고르고 `쓰인 코드 찾기`를 누르면 그 용어를 이름에 쓴 클래스, 메서드, 필드를 보여 준다. `코드에 없는 용어만 보기`로 쓰이지 않는 용어를 추린다.
-- 용어를 고르고 시계 버튼을 누르면 언제, 누가, 왜 바꿨는지 버전 관리의 기록에서 찾아 보여 준다.
+![Name suggestions based on the glossary](docs/images/name-suggestions.png)
 
-추천 창은 로딩 상태로 바로 열리고, 이름이 먼저 나온 뒤 이유와 용어 제안이 채워진다.
-`⌥⇧U`를 실행하거나, 설정을 켜고 `⇧F6`을 누르면 용어 사전과 이름 규칙, 대상 주변 코드(앞뒤 약 2,000자씩)가 선택한 AI로 전송된다. 용어가 200개를 넘으면 관련 있는 100개만 골라 보낸다.
-`.env`, 인증서, `credentials.json`, `secrets.yml`처럼 비밀번호나 키가 들어 있을 만한 파일은 어느 기능에서도 보내지 않는다.
+- [User guide](docs/user-guide.md)
+- [Privacy policy](docs/privacy-policy.md)
+- License: [Apache 2.0](LICENSE)
 
-## 토큰 사용량
+## Requirements
 
-추천 창에는 이번 추천에 쓴 토큰이, Settings > Tools > Ubiquitous Language > 토큰 사용량에는 오늘과 최근 30일의 기능별 사용량이 나온다. CLI가 응답과 함께 알려 준 값이다.
-용어 찾기와 코드 반영은 보내기 전에 예상량을 보여 준다. 기록은 이 컴퓨터에만 남고, 코드와 용어는 기록하지 않는다.
+- A JetBrains IDE, version 2026.3 or later
+- For AI features, the Claude Code or Codex CLI installed and signed in on your computer. The plugin runs that CLI and uses your account's allowance. If an API key is set in your environment, the CLI may use it instead.
 
-## 코딩 에이전트
+Managing terms, looking up meanings, finding usages and the glossary names in Rename work without AI.
 
-IDE의 MCP 서버에 도구를 등록한다. 도구는 AI를 호출하지 않는다.
+## What it does
 
-- `find_glossary_terms`: 하려는 일과 관련된 용어를 찾는다. 이름 규칙도 함께 돌려준다.
-- `add_glossary_terms`: 새 용어를 추가한다. 이미 있는 용어는 건너뛴다.
-- `update_glossary_term`: 용어 하나의 값을 고친다. 코드는 바꾸지 않는다.
+- **Name suggestions (`Alt+Shift+U`, `⌥⇧U` on macOS):** on a name, applying a suggestion also renames all usages. On a selected description or an empty spot, it inserts the name.
+- **Rename (`Shift+F6`):** names made from the glossary appear below the IDE's own suggestions. AI suggestions there are off until you turn them on.
+- **Glossary window:** search, edit, import and export terms, see who changed a term and why, and find the code that uses it.
+- **First glossary:** drafts terms from names and comments in the code. You review what is sent and which terms are added.
+- **Changed terms:** AI edits a temporary copy of the affected files. Nothing in the project changes until you apply the result.
+- **Naming rules:** rules such as "API response classes end with Response" are kept in the glossary file and sent with each request.
+- **Notion:** a Notion database can be the source of the glossary, with the project file as its copy.
+- **Coding agents:** the IDE's MCP server gets the tools `find_glossary_terms`, `add_glossary_terms` and `update_glossary_term`. Changes are saved only after you approve them in the IDE.
 
-추가와 수정은 IDE에 뜨는 창에서 승인해야 저장되고, 원본이 구글 시트, Confluence, 노션이면 그곳에 저장한다. 삭제는 용어 사전 창에서만 한다.
+The first time you ask for a suggestion, the plugin shows what it will send and asks for your agreement.
 
-에이전트는 지침이 없으면 도구를 거의 부르지 않는다. `용어 사전` 창의 전구 버튼으로 `CLAUDE.md`, `AGENTS.md`에 지침을 넣는다.
-IDE 밖에서 실행한 에이전트는 Settings > Tools > MCP Server를 켜고 연결해야 한다.
+## Glossary file
 
-## Claude 대기 프로세스
+The plugin reads `glossary.md` in the project root or in `docs`. Any Markdown table with columns for the term and its code name works.
 
-용어 사전이 있는 프로젝트를 열면 `claude` 프로세스 하나를 미리 켜 두어 1초가 넘는 준비 시간을 없앤다.
-이름을 받은 대화에 이유를 이어서 물어 사전과 코드를 한 번만 보낸다. IDE 전체에서 하나만 쓰고, 추천 한 번에 하나를 쓴 뒤 새것으로 바꾼다. 약 240MB를 쓰며 30분 동안 쓰지 않으면 끈다.
-요청을 보내기 전에는 AI를 호출하지 않는다. Codex는 요청할 때마다 실행한다.
+```markdown
+## Naming Rules
+- API response classes end with Response
 
-## 용어 사전 파일
+## Terms
 
-프로젝트 루트, `docs` 순서로 `glossary.md`를 찾고, 없으면 용어를 처음 추가할 때 루트에 만든다.
-다른 이름이나 위치를 쓰려면 Settings > Tools > Ubiquitous Language > 용어 사전에서 `.md` 파일의 경로를 지정한다. 파일이 없으면 그 자리에 만든다.
-머리글에 용어와 코드 이름 열이 있는 표를 읽으며, 설명(의미), 분류, 축약어 열도 인식한다. 용어의 언어는 정해져 있지 않아 `명칭`, `한국어`, `Term`, `用語`, `Deutsch` 같은 제목을 모두 용어 열로 읽는다. 설명 열이 있으면 영어 용어는 코드 이름을 적지 않아도 된다(`Sales order` → `SalesOrder`). 용어나 코드 이름을 알 수 없는 행은 빼고 읽으며, 몇 행인지 용어 사전 창에 나온다. 그 밖의 열은 자유롭게 더할 수 있고 AI로 보내지 않는다. 새 용어는 첫 번째 용어 표에 추가한다.
+| Term | Code | Description | Type |
+| --- | --- | --- | --- |
+| Customer | Party | A company that places orders | Entity |
+| Sales order | | A confirmed purchase | Entity |
+| Look up | find | Looks for something that may not exist | Verb |
+```
 
-분류가 `동사`(`Verb`)인 행은 팀이 메서드 이름에 쓰기로 정한 동사다. 설명이 메서드에 맞으면 추천이 그 동사로 시작하고, 맞는 동사가 없으면 AI가 고른다.
+## Development
 
-`이름 규칙`(`Naming Rules`) 제목 아래에는 팀의 규칙을 문장으로 적는다. 원본이 외부 서비스여도 이 파일에 저장한다.
+```bash
+./gradlew runIde                   # run in a sandbox IDE
+./gradlew test                     # tests
+LIVE_AI=1 ./gradlew test           # also call the signed-in Claude account
+./gradlew buildPlugin verifyPlugin # zip in build/distributions, compatibility check
+```
 
-## 용어 사전의 원본
+JDK 25 is required. If the IDE at `localIdePath` in `gradle.properties` exists, the build uses it. Otherwise it downloads `ideVersion`.
 
-기본 원본은 프로젝트의 마크다운 파일이다. 같은 설정의 `용어 원본`이나 용어 사전 창의 지구본 버튼에서 구글 시트, Confluence 페이지, 노션 데이터베이스로 바꿀 수 있고, 이때 파일은 그 원본의 사본이 된다. IDE에서 고친 내용은 원본에 먼저 저장한다. 연결할 때 파일에만 있는 용어는 원본에 올릴 수 있고, 내용이 다른 용어는 원본을 따른다.
+Code comments and most developer notes are in Korean. See [README.ko.md](README.ko.md) for the internal design, and for how to build with the Google app and release a signed version.
 
-### 구글 시트
-
-구글 앱은 빌드할 때 넣는다. Google Cloud에서 Sheets API와 Picker API를 켜고 데스크톱 앱 유형의 OAuth 클라이언트를 만든 뒤, 저장소 루트에 `google-oauth.properties`를 만들어 `clientId`와 `clientSecret`을 적는다. 이 파일은 커밋하지 않는다.
-앱을 넣지 않은 빌드에서는 구글 시트를 쓸 수 없다. 실제 구글 계정으로는 아직 확인하지 않았다.
-
-### Confluence와 노션
-
-사용자가 만든 API 토큰으로 로그인한다. 토큰은 IDE의 암호 저장소에 보관한다. 계정을 여러 개 로그인해 둘 수 있으며, Confluence는 사이트로, 노션은 데이터베이스를 열 수 있는지로 맞는 계정을 고른다.
-
-- **Confluence**: `.atlassian.net`의 페이지에 있는 표 하나를 원본으로 쓴다. 권한 범위를 정한 토큰이라면 `read:page:confluence`와 `write:page:confluence`가 필요하다. 바뀐 칸만 고치고 페이지의 나머지는 그대로 둔다. 합친 칸이 있는 표는 쓰지 못한다.
-- **노션**: 데이터베이스 하나를 원본으로 쓴다. 행마다 따로 저장되므로 도중에 실패하면 앞서 저장한 행을 되돌린다. 한 번에 1만 행까지만 읽을 수 있다.
-
-실제 Confluence와 노션 계정으로는 아직 확인하지 않았다.
-
-### 새 원본
-
-새 원본은 `GlossarySource`를 구현하고 `glossarySource` 확장으로 등록한다.
-
-## 화면 언어
-
-한국어와 영어를 지원한다. 기본은 IDE나 운영체제가 한국어이면 한국어, 아니면 영어이고 Settings > Tools > Ubiquitous Language에서 고를 수 있다.
-문구는 `src/main/resources/messages`에 있다.
-
-## 개발
-
-    ./gradlew runIde              # 별도 IDE에서 실행
-    ./gradlew test                # 테스트
-    LIVE_AI=1 ./gradlew test      # 실제 Claude 계정 호출까지 테스트
-    ./gradlew buildPlugin         # build/distributions 에 설치용 zip 생성
-
-JDK 25가 필요하다. `gradle.properties`의 `localIdePath`에 IDE가 있으면 그것으로 빌드하고, 없으면 `ideVersion`을 내려받는다.
+This is an independent project. It is not made or endorsed by Anthropic, OpenAI, Notion, Google or Atlassian.

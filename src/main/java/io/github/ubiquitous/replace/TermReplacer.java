@@ -1,8 +1,8 @@
 package io.github.ubiquitous.replace;
 
+import io.github.ubiquitous.Notices;
 import io.github.ubiquitous.Texts;
 import com.intellij.execution.ExecutionException;
-import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.progress.ProgressIndicator;
@@ -140,8 +140,7 @@ public final class TermReplacer {
     }
 
     private static void notify(Project project, String message, NotificationType type) {
-        ApplicationManager.getApplication().invokeLater(() -> NotificationGroupManager.getInstance()
-                .getNotificationGroup("Ubiquitous Language").createNotification(message, type).notify(project),
+        ApplicationManager.getApplication().invokeLater(() -> Notices.create(message, type).notify(project),
                 project.getDisposed());
     }
 }

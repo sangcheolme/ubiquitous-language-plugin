@@ -7,8 +7,8 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.20.1"
 }
 
-group = "io.github.ubiquitous"
-version = "0.20.0"
+group = "io.github.sangcheolme"
+version = "0.21.0"
 
 // 이 경로에 IDE가 없는 컴퓨터와 CI에서는 ideVersion을 내려받는다
 val localIde = providers.gradleProperty("localIdePath").filter { file(it).exists() }
@@ -44,7 +44,6 @@ dependencies {
 }
 
 intellijPlatform {
-    buildSearchableOptions = false
     pluginVerification {
         failureLevel = FailureLevel.ALL
         ides { if (localIde.isPresent) local(localIde) else create(IntelliJPlatformType.IntellijIdea, ideVersion) }
@@ -55,8 +54,17 @@ intellijPlatform {
             untilBuild = provider { null }
         }
     }
+    // 배포할 때만 환경 변수로 넘긴다. 인증서와 키는 저장소에 두지 않는다
+    signing {
+        certificateChain = providers.environmentVariable("CERTIFICATE_CHAIN")
+        privateKey = providers.environmentVariable("PRIVATE_KEY")
+        password = providers.environmentVariable("PRIVATE_KEY_PASSWORD")
+    }
+    publishing { token = providers.environmentVariable("PUBLISH_TOKEN") }
 }
 
+// 설정 검색에 넣을 문구를 영어로 만든다. 빌드하는 컴퓨터의 언어를 따르지 않게 한다
+tasks.buildSearchableOptions { systemProperty("user.language", "en") }
 tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
 // 구글 앱의 clientId와 clientSecret을 적은 파일. 저장소에 올리지 않으며, 없으면 사용자가 앱을 직접 등록해야 한다
 val googleOauth = layout.projectDirectory.file("google-oauth.properties").asFile

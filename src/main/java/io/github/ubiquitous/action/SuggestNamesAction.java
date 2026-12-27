@@ -1,5 +1,6 @@
 package io.github.ubiquitous.action;
 
+import io.github.ubiquitous.Notices;
 import io.github.ubiquitous.ProjectFiles;
 import io.github.ubiquitous.Texts;
 import com.intellij.execution.ExecutionException;
@@ -20,7 +21,6 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.notification.NotificationAction;
-import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
@@ -76,6 +76,7 @@ public final class SuggestNamesAction extends AnAction {
             notify(project, Texts.get("suggest.secret"), NotificationType.WARNING);
             return;
         }
+        if (!agreed(project)) return;
         String intent = "";
         if (element == null) {
             String selected = editor.getSelectionModel().getSelectedText();
@@ -85,6 +86,16 @@ public final class SuggestNamesAction extends AnAction {
             if (intent == null || intent.isBlank()) return;
         }
         request(project, NamingTarget.of(project, editor, file, element, intent));
+    }
+
+    /** 코드를 처음 보내기 전에 무엇을 어디로 보내는지 알리고 묻는다. AI를 바꾸면 보내는 곳도 바뀌므로 다시 묻는다. */
+    static boolean agreed(Project project) {
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        if (settings.agreed()) return true;
+        if (Messages.showYesNoDialog(project, Texts.get("consent.message", settings.provider), Texts.get("consent.title", settings.provider),
+                Texts.get("consent.yes"), Texts.get("consent.no"), Messages.getQuestionIcon()) != Messages.YES) return false;
+        settings.agree();
+        return true;
     }
 
     /** 창을 바로 띄워 기다리는 중임을 보여 주고, 도착하는 대로 채운다. */
@@ -109,8 +120,7 @@ public final class SuggestNamesAction extends AnAction {
     /** 사전에 없는 말이 코드에 들어갔음을 알린다. 이름을 바꾸는 흐름은 막지 않는다. */
     private static void remind(Project project, List<Term> missing) {
         String words = String.join(", ", missing.stream().map(term -> term.word() + "(" + term.code() + ")").toList());
-        NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
-                .createNotification(Texts.get("suggest.missing", words), NotificationType.INFORMATION)
+        Notices.create(Texts.get("suggest.missing", words), NotificationType.INFORMATION)
                 .addAction(NotificationAction.createSimpleExpiring(Texts.get("dialog.add"),
                         () -> ApplicationManager.getApplication().invokeLater(() -> {
                             try {
@@ -133,6 +143,10 @@ public final class SuggestNamesAction extends AnAction {
             // 창을 닫았다
         } catch (ExecutionException e) {
             fail(project, dialog, e.getMessage(), NotificationType.ERROR);
+        } catch (RuntimeException e) {
+            // 닫지 않으면 창이 계속 기다린다. 원인은 IDE의 오류 보고에 남긴다
+            fail(project, dialog, Texts.get("suggest.failed"), NotificationType.ERROR);
+            throw e;
         }
     }
 
@@ -181,8 +195,7 @@ public final class SuggestNamesAction extends AnAction {
     }
 
     static void notify(Project project, String message, NotificationType type) {
-        var notification = NotificationGroupManager.getInstance().getNotificationGroup("Ubiquitous Language")
-                .createNotification(message, type);
+        var notification = Notices.create(message, type);
         if (type == NotificationType.ERROR) {
             notification.addAction(NotificationAction.createSimple(Texts.get("settings.open"),
                     () -> ShowSettingsUtil.getInstance().showSettingsDialog(project, AiConfigurable.class)));

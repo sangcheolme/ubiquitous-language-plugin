@@ -63,7 +63,7 @@ public final class GlossaryMarkdown {
     }
 
     public static boolean isVerb(String type) {
-        return VERBS.contains(type.strip().toLowerCase());
+        return VERBS.contains(type.strip().toLowerCase(Locale.ROOT));
     }
 
     private static Set<String> languages() {
@@ -71,7 +71,7 @@ public final class GlossaryMarkdown {
         for (String code : Locale.getISOLanguages()) {
             if (code.equals("en")) continue;
             Locale language = Locale.of(code);
-            for (Locale in : List.of(language, Locale.ENGLISH, Locale.KOREAN)) names.add(language.getDisplayLanguage(in).toLowerCase());
+            for (Locale in : List.of(language, Locale.ENGLISH, Locale.KOREAN)) names.add(language.getDisplayLanguage(in).toLowerCase(Locale.ROOT));
         }
         return names;
     }
@@ -90,7 +90,7 @@ public final class GlossaryMarkdown {
     public static List<String> columnNames(List<String> header) {
         List<String> names = new ArrayList<>();
         for (String title : header) {
-            String name = title.toLowerCase();
+            String name = title.toLowerCase(Locale.ROOT);
             // '비권장 용어' 같은 열을 용어나 코드 이름으로 잘못 읽지 않게 한다
             if (has(name, "비권장", "혼용", "금지", "avoid", "非推奨", "禁止", "避免", "vermeiden", "éviter", "evitar")) names.add(title);
             // '영문 축약어'와 '용어 분류'를 코드 이름이나 용어로 읽지 않도록 먼저 확인한다

@@ -20,6 +20,7 @@ import javax.swing.JLabel;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 public final class AiConfigurable implements Configurable {
 
@@ -33,7 +34,7 @@ public final class AiConfigurable implements Configurable {
 
     private ComboBox<Language> language;
     private ComboBox<Provider> provider;
-    private JBCheckBox renameAi;
+    private JBCheckBox renameAi, standby;
     private TextFieldWithBrowseButton claudePath, codexPath;
     private JBTextField claudeModel, codexModel;
     /** AI마다 그 AI를 골랐을 때만 보여 줄 줄. */
@@ -54,6 +55,7 @@ public final class AiConfigurable implements Configurable {
         codexPath = SettingsLayout.fileField(null, FileChooserDescriptorFactory.singleFile(), Texts.get("settings.auto.path"), path -> path);
         codexModel = field(Texts.get("settings.auto.model"));
         renameAi = new JBCheckBox(Texts.get("settings.rename"));
+        standby = new JBCheckBox(Texts.get("settings.standby"));
         provider.addActionListener(event -> showProvider());
         rows.clear();
         JComponent panel = SettingsLayout.panel(page -> {
@@ -61,6 +63,8 @@ public final class AiConfigurable implements Configurable {
                 SettingsLayout.row(group, Texts.get("settings.provider"), row -> SettingsLayout.comment(row.cell(provider), Texts.get("settings.provider.hint")));
                 rows(group, Provider.CLAUDE, claudeModel, claudePath);
                 rows(group, Provider.CODEX, codexModel, codexPath);
+                Row ahead = group.row((JLabel) null, SettingsLayout.unit(row -> SettingsLayout.comment(row.cell(standby), Texts.get("settings.standby.hint"))));
+                rows.put(Provider.CLAUDE, Stream.concat(rows.get(Provider.CLAUDE).stream(), Stream.of(ahead)).toList());
                 group.row((JLabel) null, SettingsLayout.unit(row -> SettingsLayout.comment(row.cell(renameAi), Texts.get("settings.rename.hint"))))
                         .topGap(TopGap.SMALL);
             });
@@ -72,8 +76,12 @@ public final class AiConfigurable implements Configurable {
     }
 
     private void rows(Panel group, Provider owner, JBTextField model, TextFieldWithBrowseButton path) {
+        String key = AiClient.apiKey(owner);
         rows.put(owner, List.of(SettingsLayout.row(group, Texts.get("settings.model"), row -> row.cell(model)),
-                SettingsLayout.row(group, Texts.get("settings.executable"), row -> SettingsLayout.fill(row.cell(path)))));
+                SettingsLayout.row(group, Texts.get("settings.executable"), row -> {
+                    var cell = SettingsLayout.fill(row.cell(path));
+                    if (key != null) SettingsLayout.comment(cell, Texts.get("settings.api.key", key));
+                })));
     }
 
     /** 고른 AI의 설정만 보여 준다. 숨긴 값도 그대로 저장된다. */
@@ -91,6 +99,7 @@ public final class AiConfigurable implements Configurable {
     public boolean isModified() {
         AiSettings.Data data = AiSettings.getInstance().getState();
         return provider.getItem() != data.provider || !language.getItem().code.equals(data.language) || renameAi.isSelected() != data.renameAi
+                || standby.isSelected() != data.standby
                 || !claudePath.getText().equals(data.claudePath) || !claudeModel.getText().equals(data.claudeModel)
                 || !codexPath.getText().equals(data.codexPath) || !codexModel.getText().equals(data.codexModel);
     }
@@ -105,7 +114,12 @@ public final class AiConfigurable implements Configurable {
             ApplicationManager.getApplication().invokeLater(() -> ApplicationManager.getApplication().getMessageBus()
                     .syncPublisher(AiSettings.LANGUAGE).run(), ModalityState.nonModal());
         }
-        if (data.renameAi != renameAi.isSelected()) data.renameAiAnswered = true;
+        data.standby = standby.isSelected();
+        if (data.renameAi != renameAi.isSelected()) {
+            data.renameAiAnswered = true;
+            // 체크박스 아래에 무엇을 보내는지 적혀 있다
+            if (renameAi.isSelected()) data.agree();
+        }
         data.renameAi = renameAi.isSelected();
         data.claudePath = claudePath.getText();
         data.claudeModel = claudeModel.getText();
@@ -122,6 +136,7 @@ public final class AiConfigurable implements Configurable {
             if (language.getItemAt(i).code.equals(data.language)) language.setSelectedIndex(i);
         }
         renameAi.setSelected(data.renameAi);
+        standby.setSelected(data.standby);
         claudePath.setText(data.claudePath);
         claudeModel.setText(data.claudeModel);
         codexPath.setText(data.codexPath);

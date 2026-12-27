@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -133,7 +134,7 @@ public final class Vocabulary {
 
     /** 소문자 단어로 나누고 앞뒤의 기술 용어를 뗀다. 마지막 단어는 단수로 바꾼다. */
     static List<String> words(String identifier) {
-        List<String> words = new ArrayList<>(WORD.matcher(identifier).results().map(match -> match.group().toLowerCase()).toList());
+        List<String> words = new ArrayList<>(WORD.matcher(identifier).results().map(match -> match.group().toLowerCase(Locale.ROOT)).toList());
         while (!words.isEmpty() && technical(words.getLast())) words.removeLast();
         while (!words.isEmpty() && technical(words.getFirst())) words.removeFirst();
         if (!words.isEmpty()) words.set(words.size() - 1, singular(words.getLast()));
@@ -156,7 +157,7 @@ public final class Vocabulary {
 
     /** 여러 파일에 나오는 말과 타입 이름을 앞에 둔다. known에 있는 이름은 뺀다. */
     public List<Candidate> candidates(Set<String> known) {
-        return entries.values().stream().filter(entry -> !known.contains(entry.name.toLowerCase()))
+        return entries.values().stream().filter(entry -> !known.contains(entry.name.toLowerCase(Locale.ROOT)))
                 .map(entry -> new Candidate(entry.name, entry.files.size(), entry.type, List.copyOf(entry.names), List.copyOf(entry.comments), entry.path))
                 .sorted(Comparator.comparingInt((Candidate candidate) -> -(candidate.files + (candidate.type ? 5 : 0) + (candidate.comments.isEmpty() ? 0 : 1)))
                         .thenComparing(Candidate::name)).toList();

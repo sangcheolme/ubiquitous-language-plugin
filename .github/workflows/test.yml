@@ -19,4 +19,4 @@ jobs:
           java-version: 25
       - uses: gradle/actions/setup-gradle@v4
       # 버튼을 누르는 테스트에는 화면이 필요하다
-      - run: xvfb-run ./gradlew test buildPlugin
+      - run: xvfb-run ./gradlew test buildPlugin verifyPlugin

@@ -145,11 +145,15 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals(new TreeSet<>(english.keySet()), new TreeSet<>(korean.keySet()));
         for (String key : english.keySet()) {
             assertEquals(key, slots(english.getString(key)), slots(korean.getString(key)));
+            // MessageFormat을 쓰지 않으므로 따옴표를 겹쳐 적으면 화면에 두 개가 나온다
+            for (var bundle : List.of(english, korean)) assertFalse(key, bundle.getString(key).contains("''"));
             if (!key.startsWith("guide.text")) assertFalse(key, english.getString(key).matches("(?s).*[가-힣].*"));
         }
         try (Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
             for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
                 String source = Files.readString(file);
+                // 터키어 환경에서는 I가 ı로 바뀌어 문구의 키를 찾지 못한다
+                assertFalse(file.toString(), Pattern.compile("(to(Lower|Upper)Case\\(\\)|String::to(Lower|Upper)Case)").matcher(source).find());
                 Pattern.compile("Texts\\.get\\(\"([a-zA-Z.]+)\"").matcher(source).results()
                         .filter(match -> !match.group(1).endsWith("."))
                         .forEach(match -> assertTrue(file + ": " + match.group(1), english.containsKey(match.group(1))));

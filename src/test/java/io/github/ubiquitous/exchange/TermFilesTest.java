@@ -33,6 +33,28 @@ public class TermFilesTest {
     }
 
     @Test
+    public void CSV의_값이_엑셀에서_수식이_되지_않는다() throws Exception {
+        List<List<String>> rows = List.of(List.of("용어", "설명"), List.of("=HYPERLINK(\"x\")", "- 목록"), List.of("'=이미 붙음", "'그냥 따옴표"), List.of("@a", "+1"));
+        Path file = Files.createTempFile("terms", ".csv");
+        TermFiles.write(file, new Sheet("용어", rows));
+        String text = Files.readString(file);
+        assertTrue(text, text.contains("\"'=HYPERLINK") && text.contains(",'- 목록") && text.contains("''=이미 붙음,'그냥 따옴표") && text.contains("'@a,'+1"));
+        assertEquals(rows, TermFiles.read(file).getFirst().rows());
+    }
+
+    @Test
+    public void 조작한_열_번호로_메모리를_채우지_못한다() throws Exception {
+        StringBuilder wide = new StringBuilder();
+        for (int i = 1; i <= 400; i++) wide.append("<row r=\"").append(i).append("\"><c r=\"XFD").append(i).append("\"><v>1</v></c></row>");
+        for (String rows : List.of("<row r=\"1\"><c r=\"ZZZZZZ1\"><v>1</v></c></row>", "<row r=\"1\"><c r=\"XFE1\"><v>1</v></c></row>", wide.toString())) {
+            byte[] file = zip(Map.of("xl/workbook.xml", "<workbook><sheets><sheet name=\"용어\" id=\"r\"/></sheets></workbook>",
+                    "xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id=\"r\" Target=\"s.xml\"/></Relationships>",
+                    "xl/s.xml", "<worksheet>" + rows + "</worksheet>"));
+            assertThrows(IOException.class, () -> Xlsx.read(file));
+        }
+    }
+
+    @Test
     public void 엑셀이_저장한_CSV를_읽는다() {
         String csv = "용어;코드\r\n\"a;b\";\"큰 \"\"따옴표\"\"\"\r\n";
         List<List<String>> rows = List.of(List.of("용어", "코드"), List.of("a;b", "큰 \"따옴표\""));
@@ -69,6 +91,14 @@ public class TermFilesTest {
                 "xl/s.xml", "<worksheet><row r=\"1\"><c t=\"inlineStr\"><is><t>용어</t></is></c></row>"
                         + "<row r=\"4\"><c t=\"inlineStr\"><is><t>회원</t></is></c></row></worksheet>")));
         assertEquals(List.of(List.of("용어"), List.of(), List.of(), List.of("회원")), sheets.getFirst().rows());
+    }
+
+    @Test
+    public void 지수가_큰_숫자를_0으로_풀어_쓰지_않는다() throws Exception {
+        List<Sheet> sheets = Xlsx.read(zip(Map.of("xl/workbook.xml", "<workbook><sheets><sheet name=\"용어\" id=\"r\"/></sheets></workbook>",
+                "xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id=\"r\" Target=\"s.xml\"/></Relationships>",
+                "xl/s.xml", "<worksheet><row r=\"1\"><c><v>1E9999999</v></c><c><v>1E-9999999</v></c><c><v>1.5E3</v></c></row></worksheet>")));
+        assertEquals(List.of(List.of("1E9999999", "1E-9999999", "1500")), sheets.getFirst().rows());
     }
 
     @Test

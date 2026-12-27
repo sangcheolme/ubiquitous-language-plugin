@@ -1,11 +1,36 @@
 <idea-plugin>
-    <id>io.github.ubiquitous.language</id>
+    <id>io.github.sangcheolme.ubiquitous-language</id>
     <name>Ubiquitous Language</name>
-    <vendor>Ubiquitous Language</vendor>
+    <vendor url="https://github.com/sangcheolme/ubiquitous-language-plugin">sangcheolme</vendor>
     <description><![CDATA[
-    Suggests class, method and variable names based on the project's ubiquitous language glossary (a Markdown table),
-    and proposes new glossary terms when a concept is missing. Uses your own signed-in Claude Code or Codex CLI.
+    <p>Name code with your team's shared terms. Keep a glossary in the project, and get class, method and variable names that follow it.</p>
+    <ul>
+      <li><b>Name suggestions:</b> press <kbd>Alt+Shift+U</kbd> on a name, or on a description you selected. Each suggestion shows which glossary terms it uses. Applying one renames all usages.</li>
+      <li><b>Missing terms:</b> concepts that are not in the glossary are proposed as new terms for you to review.</li>
+      <li><b>Rename:</b> names made from the glossary appear in the Rename list without calling AI. AI suggestions there are optional.</li>
+      <li><b>Glossary window:</b> search and edit terms, import and export Excel or CSV, see who changed a term and why, and find the code that uses it.</li>
+      <li><b>First glossary:</b> draft terms from the names and comments already in your code.</li>
+      <li><b>Changed terms:</b> review and apply a term change across the project.</li>
+      <li><b>Team use:</b> the glossary is a Markdown table committed with the code, or a Notion database.</li>
+      <li><b>Coding agents:</b> agents connected to the IDE's MCP server can look up terms, and propose changes that you approve.</li>
+    </ul>
+    <p><b>Requirements:</b> AI features run the Claude Code or Codex CLI that you installed and signed in to, and use your account's allowance.
+    Everything else works without them. The user interface is in English and Korean.</p>
+    <p><b>Your data:</b> the plugin asks before it first sends code to an AI service. It has no server and collects no analytics.
+    See the <a href="https://github.com/sangcheolme/ubiquitous-language-plugin/blob/main/docs/privacy-policy.md">privacy policy</a>
+    and the <a href="https://github.com/sangcheolme/ubiquitous-language-plugin/blob/main/docs/user-guide.md">user guide</a>.</p>
+    <p>This is an independent plugin. It is not made or endorsed by Anthropic, OpenAI or Notion.</p>
     ]]></description>
+    <change-notes><![CDATA[
+    <p>First public release.</p>
+    <ul>
+      <li>Name suggestions based on the project glossary, with proposals for missing terms</li>
+      <li>Glossary window with search, editing, history, usages, and Excel and CSV import and export</li>
+      <li>Drafting a glossary from existing code, and applying changed terms to the project</li>
+      <li>Notion databases as the glossary source</li>
+      <li>MCP tools for coding agents</li>
+    </ul>
+    ]]></change-notes>
 
     <resource-bundle>messages.UbiquitousBundle</resource-bundle>
 
@@ -16,11 +41,11 @@
     <depends optional="true" config-file="vcs.xml">com.intellij.platform.vcs</depends>
 
     <extensionPoints>
-        <extensionPoint qualifiedName="io.github.ubiquitous.language.glossarySource"
+        <extensionPoint qualifiedName="io.github.sangcheolme.ubiquitous-language.glossarySource"
                         interface="io.github.ubiquitous.source.GlossarySource" dynamic="true"/>
     </extensionPoints>
 
-    <extensions defaultExtensionNs="io.github.ubiquitous.language">
+    <extensions defaultExtensionNs="io.github.sangcheolme.ubiquitous-language">
         <glossarySource implementation="io.github.ubiquitous.source.google.GoogleSheetSource"/>
         <glossarySource implementation="io.github.ubiquitous.source.confluence.ConfluenceSource"/>
         <glossarySource implementation="io.github.ubiquitous.source.notion.NotionSource"/>
@@ -41,6 +66,8 @@
         <nameSuggestionProvider order="last" implementation="io.github.ubiquitous.rename.GlossaryNameSuggestionProvider"/>
         <postStartupActivity implementation="io.github.ubiquitous.WarmUpActivity"/>
         <annotator language="" implementationClass="io.github.ubiquitous.usage.TermAnnotator"/>
+        <registryKey key="ubiquitous.language.experimental.sources" defaultValue="false"
+                     description="Shows glossary sources of the Ubiquitous Language plugin that have not been tested with real accounts: Google Sheets and Confluence."/>
         <notificationGroup id="Ubiquitous Language" displayType="BALLOON"/>
         <notificationGroup id="Ubiquitous Language Question" displayType="STICKY_BALLOON"/>
     </extensions>
@@ -58,6 +85,8 @@
                 icon="/icons/suggestion.svg">
             <add-to-group group-id="EditorPopupMenu" anchor="first"/>
             <keyboard-shortcut keymap="$default" first-keystroke="alt shift U"/>
+            <!-- 이 키맵에서는 이미 다른 기능의 단축키다 -->
+            <keyboard-shortcut keymap="NetBeans 6.5" first-keystroke="alt shift U" remove="true"/>
         </action>
     </actions>
 </idea-plugin>

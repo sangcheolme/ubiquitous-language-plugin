@@ -144,8 +144,7 @@ public final class NotionClient implements Disposable {
 
     /** 요청이 많다고 거절하면 노션이 알려 준 만큼 기다렸다가 다시 보낸다. 이때 거절한 요청은 처리되지 않았다. */
     private Response send(String method, String path, @Nullable JsonObject body, String token) throws IOException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(root + path)).timeout(Duration.ofMinutes(1))
-                .header("Authorization", "Bearer " + token).header("Notion-Version", VERSION).header("Content-Type", "application/json; charset=utf-8")
+        HttpRequest request = authorized(URI.create(root + path), token).timeout(Duration.ofMinutes(1)).header("Notion-Version", VERSION).header("Content-Type", "application/json; charset=utf-8")
                 .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body.toString())).build();
         for (int i = 1; ; i++) {
             HttpResponse<String> response;
@@ -156,6 +155,15 @@ public final class NotionClient implements Disposable {
             }
             if (response.statusCode() != 429 && response.statusCode() != 529 || i == TRIES) return new Response(response.statusCode(), response.body());
             sleep((int) Math.clamp(response.headers().firstValueAsLong("Retry-After").orElse(1), 1, 60));
+        }
+    }
+
+    /** 헤더에 넣을 수 없는 글자가 있으면 Java의 오류 문구에 토큰이 그대로 나오므로, 원인을 이어 붙이지 않고 새 오류를 낸다. */
+    private static HttpRequest.Builder authorized(URI address, String token) throws AccessRequiredException {
+        try {
+            return HttpRequest.newBuilder(address).header("Authorization", "Bearer " + token);
+        } catch (IllegalArgumentException e) {
+            throw new AccessRequiredException(Texts.get("notion.rejected"));
         }
     }
 

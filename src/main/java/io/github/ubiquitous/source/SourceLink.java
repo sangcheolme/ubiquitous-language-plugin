@@ -25,9 +25,13 @@ public record SourceLink(String sourceId, String location, String hash) {
         return matcher.find() ? new SourceLink(matcher.group(1), matcher.group(2), matcher.group(3)) : null;
     }
 
-    /** 다른 버전의 플러그인이나 다른 플러그인이 연결한 원본이면 찾지 못할 수 있다. */
+    /** 다른 버전의 플러그인이나 다른 플러그인이 연결한 원본이면 찾지 못할 수 있다. 위치가 망가졌으면 요청을 보내지 않는다. */
     public GlossarySource source() throws IOException {
-        for (GlossarySource source : GlossarySource.EP.getExtensionList()) if (source.id().equals(sourceId)) return source;
+        for (GlossarySource source : GlossarySource.EP.getExtensionList()) {
+            if (!source.id().equals(sourceId)) continue;
+            if (!source.accepts(location)) throw new IOException(Texts.get("source.bad.location", source.name(), location));
+            return source;
+        }
         throw new IOException(Texts.get("source.unknown", sourceId));
     }
 

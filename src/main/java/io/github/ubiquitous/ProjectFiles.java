@@ -18,6 +18,7 @@ import io.github.ubiquitous.glossary.GlossaryService;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
@@ -41,7 +42,7 @@ public final class ProjectFiles {
     /** 테스트와 생성된 코드를 뺀 소스 파일을 읽는다. 테스트의 이름은 업무 용어가 아니라 상황을 설명하는 경우가 많다. */
     public static void readCode(Project project, BiConsumer<VirtualFile, String> reader) {
         ProjectFileIndex index = ProjectFileIndex.getInstance(project);
-        read(project, file -> file.getExtension() != null && CODE.contains(file.getExtension().toLowerCase())
+        read(project, file -> file.getExtension() != null && CODE.contains(file.getExtension().toLowerCase(Locale.ROOT))
                 && !index.isInTestSourceContent(file) && !index.isInGeneratedSources(file), reader);
     }
 
@@ -49,11 +50,16 @@ public final class ProjectFiles {
     public static void read(Project project, Predicate<VirtualFile> wanted, BiConsumer<VirtualFile, String> reader) {
         // git pull처럼 IDE 밖에서 생긴 파일을 모르면 일부를 빠뜨린다
         VfsUtil.markDirtyAndRefresh(false, true, false, ProjectRootManager.getInstance(project).getContentRoots());
-        List<VirtualFile> files = new ArrayList<>();
-        ReadAction.runBlocking(() -> ProjectFileIndex.getInstance(project).iterateContent(file -> {
-            if (!file.isDirectory()) files.add(file);
-            return true;
-        }));
+        // 파일이 많으면 오래 걸린다. 사용자가 입력하면 멈췄다가 처음부터 다시 모아 IDE가 멈칫하지 않게 한다
+        List<VirtualFile> files = ReadAction.nonBlocking(() -> {
+            List<VirtualFile> found = new ArrayList<>();
+            ProjectFileIndex.getInstance(project).iterateContent(file -> {
+                ProgressManager.checkCanceled();
+                if (!file.isDirectory()) found.add(file);
+                return true;
+            });
+            return found;
+        }).expireWith(project).executeSynchronously();
         VirtualFile glossary = ReadAction.computeBlocking(() -> GlossaryService.getInstance(project).findFile());
         for (VirtualFile file : files) {
             ProgressManager.checkCanceled();

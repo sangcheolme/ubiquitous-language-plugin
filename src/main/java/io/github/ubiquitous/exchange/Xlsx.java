@@ -29,6 +29,10 @@ final class Xlsx {
     private static final long MAX_UNPACKED = 200_000_000;
     /** 엑셀 시트가 가질 수 있는 행의 수. */
     private static final int MAX_ROWS = 1_048_576;
+    /** 엑셀 시트가 가질 수 있는 열의 수. */
+    private static final int MAX_COLUMNS = 16_384;
+    /** 값이 하나뿐인 행도 앞쪽의 빈 칸을 채우므로, 채운 칸의 수도 제한한다. */
+    private static final int MAX_BLANKS = 5_000_000;
     private static final Pattern ESCAPED = Pattern.compile("_x([0-9A-Fa-f]{4})_");
     private static final String RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static final String MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -120,7 +124,7 @@ final class Xlsx {
 
     private static List<List<String>> rows(Map<String, byte[]> files, String name, List<String> shared) throws XMLStreamException {
         List<List<String>> rows = new ArrayList<>();
-        int row = -1, column = -1;
+        int row = -1, column = -1, blanks = 0;
         String type = "";
         XMLStreamReader xml = open(files, name);
         while (next(xml)) {
@@ -135,7 +139,11 @@ final class Xlsx {
                 case "c" -> {
                     // 빈 칸은 파일에 없으므로 B3 같은 주소로 위치를 찾는다
                     String address = xml.getAttributeValue(null, "r");
+                    int before = column;
                     column = address == null ? column + 1 : column(address);
+                    if (column < 0 || column >= MAX_COLUMNS) throw new IllegalArgumentException("column " + address);
+                    blanks += Math.max(0, column - before - 1);
+                    if (blanks > MAX_BLANKS) throw new IllegalArgumentException(Texts.get("xlsx.large"));
                     type = xml.getAttributeValue(null, "t");
                 }
                 case "v" -> put(rows, row, column, value(xml.getElementText(), type, shared));
@@ -152,6 +160,7 @@ final class Xlsx {
         int column = 0;
         for (int i = 0; i < address.length() && Character.isLetter(address.charAt(i)); i++) {
             column = column * 26 + Character.toUpperCase(address.charAt(i)) - 'A' + 1;
+            if (column < 1 || column > MAX_COLUMNS) throw new IllegalArgumentException("column " + address);
         }
         return column - 1;
     }
@@ -169,7 +178,8 @@ final class Xlsx {
         if ("e".equals(type)) return "";
         if (type == null || type.equals("n")) {
             BigDecimal number = new BigDecimal(value.strip()).stripTrailingZeros();
-            return number.toPlainString();
+            // 1E999999999 같은 값은 0을 모두 풀어 쓰면 메모리를 채운다. 엑셀의 숫자는 지수가 308까지다
+            return Math.abs((long) number.scale()) > 400 ? value.strip() : number.toPlainString();
         }
         return value;
     }

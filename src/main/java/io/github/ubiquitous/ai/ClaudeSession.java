@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.intellij.execution.ExecutionException;
-import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.util.concurrency.AppExecutorUtil;
@@ -19,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -45,13 +45,13 @@ final class ClaudeSession implements AutoCloseable {
     private static final int EDIT_TIMEOUT_MS = 900_000;
 
     private final Process process;
-    /** 끝나면 지울 폴더. 파일을 고치는 작업에서는 결과를 읽어야 하므로 null이다. */
-    private final @Nullable Path tempDir;
+    /** 끝나면 지울 폴더. */
+    private final Path tempDir;
     private final int timeout;
     /** 앞선 질문까지 쓴 토큰. modelUsage는 대화 전체를 더한 값으로 온다. */
     private TokenUsage before = TokenUsage.NONE;
 
-    private ClaudeSession(Process process, @Nullable Path tempDir, int timeout) {
+    private ClaudeSession(Process process, Path tempDir, int timeout) {
         this.process = process;
         this.tempDir = tempDir;
         this.timeout = timeout;
@@ -67,34 +67,35 @@ final class ClaudeSession implements AutoCloseable {
     }
 
     private static ClaudeSession start(Spec spec, int timeout, List<String> options) throws ExecutionException {
-        Path workDir = null;
-        try {
-            // 프로젝트 밖의 빈 폴더에서 실행해 프로젝트 지침이나 파일이 섞이지 않게 한다
-            workDir = Files.createTempDirectory("ubiquitous-language");
-            // 이름 추천에는 긴 사고가 필요 없고, 응답 시간만 늘어난다
-            return new ClaudeSession(command(spec, workDir, options)
-                    .withEnvironment("MAX_THINKING_TOKENS", "0").createProcess(), workDir, timeout);
-        } catch (IOException e) {
-            throw new ExecutionException(e.getMessage(), e);
-        } catch (ExecutionException e) {
-            if (workDir != null) FileUtil.delete(workDir.toFile());
-            throw e;
-        }
+        // 프로젝트 밖의 빈 폴더에서 실행해 프로젝트 지침이나 파일이 섞이지 않게 한다. 이름 추천에는 긴 사고가 필요 없고, 응답 시간만 늘어난다
+        return start(spec, null, timeout, options, Map.of("MAX_THINKING_TOKENS", "0"));
     }
 
     /** dir 안의 파일만 읽고 고칠 수 있게 켠다. 명령 실행과 웹 접근은 할 수 없다. */
     static ClaudeSession startEditing(Spec spec, Path dir) throws ExecutionException {
-        return new ClaudeSession(command(spec, dir, List.of("--tools", "Read,Edit,Grep,Glob",
-                "--permission-mode", "acceptEdits")).createProcess(), null, EDIT_TIMEOUT_MS);
+        return start(spec, dir, EDIT_TIMEOUT_MS, List.of("--tools", "Read,Edit,Grep,Glob", "--permission-mode", "acceptEdits"), Map.of());
     }
 
-    private static GeneralCommandLine command(Spec spec, Path workDir, List<String> permissions) {
-        List<String> args = new ArrayList<>(List.of("-p", "--safe-mode", "--no-session-persistence",
-                "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                "--json-schema", spec.schema, "--system-prompt", spec.systemPrompt));
-        args.addAll(permissions);
-        if (!spec.model.isBlank()) args.addAll(List.of("--model", spec.model.strip()));
-        return Cli.command(spec.executable, args, workDir).withRedirectErrorStream(true);
+    /** dir이 null이면 빈 폴더에서 실행한다. */
+    private static ClaudeSession start(Spec spec, @Nullable Path dir, int timeout, List<String> options, Map<String, String> environment)
+            throws ExecutionException {
+        Path tempDir = null;
+        try {
+            tempDir = Files.createTempDirectory("ubiquitous-language");
+            // Windows의 claude.cmd는 줄바꿈이 든 인자를 받지 못하므로 파일로 넘긴다
+            Path system = Files.writeString(tempDir.resolve("system.txt"), spec.systemPrompt);
+            List<String> args = new ArrayList<>(List.of("-p", "--safe-mode", "--no-session-persistence",
+                    "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--json-schema", spec.schema, "--system-prompt-file", system.toString()));
+            args.addAll(options);
+            if (!spec.model.isBlank()) args.addAll(List.of("--model", spec.model.strip()));
+            Process process = Cli.command(spec.executable, args, dir == null ? tempDir : dir)
+                    .withRedirectErrorStream(true).withEnvironment(environment).createProcess();
+            return new ClaudeSession(process, tempDir, timeout);
+        } catch (IOException | ExecutionException e) {
+            if (tempDir != null) FileUtil.delete(tempDir.toFile());
+            throw e instanceof ExecutionException known ? known : new ExecutionException(e.getMessage(), e);
+        }
     }
 
     boolean isAlive() {
@@ -200,6 +201,6 @@ final class ClaudeSession implements AutoCloseable {
     public void close() {
         process.descendants().forEach(ProcessHandle::destroy);
         process.destroy();
-        if (tempDir != null) FileUtil.delete(tempDir.toFile());
+        FileUtil.delete(tempDir.toFile());
     }
 }

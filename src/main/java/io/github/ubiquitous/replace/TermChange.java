@@ -4,6 +4,7 @@ import io.github.ubiquitous.glossary.GlossaryMarkdown;
 import io.github.ubiquitous.glossary.Term;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
@@ -31,10 +32,10 @@ public record TermChange(String from, String to, String other) {
         if (from.matches(".*\\p{Lo}.*")) {
             return Pattern.compile(String.join("\\s*", words.stream().map(Pattern::quote).toList()));
         }
-        String upper = String.join("[_\\-. ]?", words.stream().map(String::toUpperCase).toList());
+        String upper = String.join("[_\\-. ]?", words.stream().map(word -> word.toUpperCase(Locale.ROOT)).toList());
         StringBuilder mixed = new StringBuilder();
         for (String word : words) {
-            String lower = word.toLowerCase();
+            String lower = word.toLowerCase(Locale.ROOT);
             mixed.append(mixed.isEmpty() ? "" : "[_\\-. ]?");
             char first = lower.charAt(0);
             // 소문자 바로 뒤에서 시작하려면 대문자여야 새 단어다
@@ -45,7 +46,7 @@ public record TermChange(String from, String to, String other) {
     }
 
     private static String plural(String word, boolean upper) {
-        String ies = word.toLowerCase().endsWith("y") ? "|" + word.substring(0, word.length() - 1) + "ies" : "";
+        String ies = word.toLowerCase(Locale.ROOT).endsWith("y") ? "|" + word.substring(0, word.length() - 1) + "ies" : "";
         String result = "(?:" + word + "(?:s|es)?" + ies + ")";
         return upper ? result.replace("(?:s|es)?", "(?:S|ES)?").replace("ies)", "IES)") : result;
     }

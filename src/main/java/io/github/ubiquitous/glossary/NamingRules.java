@@ -4,6 +4,7 @@ import io.github.ubiquitous.Texts;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -16,7 +17,7 @@ public final class NamingRules {
     public static final int MAX = 2_000;
 
     private static final Set<String> TITLES = Set.of(
-            Texts.in("ko", "rules.title").toLowerCase(), Texts.in("en", "rules.title").toLowerCase());
+            Texts.in("ko", "rules.title").toLowerCase(Locale.ROOT), Texts.in("en", "rules.title").toLowerCase(Locale.ROOT));
     private static final Pattern HEADING = Pattern.compile("^ {0,3}(#{1,6})\\s+(.*?)\\s*#*\\s*$");
     /** 이미 목록이거나 목록에 딸린 줄. */
     private static final Pattern LISTED = Pattern.compile("^(\\s+\\S|[-*+]\\s|\\d+[.)]\\s).*");
@@ -125,7 +126,7 @@ public final class NamingRules {
         boolean[] code = GlossaryMarkdown.fenced(lines);
         for (int title = 0; title < lines.length; title++) {
             Matcher heading = HEADING.matcher(lines[title]);
-            if (code[title] || !heading.matches() || !TITLES.contains(heading.group(2).toLowerCase())) continue;
+            if (code[title] || !heading.matches() || !TITLES.contains(heading.group(2).toLowerCase(Locale.ROOT))) continue;
             int level = heading.group(1).length(), end = title + 1, inner = -1;
             int table = GlossaryMarkdown.firstTable(String.join("\n", List.of(lines).subList(end, lines.length)));
             int limit = table < 0 ? lines.length : end + table;
