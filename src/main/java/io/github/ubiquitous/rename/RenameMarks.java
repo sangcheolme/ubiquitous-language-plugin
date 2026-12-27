@@ -1,21 +1,32 @@
 package io.github.ubiquitous.rename;
 
 import io.github.ubiquitous.Texts;
+import com.intellij.codeInsight.completion.PrefixMatcher;
 import com.intellij.codeInsight.lookup.Lookup;
+import com.intellij.codeInsight.lookup.LookupArranger;
 import com.intellij.codeInsight.lookup.LookupElement;
+import com.intellij.codeInsight.lookup.LookupElementDecorator;
 import com.intellij.codeInsight.lookup.LookupElementPresentation;
+import com.intellij.codeInsight.lookup.LookupElementRenderer;
+import com.intellij.codeInsight.lookup.LookupEvent;
+import com.intellij.codeInsight.lookup.LookupListener;
 import com.intellij.codeInsight.lookup.LookupManagerListener;
-import com.intellij.codeInsight.lookup.impl.LookupCellRenderer;
 import com.intellij.codeInsight.lookup.impl.LookupImpl;
+import com.intellij.codeInsight.template.impl.TemplateManagerImpl;
+import com.intellij.codeInsight.template.impl.TemplateState;
 import com.intellij.openapi.util.IconLoader;
+import com.intellij.psi.PsiDocumentManager;
 import com.intellij.refactoring.rename.inplace.InplaceRefactoring;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.Icon;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
-/** Rename 목록에서 플러그인이 더한 이름에 아이콘과 출처를 붙인다. 내부 API인 ItemPresentationCustomizer는 여기서만 쓴다. */
+/** Rename 목록에서 플러그인이 더한 이름에 아이콘과 출처를 붙인다. */
 public final class RenameMarks implements LookupManagerListener {
 
     public static final Icon ICON = IconLoader.getIcon("/icons/suggestion.svg", RenameMarks.class);
@@ -26,31 +37,56 @@ public final class RenameMarks implements LookupManagerListener {
 
     @Override
     public void activeLookupChanged(@Nullable Lookup oldLookup, @Nullable Lookup newLookup) {
-        // 이름 후보는 문자열로만 넘길 수 있어, 목록이 그려질 때 모양을 바꾼다
         if (!(newLookup instanceof LookupImpl lookup)
                 || lookup.getEditor().getUserData(InplaceRefactoring.INPLACE_RENAMER) == null) return;
         RecentSuggestions.Offer offer = RecentSuggestions.getInstance(lookup.getProject()).offered();
         if (offer == null) return;
-        lookup.addPresentationCustomizer(new Marker(offer.origins()));
+        if (!offer.origins().isEmpty()) mark(lookup, offer.origins());
         if (offer.recommend() != null) offer.recommend().accept(lookup);
     }
 
-    record Marker(Map<String, String> origins) implements LookupCellRenderer.ItemPresentationCustomizer {
-        @Override
-        public @NotNull LookupElementPresentation customizePresentation(@NotNull LookupElement item,
-                                                                        @NotNull LookupElementPresentation presentation) {
+    /** 이름 후보는 문자열로만 넘길 수 있어, 목록이 열릴 때 같은 순서로 다시 담으면서 우리가 더한 항목을 감싼다. */
+    private static void mark(LookupImpl lookup, Map<String, String> origins) {
+        LookupArranger before = lookup.getArranger();
+        List<LookupElement> items = before.getMatchingItems();
+        lookup.setArranger(new LookupArranger.DefaultArranger());
+        Set<LookupElement> marked = new HashSet<>();
+        for (LookupElement item : items) {
+            PrefixMatcher matcher = before.itemMatcher(item);
             String origin = origins.get(item.getLookupString());
-            if (origin == null) return presentation;
-            LookupElementPresentation marked = new LookupElementPresentation();
-            marked.copyFrom(presentation);
-            marked.setIcon(ICON);
-            marked.setTypeText(origin);
-            return marked;
+            if (origin != null) marked.add(item = LookupElementDecorator.withRenderer(item, new Marker(origin)));
+            lookup.addItem(item, matcher);
+        }
+        finishOnSelect(lookup, marked);
+        lookup.refreshUi(false, false);
+    }
+
+    /** IDE는 처음에 넘겨받은 항목을 골랐을 때만 Rename을 끝낸다. 우리가 넣은 항목은 여기서 끝낸다. */
+    public static void finishOnSelect(LookupImpl lookup, Set<LookupElement> items) {
+        lookup.addLookupListener(new LookupListener() {
+            @Override
+            public void itemSelected(@NotNull LookupEvent event) {
+                if (!items.contains(event.getItem())) return;
+                TemplateState state = TemplateManagerImpl.getTemplateState(lookup.getEditor());
+                if (state == null || state.isFinished()) return;
+                PsiDocumentManager.getInstance(lookup.getProject()).commitAllDocuments();
+                state.considerNextTabOnLookupItemSelected(event.getItem());
+            }
+        });
+    }
+
+    private static final class Marker extends LookupElementRenderer<LookupElementDecorator<LookupElement>> {
+        private final String origin;
+
+        Marker(String origin) {
+            this.origin = origin;
         }
 
         @Override
-        public @NotNull Icon customizeEmptyIcon(@NotNull Icon emptyIcon) {
-            return emptyIcon;
+        public void renderElement(LookupElementDecorator<LookupElement> item, LookupElementPresentation presentation) {
+            item.getDelegate().renderElement(presentation);
+            presentation.setIcon(ICON);
+            presentation.setTypeText(origin);
         }
     }
 }

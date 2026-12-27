@@ -46,8 +46,7 @@ dependencies {
 intellijPlatform {
     buildSearchableOptions = false
     pluginVerification {
-        // Rename 목록의 표시(RenameMarks)가 내부 API를 쓴다. 보고서에는 남기고 실패로 처리하지 않는다. 마켓 공개 전에 다시 정한다
-        failureLevel = FailureLevel.ALL - FailureLevel.INTERNAL_API_USAGES
+        failureLevel = FailureLevel.ALL
         ides { if (localIde.isPresent) local(localIde) else create(IntelliJPlatformType.IntellijIdea, ideVersion) }
     }
     pluginConfiguration {
