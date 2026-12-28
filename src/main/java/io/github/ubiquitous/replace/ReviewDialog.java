@@ -20,7 +20,7 @@ import java.awt.BorderLayout;
 import java.util.ArrayList;
 import java.util.List;
 
-/** AI가 고친 내용을 파일마다 비교해 보고 적용할 파일을 고른다. */
+/** Compares what the AI edited, file by file, and lets the user choose the files to apply. */
 final class ReviewDialog extends DialogWrapper {
 
     private final Project project;
@@ -52,7 +52,8 @@ final class ReviewDialog extends DialogWrapper {
         DiffContentFactory contents = DiffContentFactory.getInstance();
         diff.setRequest(new SimpleDiffRequest(change.path(),
                 contents.create(project, change.before(), change.file().getFileType()),
-                contents.create(project, change.after(), change.file().getFileType()), Texts.get("review.before"), Texts.get("review.after")));
+                contents.create(project, change.after(), change.file().getFileType()), Texts.get("review.before"),
+                Texts.get("review.after")));
     }
 
     List<ProjectCopy.Change> selected() {

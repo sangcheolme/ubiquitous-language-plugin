@@ -80,9 +80,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+/** The glossary tool window: the table of terms, its toolbar and search, and the details of the selected term. */
 final class GlossaryPanel extends SimpleToolWindowPanel {
 
-    /** 이보다 긴 값은 표에서 잘려 보인다. */
+    /** Longer values are cut off in the table. */
     private static final int LONG = 40;
 
     private final Project project;
@@ -91,7 +92,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     private final DefaultTableModel model = new DefaultTableModel() {
         @Override
         public void setValueAt(Object value, int row, int column) {
-            // 저장한 뒤 파일을 다시 읽어 채우므로 여기서는 셀을 바꾸지 않는다
+            // The table is filled from the file again after saving, so the cell is not changed here
             Term term = shown.get(row);
             String name = columns.get(column), text = value.toString().strip();
             if (!text.equals(term.get(name))) {
@@ -107,7 +108,10 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     private final JBTable table = new JBTable(model);
     private final EditorNotificationPanel sourceBanner = new EditorNotificationPanel(EditorNotificationPanel.Status.Info);
     private final EditorNotificationPanel unreadBanner = new EditorNotificationPanel(EditorNotificationPanel.Status.Warning);
-    /** 처음 용어를 고를 때 아래에 상세를 연다. 고를 때마다 여닫으면 표가 움직여 더블클릭이 빗나간다. */
+    /**
+     * Opens the details below when a term is first selected. Opening and closing on every selection would move the
+     * table and make double-clicks miss.
+     */
     private final OnePixelSplitter splitter = new OnePixelSplitter(true, "UbiquitousLanguage.Detail", 0.6f);
     private final TermDetailPanel detail;
     private boolean filtering;
@@ -115,7 +119,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
     private List<String> shownTitles = List.of();
     private List<Term> all = List.of();
     private List<Term> shown = List.of();
-    /** 코드에 없는 용어만 볼 때 그 용어의 이름. 모두 볼 때는 null이다. */
+    /** The names of the terms not found in the code while only those are shown, or null when all are shown. */
     private @Nullable Set<String> unused;
     private @Nullable VirtualFile file;
     private @Nullable SourceLink shownLink;
@@ -135,7 +139,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
 
             @Override
             public void update(@NotNull AnActionEvent event) {
-                // 셀을 고치는 중에 누른 Delete는 글자를 지우는 키다
+                // While a cell is being edited, Delete removes text
                 event.getPresentation().setEnabled(table.getSelectedRowCount() > 0 && !table.isEditing());
             }
 
@@ -220,7 +224,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             @Override
             public void after(@NotNull List<? extends VFileEvent> events) {
                 if (events.stream().anyMatch(event -> event.getPath().endsWith(".md"))) {
-                    // 다른 문서가 바뀐 것이면 입력 중이던 칸과 선택한 행을 그대로 둔다
+                    // If another document changed, keep the cell being edited and the selected row
                     ApplicationManager.getApplication().invokeLater(() -> {
                         if (outdated()) reload();
                     }, project.getDisposed());
@@ -248,7 +252,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         reload();
     }
 
-    /** 이 창을 닫아도 되는지 확인한다. 상세에서 고치던 내용이 있으면 저장할지 묻는다. */
+    /** Checks whether this window can close. Asks whether to save if the details have unsaved edits. */
     boolean canClose() {
         return detail.canClose();
     }
@@ -262,14 +266,15 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         };
     }
 
-    /** 용어 사전의 원본을 고르는 버튼. 원본은 언제나 하나다. */
+    /** The button for choosing the glossary source. There is always exactly one. */
     private DefaultActionGroup sources() {
         DefaultActionGroup group = new DefaultActionGroup(Texts.get("source.change"), null, AllIcons.General.Web) {
             @Override
             public AnAction @NotNull [] getChildren(AnActionEvent event) {
                 List<AnAction> actions = new ArrayList<>(List.of(sourceAction(null)));
                 SourceLink link = glossary.link();
-                for (GlossarySource source : GlossarySource.available(link == null ? null : link.sourceId())) actions.add(sourceAction(source));
+                for (GlossarySource source : GlossarySource.available(link == null ? null : link.sourceId()))
+                    actions.add(sourceAction(source));
                 return actions.toArray(AnAction.EMPTY_ARRAY);
             }
         };
@@ -277,7 +282,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         return group;
     }
 
-    /** source가 null이면 프로젝트의 파일이다. */
+    /** A null {@code source} is the project's file. */
     private AnAction sourceAction(@Nullable GlossarySource source) {
         return new DumbAwareToggleAction(source == null ? Texts.get("source.file") : source.name()) {
             @Override
@@ -318,7 +323,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         SourceSync.sync(project, true);
     }
 
-    /** 디스크의 최신 내용으로 다시 보여 준다. */
+    /** Shows the latest content from disk. */
     private void refresh() {
         glossary.refresh(false);
         reload();
@@ -345,7 +350,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         if (!latest.equals(columns)) {
             columns = latest;
         }
-        // 열 구성이 같아도 파일에서 제목을 고쳤을 수 있다
+        // The columns may be the same although their titles were edited in the file
         List<String> titles = columns.stream().map(glossary::title).toList();
         if (!titles.equals(shownTitles)) {
             shownTitles = titles;
@@ -365,7 +370,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         }
     }
 
-    /** 좁은 칸에서 고치기 어려운 값은 상세에서 고친다. */
+    /** Values that are hard to edit in a narrow cell are edited in the details. */
     private boolean isLong(int row, int column) {
         String text = shown.get(row).get(columns.get(column));
         return text.length() > LONG || text.contains("\n");
@@ -377,12 +382,12 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         else table.setRowSelectionInterval(table.convertRowIndexToView(row), table.convertRowIndexToView(row));
     }
 
-    /** same이면 고른 용어는 그대로이고 표만 다시 채웠다. */
+    /** With {@code same}, the selected term is unchanged and only the table was filled again. */
     private void showDetail(boolean same) {
         List<Term> selected = selected();
         if (selected.size() == 1 && splitter.getSecondComponent() == null) {
             splitter.setSecondComponent(detail);
-            // 아래쪽 행을 골랐으면 상세에 가려지지 않게 한다
+            // Keep a row selected near the bottom from being hidden by the details
             ApplicationManager.getApplication().invokeLater(() -> {
                 int row = table.getSelectedRow();
                 if (row >= 0) table.scrollRectToVisible(table.getCellRect(row, 0, true));
@@ -403,7 +408,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
             for (Term term : shown) {
                 model.addRow(columns.stream().map(column -> GlossaryMarkdown.oneLine(term.get(column))).toArray());
             }
-            // 이름이 같은 용어를 먼저 찾고, 이름을 고쳤으면 같은 줄의 용어를 고른다
+            // Look for the same name first; if the name was edited, select the term on the same line
             for (Term term : selected) {
                 int row = shown.stream().map(GlossaryPanel::key).toList().indexOf(key(term));
                 if (row < 0) row = shown.stream().map(Term::line).toList().indexOf(term.line());
@@ -415,7 +420,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         showDetail(true);
     }
 
-    /** 표를 다시 읽으면 줄 번호가 달라지므로 이름으로 기억한다. */
+    /** Line numbers change when the table is read again, so terms are remembered by name. */
     private static String key(Term term) {
         return term.word() + "\n" + term.code();
     }
@@ -450,7 +455,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         };
     }
 
-    /** terms만 보여 준다. null이면 다시 모두 보여 준다. */
+    /** Shows only {@code terms}, or all terms again when null. */
     void showUnused(@Nullable List<Term> terms) {
         if (terms != null && terms.isEmpty()) {
             inform(Texts.get("usage.all.used"));
@@ -472,7 +477,7 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         }
     }
 
-    /** 저장했으면 true를 돌려준다. */
+    /** Returns true when it was saved. */
     private boolean update(Term term, Map<String, String> changes) {
         List<String> names = Stream.of(GlossaryMarkdown.CODE, GlossaryMarkdown.TERM).filter(changes::containsKey).toList();
         for (String name : names) {
@@ -489,13 +494,15 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         }
         detail.saved();
         reload();
-        // find 같은 동사는 외부 라이브러리와 findBy 규칙에도 쓰이므로 프로젝트 전체에서 바꾸지 않는다
+        // Verbs such as find are also used by libraries and in findBy conventions, so they are not replaced across the
+        // project
         if (names.isEmpty() || term.isVerb()) return true;
         glossary.terms().stream().filter(now -> names.stream().allMatch(name -> now.get(name).equals(changes.get(name))))
-                // 원본에서 다른 사람이 행을 더했으면 줄 번호가 조금 달라진다
+                // If someone added rows in the source, line numbers differ slightly
                 .min(Comparator.comparingInt(now -> Math.abs(now.line() - term.line())))
                 .ifPresent(now -> TermReplacer.offer(project, names.stream().map(name -> TermChange.of(term, name, changes.get(name), now))
-                        // 코드 이름을 그대로 두었는데 이전 용어가 그 속에 있으면, 바꿀 곳과 둘 곳을 가릴 수 없다
+                        // If the code name stays and contains the old term, places to change and to keep cannot be told
+                        // apart
                         .filter(change -> !now.code().equals(term.code()) || !change.pattern().matcher(now.code()).find()).toList()));
         return true;
     }
@@ -510,7 +517,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         String question = selected.size() == 1 ? Texts.get("panel.delete.one", selected.getFirst().word())
                 : Texts.get("panel.delete.many", selected.size());
         if (Messages.showOkCancelDialog(project, question + "\n" + Texts.get("panel.delete.note"),
-                Texts.get("panel.delete"), Texts.get("panel.delete.ok"), Texts.get("panel.cancel"), Messages.getQuestionIcon()) != Messages.OK) return;
+                Texts.get("panel.delete"), Texts.get("panel.delete.ok"), Texts.get("panel.cancel"),
+                Messages.getQuestionIcon()) != Messages.OK) return;
         try {
             glossary.delete(selected);
         } catch (IOException e) {
@@ -543,7 +551,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
 
     private void importTerms() {
         VirtualFile file = FileChooser.chooseFile(FileChooserDescriptorFactory.singleFile()
-                .withExtensionFilter(Texts.get("panel.file.filter"), TermFiles.EXTENSIONS).withTitle(Texts.get("command.import")), project, null);
+                .withExtensionFilter(Texts.get("panel.file.filter"), TermFiles.EXTENSIONS).withTitle(Texts.get("command.import")),
+                project, null);
         if (file != null) importFile(file.toNioPath());
     }
 

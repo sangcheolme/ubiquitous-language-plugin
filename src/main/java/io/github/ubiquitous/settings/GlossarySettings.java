@@ -8,11 +8,12 @@ import com.intellij.openapi.project.Project;
 import com.intellij.util.messages.Topic;
 import org.jetbrains.annotations.NotNull;
 
+/** Settings stored per project: the path of the glossary file. */
 @Service(Service.Level.PROJECT)
 @State(name = "UbiquitousLanguageGlossary", storages = @Storage("ubiquitousLanguage.xml"))
 public final class GlossarySettings implements PersistentStateComponent<GlossarySettings.Data> {
 
-    /** 사전 파일의 경로를 바꾸면 알린다. */
+    /** Reports that the path of the glossary file was changed. */
     public static final Topic<Runnable> CHANGED = Topic.create("Ubiquitous Language glossary path", Runnable.class);
 
     public static class Data {

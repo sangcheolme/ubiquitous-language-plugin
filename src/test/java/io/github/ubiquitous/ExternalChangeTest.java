@@ -17,10 +17,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/** IDE가 아직 모르는 디스크의 변경은 실제 파일로만 재현할 수 있다. */
+/** Changes on disk that the IDE does not know yet can be reproduced only with real files. */
 public class ExternalChangeTest extends HeavyPlatformTestCase {
 
-    public void test밖에서_바뀐_내용을_덮어쓰지_않는다() throws Exception {
+    public void testDoesNotOverwriteOutsideChanges() throws Exception {
         Path file = createTempDir("glossary").toPath().resolve("glossary.md");
         Files.writeString(file, "| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n");
         GlossarySettings.getInstance(getProject()).getState().path = file.toString();
@@ -30,12 +30,12 @@ public class ExternalChangeTest extends HeavyPlatformTestCase {
 
         Files.writeString(file, "| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n| 강의 | Course |\n");
         service.add(List.of(new Term("쿠폰", "Coupon", "")));
-        // IDE는 저장한 내용을 몇 ms 뒤에 디스크에 쓴다
-        PlatformTestUtil.waitWithEventsDispatching("저장되지 않음", () -> text(file).contains("Coupon"), 5);
+        // The IDE writes saved content to disk a few ms later
+        PlatformTestUtil.waitWithEventsDispatching("not saved", () -> text(file).contains("Coupon"), 5);
         assertEquals("| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n| 강의 | Course |\n| 쿠폰 | Coupon |\n", text(file));
     }
 
-    public void test밖에서_바뀐_용어를_읽는다() throws Exception {
+    public void testReadsTermsChangedOutside() throws Exception {
         Path file = createTempDir("glossary").toPath().resolve("glossary.md");
         Files.writeString(file, "| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n");
         GlossarySettings.getInstance(getProject()).getState().path = file.toString();
@@ -48,12 +48,12 @@ public class ExternalChangeTest extends HeavyPlatformTestCase {
         assertEquals("Customer", service.terms().getFirst().code());
     }
 
-    public void test프로젝트_밖의_없는_경로에도_만든다() throws Exception {
+    public void testCreatesAMissingPathOutsideTheProject() throws Exception {
         Path file = createTempDir("glossary").toPath().resolve("shared/terms.md");
         GlossarySettings.getInstance(getProject()).getState().path = file.toString();
         GlossaryService service = GlossaryService.getInstance(getProject());
         service.add(List.of(new Term("쿠폰", "Coupon", "")));
-        PlatformTestUtil.waitWithEventsDispatching("저장되지 않음", () -> Files.exists(file) && text(file).contains("Coupon"), 5);
+        PlatformTestUtil.waitWithEventsDispatching("not saved", () -> Files.exists(file) && text(file).contains("Coupon"), 5);
         assertEquals(1, service.terms().size());
     }
 
@@ -65,7 +65,7 @@ public class ExternalChangeTest extends HeavyPlatformTestCase {
         }
     }
 
-    public void test밖에서_생긴_파일도_찾는다() throws Exception {
+    public void testFindsFilesCreatedOutside() throws Exception {
         Path root = createTempDir("code").toPath();
         Files.writeString(root.resolve("VendorService.java"), "class VendorService { Vendor vendor; }");
         VirtualFile dir = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(root);

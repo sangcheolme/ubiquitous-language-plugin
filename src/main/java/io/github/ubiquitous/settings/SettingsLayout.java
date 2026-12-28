@@ -21,7 +21,7 @@ import javax.swing.JTextField;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
-/** IDE의 설정 화면과 간격, 정렬, 묶음이 같도록 IDE가 쓰는 Kotlin UI DSL을 Java에서 부른다. */
+/** Calls the IDE's Kotlin UI DSL from Java so that spacing, alignment and groups match the IDE's own settings pages. */
 final class SettingsLayout {
 
     private SettingsLayout() {
@@ -31,12 +31,12 @@ final class SettingsLayout {
         return BuilderKt.panel(unit(content));
     }
 
-    /** 제목과 선으로 묶고 안쪽을 들여 쓴다. */
+    /** A group with a title and a line, and indented content. */
     static void group(Panel panel, String title, Consumer<Panel> content) {
         panel.group(title, true, unit(content));
     }
 
-    /** label이 빈 문자열이면 위 줄의 입력란에 맞춘다. */
+    /** An empty {@code label} aligns the row with the field above. */
     static Row row(Panel panel, String label, Consumer<Row> content) {
         return panel.row(label, unit(content));
     }
@@ -56,13 +56,14 @@ final class SettingsLayout {
         cell.comment(text, UtilsKt.DEFAULT_COMMENT_WIDTH, HyperlinkEventAction.HTML_HYPERLINK_INSTANCE);
     }
 
-    /** 버튼 옆에 흐리게 적는 지금 상태. */
+    /** The current state, in a muted color next to a button. */
     static void status(Row row, String text) {
         row.comment(text, UtilsKt.MAX_LINE_LENGTH_NO_WRAP, HyperlinkEventAction.HTML_HYPERLINK_INSTANCE);
     }
 
-    /** 폴더 아이콘으로도 고를 수 있는 파일 입력란. shown은 고른 경로를 입력란에 적을 모양으로 바꾼다. */
-    static TextFieldWithBrowseButton fileField(@Nullable Project project, FileChooserDescriptor files, String empty, UnaryOperator<String> shown) {
+    /** A file field with a folder button. {@code shown} converts the chosen path to the text for the field. */
+    static TextFieldWithBrowseButton fileField(@Nullable Project project, FileChooserDescriptor files, String empty,
+            UnaryOperator<String> shown) {
         TextFieldWithBrowseButton field = new TextFieldWithBrowseButton();
         ((JBTextField) field.getTextField()).getEmptyText().setText(empty);
         field.addBrowseFolderListener(project, files, new TextComponentAccessor<>() {

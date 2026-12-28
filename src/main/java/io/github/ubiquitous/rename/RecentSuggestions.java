@@ -19,18 +19,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-/** 이번 실행에서 받은 AI 추천을 기억해 두었다가 Rename 목록에 다시 보여 준다. */
+/** Remembers the AI suggestions of this session to show them again in the Rename list. */
 @Service(Service.Level.PROJECT)
 public final class RecentSuggestions {
 
     private static final int LIMIT = 50;
 
     /**
-     * 추천받은 대상의 자리. Rename이 이름을 지웠다가 다시 쓰는 동안 클래스나 필드의 포인터는 무효가 되고 되살아나지 않으므로,
-     * 그때는 파일과 바깥 요소의 이름으로 찾는다.
+     * Where a suggestion was made. While Rename clears and rewrites a name, pointers to classes and fields become
+     * invalid and do not recover, so then the place is found by the file and the names of the enclosing elements.
      */
     public record Place(SmartPsiElementPointer<PsiElement> element, String path) {
-        /** 읽기 잠금 안에서 호출한다. */
+        /** Call this inside a read action. */
         public static Place of(PsiNamedElement element) {
             return new Place(SmartPointerManager.createPointer(element), pathOf(element));
         }
@@ -61,7 +61,7 @@ public final class RecentSuggestions {
         return project.getService(RecentSuggestions.class);
     }
 
-    /** 읽기 잠금 안에서 호출한다. */
+    /** Call this inside a read action. */
     public synchronized void remember(Place place, String originalName, List<String> names) {
         PsiElement element = place.element.getElement();
         entries.removeIf(entry -> element != null && element.isEquivalentTo(entry.place.element.getElement())
@@ -70,7 +70,7 @@ public final class RecentSuggestions {
         if (entries.size() > LIMIT) entries.removeLast();
     }
 
-    /** 추천받은 뒤 다른 이름으로 바뀌었다면 뜻이 달라졌을 수 있으므로 보여 주지 않는다. */
+    /** If the element was renamed to something else since, its meaning may have changed, so nothing is shown. */
     public synchronized List<String> find(PsiNamedElement element) {
         for (Entry entry : entries) {
             String name = element.getName();
@@ -84,7 +84,10 @@ public final class RecentSuggestions {
         entries.clear();
     }
 
-    /** 방금 연 Rename 목록에 더한 이름별 출처와, 목록이 열리면 AI 추천을 채울 작업. 채울 것이 없으면 recommend는 null이다. */
+    /**
+     * Where each name added to the Rename list came from, and the task that adds AI suggestions once the list opens.
+     * {@code recommend} is null when there is nothing to add.
+     */
     record Offer(Map<String, String> origins, @Nullable Consumer<LookupImpl> recommend) {
     }
 

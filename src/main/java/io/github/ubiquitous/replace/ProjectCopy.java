@@ -28,23 +28,24 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * 이전 용어가 나오는 파일만 임시 폴더에 복사한다. AI는 이 사본만 고치므로, 사용자가 적용하기 전에는 프로젝트가 바뀌지 않는다.
+ * Copies only the files containing the old term to a temporary folder. The AI edits just this copy, so the project does
+ * not change until the user applies the result.
  */
 public final class ProjectCopy implements AutoCloseable {
 
-    /** 용어가 나오는 파일과 그때의 내용. */
+    /** A file containing the term, and its content at that time. */
     public record Source(VirtualFile file, String text) {
     }
 
-    /** newName이 null이면 파일 이름은 그대로다. */
+    /** A null {@code newName} keeps the file name. */
     public record Change(VirtualFile file, String path, String before, String after, @Nullable String newName) {
     }
 
-    /** skipped는 AI가 이유를 밝히고 둔 곳, leftovers는 설명 없이 남은 곳이다. */
+    /** {@code skipped} are places the AI left with a reason, {@code leftovers} those left without one. */
     public record Result(List<Change> changes, List<String> skipped, List<String> leftovers) {
     }
 
-    /** AI가 일부러 남긴 줄이나 파일 이름. text가 비어 있으면 파일 전체다. */
+    /** A line or file name the AI left on purpose. An empty {@code text} means the whole file. */
     private record Skip(String file, String text, String reason) {
     }
 
@@ -58,7 +59,10 @@ public final class ProjectCopy implements AutoCloseable {
         this.sources = sources;
     }
 
-    /** 백그라운드에서 호출한다. 키는 프로젝트 폴더 기준 경로다. 사전, 바이너리, VCS가 무시하는 파일, 비밀 설정은 제외한다. */
+    /**
+     * Call this in the background. Keys are paths relative to the project folder. Leaves out the glossary, binaries,
+     * files ignored by version control and secret settings.
+     */
     public static Map<String, Source> find(Project project, TermChange change) {
         Pattern pattern = change.pattern();
         Map<String, Source> found = new LinkedHashMap<>();
@@ -71,7 +75,8 @@ public final class ProjectCopy implements AutoCloseable {
     }
 
     public static ProjectCopy create(Map<String, Source> sources) throws IOException {
-        // macOS의 임시 폴더는 심볼릭 링크라서, 실제 경로로 실행해야 AI가 폴더 안의 파일로 인정한다
+        // The temporary folder on macOS is a symbolic link; the AI accepts files as inside the folder only when run at
+        // the real path
         ProjectCopy copy = new ProjectCopy(Files.createTempDirectory("ubiquitous-language").toRealPath(), sources);
         try {
             for (Map.Entry<String, Source> source : sources.entrySet()) {
@@ -90,7 +95,10 @@ public final class ProjectCopy implements AutoCloseable {
         return dir;
     }
 
-    /** AI의 답을 쌓는다. 여러 번 시킬 수 있다. 복사하지 않은 파일이나 이상한 파일명은 무시한다. */
+    /**
+     * Collects an answer of the AI. It can be asked several times. Ignores files that were not copied and strange file
+     * names.
+     */
     public void answer(String json) throws IOException {
         try {
             JsonObject answer = JsonParser.parseString(json).getAsJsonObject();
@@ -101,7 +109,8 @@ public final class ProjectCopy implements AutoCloseable {
             }
             for (JsonElement element : answer.getAsJsonArray("skipped")) {
                 JsonObject skip = element.getAsJsonObject();
-                skipped.add(new Skip(path(skip), GlossaryMarkdown.oneLine(skip.get("text").getAsString()), skip.get("reason").getAsString()));
+                skipped.add(new Skip(path(skip), GlossaryMarkdown.oneLine(skip.get("text").getAsString()),
+                        skip.get("reason").getAsString()));
             }
         } catch (RuntimeException e) {
             throw new IOException(Texts.get("copy.answer"), e);
@@ -113,7 +122,10 @@ public final class ProjectCopy implements AutoCloseable {
         return StringUtil.trimStart(StringUtil.trimStart(file, FileUtil.toSystemIndependentName(dir.toString()) + "/"), "./");
     }
 
-    /** AI가 이유를 밝히지 않았는데 이전 용어가 남은 곳. 빠뜨린 곳이 있으면 코드가 컴파일되지 않을 수 있다. */
+    /**
+     * Places where the old term is left without a reason from the AI. If something was missed, the code may not
+     * compile.
+     */
     public List<String> leftovers(Pattern pattern) throws IOException {
         List<String> left = new ArrayList<>();
         for (Map.Entry<String, Source> entry : sources.entrySet()) {
@@ -125,16 +137,18 @@ public final class ProjectCopy implements AutoCloseable {
             if (explained.contains("") && text.equals(entry.getValue().text)) continue;
             String[] lines = text.split("\n");
             for (int i = 0; i < lines.length; i++) {
-                if (pattern.matcher(lines[i]).find() && !explained.contains(GlossaryMarkdown.oneLine(lines[i]))) left.add(path + ":" + (i + 1) + ": " + StringUtil.shortenTextWithEllipsis(lines[i].strip(), 160, 0));
+                if (pattern.matcher(lines[i]).find() && !explained.contains(GlossaryMarkdown.oneLine(lines[i])))
+                    left.add(path + ":" + (i + 1) + ": " + StringUtil.shortenTextWithEllipsis(lines[i].strip(), 160, 0));
             }
-            if (!names.containsKey(path) && !explained.contains(name) && pattern.matcher(entry.getValue().file.getNameWithoutExtension()).find()) {
+            if (!names.containsKey(path) && !explained.contains(name)
+                    && pattern.matcher(entry.getValue().file.getNameWithoutExtension()).find()) {
                 left.add(path + ": " + Texts.get("copy.file.name"));
             }
         }
         return left;
     }
 
-    /** 사본을 원본과 비교한다. */
+    /** Compares the copy with the original. */
     public Result result(Pattern pattern) throws IOException {
         List<String> kept = new ArrayList<>(skipped.stream().map(skip -> skip.file + ": " + skip.reason).distinct().toList());
         List<Change> changes = new ArrayList<>();
@@ -155,7 +169,9 @@ public final class ProjectCopy implements AutoCloseable {
         return new Result(changes, kept, leftovers(pattern));
     }
 
-    /** EDT에서 호출한다. 한 번의 실행 취소로 되돌릴 수 있게 묶어서 적용하고, 적용하지 못한 이유를 돌려준다. */
+    /**
+     * Call this on the EDT. Applies everything as one undo step and returns the reasons for what could not be applied.
+     */
     public static List<String> apply(Project project, List<Change> changes) {
         List<String> failed = new ArrayList<>();
         WriteCommandAction.writeCommandAction(project).withName(Texts.get("replace.title")).withGlobalUndo().run(() -> {

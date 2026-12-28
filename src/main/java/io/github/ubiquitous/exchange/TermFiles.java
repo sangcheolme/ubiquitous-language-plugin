@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** 확장자에 맞는 형식으로 표를 읽고 쓴다. */
+/** Reads and writes a table in the format given by the file extension. */
 public final class TermFiles {
 
     public static final String[] EXTENSIONS = {"xlsx", "csv", "tsv"};
@@ -38,7 +38,7 @@ public final class TermFiles {
     public static void write(Path file, Sheet sheet) throws IOException {
         switch (extension(file)) {
             case "xlsx" -> Files.write(file, Xlsx.write(sheet));
-            // BOM이 없으면 엑셀이 한글을 깨뜨린다
+            // Without a BOM, Excel garbles Korean text
             case "csv" -> Files.writeString(file, "\uFEFF" + formatCsv(sheet.rows()));
             default -> throw new IOException(Texts.get("file.type.write"));
         }
@@ -49,7 +49,7 @@ public final class TermFiles {
         return name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
     }
 
-    /** 한국어 Windows의 엑셀은 CSV를 MS949로 저장하므로, UTF-8로 읽을 수 없으면 MS949로 읽는다. */
+    /** Excel on Korean Windows saves CSV as MS949, so files that are not valid UTF-8 are read as MS949. */
     static String decode(byte[] bytes) {
         String text;
         if (bytes.length >= 2 && (bytes[0] == (byte) 0xFF && bytes[1] == (byte) 0xFE
@@ -100,7 +100,7 @@ public final class TermFiles {
         return rows;
     }
 
-    /** 내용이 있는 첫 줄에서 가장 많이 나온 구분자를 쓴다. */
+    /** Uses the most frequent delimiter in the first line with content. */
     private static char separator(String text) {
         String line = text.lines().filter(each -> !each.isBlank()).findFirst().orElse("");
         char best = ',';
@@ -116,8 +116,8 @@ public final class TermFiles {
     }
 
     /**
-     * 엑셀은 =, +, -, @로 시작하는 칸을 수식으로 실행한다. 앞에 '를 붙여 글자로 보이게 하고, 다시 읽을 때 {@link #unguard}로 뗀다.
-     * 원래 '로 시작하던 값도 하나를 더 붙여 구별한다.
+     * Excel runs cells starting with =, +, - or @ as formulas. A leading ' makes them text, and {@link #unguard}
+     * removes it when reading. Values that already start with ' get one more so that they can be told apart.
      */
     private static String guard(String cell) {
         return cell.matches("(?s)'*[=+\\-@\t\r].*") ? "'" + cell : cell;

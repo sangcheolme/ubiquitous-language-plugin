@@ -15,8 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 코딩 에이전트의 지침 파일에 용어 사전 도구를 쓰라는 문장을 넣는다.
- * 에이전트는 도구가 연결되어 있어도 지침이 없으면 거의 부르지 않는다.
+ * Adds a sentence to the instruction files of coding agents that tells them to use the glossary tools. Even with the
+ * tools connected, agents rarely call them without an instruction.
  */
 public final class AgentGuide {
 
@@ -24,7 +24,7 @@ public final class AgentGuide {
     private static final String CLAUDE = "CLAUDE.md";
     private static final String AGENTS = "AGENTS.md";
 
-    /** recommended는 처음부터 선택해 둘 파일인지를 뜻한다. */
+    /** {@code recommended} says whether the file is selected at first. */
     public record Target(String file, String agents, boolean exists, boolean added, boolean recommended) {
     }
 
@@ -38,7 +38,7 @@ public final class AgentGuide {
     public static List<Target> targets(Project project) {
         String claude = read(project, CLAUDE), agents = read(project, AGENTS);
         boolean none = claude == null && agents == null;
-        // CLAUDE.md가 AGENTS.md를 불러오면 AGENTS.md에만 넣어도 두 곳에 모두 적용된다
+        // When CLAUDE.md imports AGENTS.md, adding to AGENTS.md alone covers both
         boolean imported = claude != null && claude.contains("@" + AGENTS);
         boolean agentsAdded = agents != null && agents.contains(MARK);
         boolean claudeAdded = claude != null && claude.contains(MARK) || imported && agentsAdded;
@@ -49,7 +49,7 @@ public final class AgentGuide {
                         !agentsAdded && (none || agents != null || imported)));
     }
 
-    /** EDT에서 호출한다. 이미 지침이 있는 파일은 건너뛰고, 실제로 바꾼 파일을 돌려준다. */
+    /** Call this on the EDT. Skips files that already have the instruction and returns the files that were changed. */
     public static List<String> add(Project project, List<String> files) throws IOException {
         List<String> changed = new ArrayList<>();
         WriteCommandAction.writeCommandAction(project).withName(Texts.get("guide.title")).run(() -> {

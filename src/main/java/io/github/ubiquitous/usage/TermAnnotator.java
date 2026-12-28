@@ -22,14 +22,15 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * 코드의 이름에 마우스를 올리면 그 속의 용어를 사전의 설명과 함께 보여 준다. IDE의 문서는 그 아래에 그대로 나온다.
- * 편집기에는 아무 표시도 하지 않는다. 여러 언어에 쓰려고 문법이 아니라 식별자 모양의 토큰을 본다.
+ * Shows the terms inside a name with their glossary descriptions when the mouse is over the name. The IDE's own
+ * documentation still appears below, and nothing is drawn in the editor. To work with many languages, it looks at
+ * tokens shaped like identifiers instead of the syntax.
  */
 public final class TermAnnotator implements Annotator {
 
     private static final Key<NameTerms> TERMS = Key.create("ubiquitous.language.terms");
     private static final Pattern IDENTIFIER = Pattern.compile("[\\p{L}_$][\\p{L}\\p{N}\\p{M}_$]{1,99}");
-    /** 토큰 하나가 코드의 이름이 아니라 글이다. */
+    /** Languages where a token is prose, not a name in code. */
     private static final Set<String> PROSE = Set.of("TEXT", "Markdown");
     private static final int MAX_TERMS = 5, MAX_DESCRIPTION = 300;
 
@@ -62,7 +63,10 @@ public final class TermAnnotator implements Annotator {
         }).collect(Collectors.joining("<br>", "<html>", "</html>"));
     }
 
-    /** 긴 설명이 코드를 가리지 않게 앞부분만 보여 준다. 전체는 용어 사전 창에서 본다. */
+    /**
+     * Shows only the beginning so that a long description does not cover the code. The whole text is in the glossary
+     * window.
+     */
     private static String shorten(String text) {
         return StringUtil.shortenTextWithEllipsis(text, MAX_DESCRIPTION, 0, "…");
     }

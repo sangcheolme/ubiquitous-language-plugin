@@ -15,7 +15,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
-/** Rename(⇧F6) 목록에서 IDE의 제안 아래에 이름을 더한다. 목록이 바로 떠야 하므로 여기서는 AI를 호출하지 않는다. */
+/**
+ * Adds names below the IDE's own suggestions in the Rename (⇧F6) list. The list must open at once, so the AI is not
+ * called here.
+ */
 public final class GlossaryNameSuggestionProvider implements NameSuggestionProvider {
 
     @Override
@@ -30,12 +33,12 @@ public final class GlossaryNameSuggestionProvider implements NameSuggestionProvi
                     .forEach(name -> origins.putIfAbsent(name, Texts.get("rename.mark.glossary")));
             origins.remove(named.getName());
         }
-        // IDE도 같은 이름을 제안했다면 IDE의 제안으로 둔다
+        // If the IDE suggests the same name, leave it as the IDE's
         origins.keySet().removeAll(result);
-        // 이미 받아 둔 추천이 있으면 다시 요청하지 않는다
+        // Do not ask again when there is a suggestion already
         recent.offer(origins, origins.containsValue(RenameMarks.ai()) ? null : RenameRecommender.prepare(element));
         if (origins.isEmpty()) {
-            // 후보가 하나도 없으면 목록이 열리지 않아 AI 추천을 보여 줄 곳이 없다
+            // Without any candidate the list does not open, and there is nowhere to show AI suggestions
             if (result.isEmpty() && element instanceof PsiNamedElement named && named.getName() != null
                     && RenameRecommender.isRelevant(project)) result.add(named.getName());
             return null;

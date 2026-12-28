@@ -15,11 +15,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** CLI 실행 파일을 찾고, 터미널에서와 같은 환경으로 실행한다. */
+/** Finds the CLI executable and runs it in the same environment as the terminal. */
 final class Cli {
 
-    /** 값이 있으면 CLI가 로그인한 계정 대신 쓸 수 있는 환경 변수. */
-    private static final Map<Provider, List<String>> API_KEYS = Map.of(Provider.CLAUDE, List.of("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"),
+    /** Environment variables that, when set, the CLI may use instead of the signed-in account. */
+    private static final Map<Provider, List<String>> API_KEYS =
+            Map.of(Provider.CLAUDE, List.of("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"),
             Provider.CODEX, List.of("CODEX_API_KEY", "OPENAI_API_KEY"));
 
     private Cli() {
@@ -27,7 +28,7 @@ final class Cli {
 
     static GeneralCommandLine command(String executable, List<String> args, Path workDir) {
         Map<String, String> environment = new HashMap<>(EnvironmentUtil.getEnvironmentMap());
-        // CLI가 node 스크립트일 때 같은 폴더의 node를 찾을 수 있게 한다
+        // When the CLI is a node script, let it find node in the same folder
         String own = new File(executable).getParent();
         if (own != null) prepend(environment, own, SystemInfo.isWindows);
         return new GeneralCommandLine(executable)
@@ -38,13 +39,19 @@ final class Cli {
                 .withEnvironment(environment);
     }
 
-    /** Windows는 환경 변수의 대소문자를 가리지 않아 PATH의 이름이 Path일 수 있다. 하나 더 만들면 원래 경로를 잃는다. */
+    /**
+     * Windows ignores case in variable names, so PATH may be called Path. Adding a second one would lose the original
+     * path.
+     */
     static void prepend(Map<String, String> environment, String directory, boolean windows) {
         String name = !windows ? "PATH" : environment.keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst().orElse("PATH");
         environment.merge(name, directory, (path, own) -> own + File.pathSeparator + path);
     }
 
-    /** CLI가 쓸 수 있는 API 키의 환경 변수 이름. 어떤 인증을 쓸지는 CLI가 정하므로 지우지 않고 화면에서 알리기만 한다. */
+    /**
+     * The environment variable of an API key the CLI may use. Which credentials to use is up to the CLI, so the
+     * variable is not removed, only shown to the user.
+     */
     static @Nullable String apiKey(Provider provider, Map<String, String> environment) {
         return API_KEYS.get(provider).stream().filter(name -> !environment.getOrDefault(name, "").isBlank()).findFirst().orElse(null);
     }
@@ -55,7 +62,7 @@ final class Cli {
             if (file.canExecute()) return file.getPath();
             throw new ExecutionException(Texts.get("cli.path", provider, configuredPath));
         }
-        // Dock에서 실행한 IDE는 셸의 PATH를 물려받지 못할 수 있어 흔한 설치 위치도 확인한다
+        // An IDE started from the Dock may not inherit the shell's PATH, so common install locations are checked too
         List<String> directories = new ArrayList<>();
         String path = EnvironmentUtil.getValue("PATH");
         if (path != null) directories.addAll(List.of(path.split(File.pathSeparator)));

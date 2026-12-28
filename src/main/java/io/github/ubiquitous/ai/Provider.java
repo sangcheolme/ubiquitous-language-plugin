@@ -1,5 +1,6 @@
 package io.github.ubiquitous.ai;
 
+/** An AI CLI that the plugin can run. */
 public enum Provider {
     CLAUDE("Claude Code", "claude"),
     CODEX("Codex", "codex");

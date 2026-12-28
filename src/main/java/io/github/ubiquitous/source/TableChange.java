@@ -4,15 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 표에서 바뀐 곳. 행과 열의 번호는 바꾸기 전의 표를 기준으로 하며 머리글이 0행이다.
- * 새 열은 표의 오른쪽 끝에, 새 행은 맨 아래에 더한다. 셀의 열 번호는 새 열을 더한 뒤의 번호다.
+ * What changed in a table. Row and column numbers refer to the table before the change, with the header as row 0. New
+ * columns go to the right end and new rows to the bottom. Column numbers of cells count the new columns.
  */
 public record TableChange(List<String> newColumns, List<Cell> cells, List<List<String>> newRows, List<Integer> deletedRows) {
 
     public record Cell(int row, int column, String value) {
     }
 
-    /** 사전의 수정은 행을 지우거나, 칸을 고치며 끝에 더하는 두 가지뿐이라 순서대로 비교하면 된다. */
+    /** The glossary either deletes rows, or edits cells and appends, so comparing in order is enough. */
     public static TableChange between(List<List<String>> before, List<List<String>> after) {
         List<Integer> deleted = new ArrayList<>();
         if (after.size() < before.size()) {

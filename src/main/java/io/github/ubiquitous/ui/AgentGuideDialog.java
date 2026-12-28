@@ -15,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 지침 파일에 넣을 문장을 먼저 보여 주고, 넣을 파일을 고르게 한다. */
+/** Shows the sentence to add to the instruction files and lets the user choose the files. */
 public final class AgentGuideDialog extends DialogWrapper {
 
     private final Map<String, JBCheckBox> files = new LinkedHashMap<>();
@@ -23,7 +23,8 @@ public final class AgentGuideDialog extends DialogWrapper {
     public AgentGuideDialog(Project project) {
         super(project);
         for (AgentGuide.Target target : AgentGuide.targets(project)) {
-            String state = target.added() ? Texts.get("guide.added") : target.exists() ? Texts.get("guide.append") : Texts.get("guide.create");
+            String state = target.added() ? Texts.get("guide.added") : target.exists()
+                    ? Texts.get("guide.append") : Texts.get("guide.create");
             JBCheckBox box = new JBCheckBox(target.file() + " (" + target.agents() + ") - " + state, target.recommended());
             box.setEnabled(!target.added());
             box.addActionListener(event -> update());

@@ -22,9 +22,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
+/** The settings page for the AI, its suggestions and the UI language. */
 public final class AiConfigurable implements Configurable {
 
-    /** code가 빈 문자열이면 자동이다. */
+    /** An empty {@code code} means automatic. */
     private record Language(String code, String label) {
         @Override
         public String toString() {
@@ -37,7 +38,7 @@ public final class AiConfigurable implements Configurable {
     private JBCheckBox renameAi, standby;
     private TextFieldWithBrowseButton claudePath, codexPath;
     private JBTextField claudeModel, codexModel;
-    /** AI마다 그 AI를 골랐을 때만 보여 줄 줄. */
+    /** Rows shown only while their AI is selected. */
     private final Map<Provider, List<Row>> rows = new EnumMap<>(Provider.class);
 
     @Override
@@ -50,9 +51,11 @@ public final class AiConfigurable implements Configurable {
         language = new ComboBox<>(new Language[]{new Language("", Texts.get("settings.language.auto")),
                 new Language("ko", "한국어"), new Language("en", "English")});
         provider = new ComboBox<>(Provider.values());
-        claudePath = SettingsLayout.fileField(null, FileChooserDescriptorFactory.singleFile(), Texts.get("settings.auto.path"), path -> path);
+        claudePath = SettingsLayout.fileField(null, FileChooserDescriptorFactory.singleFile(), Texts.get("settings.auto.path"),
+                path -> path);
         claudeModel = field(Texts.get("settings.auto.model"));
-        codexPath = SettingsLayout.fileField(null, FileChooserDescriptorFactory.singleFile(), Texts.get("settings.auto.path"), path -> path);
+        codexPath = SettingsLayout.fileField(null, FileChooserDescriptorFactory.singleFile(), Texts.get("settings.auto.path"),
+                path -> path);
         codexModel = field(Texts.get("settings.auto.model"));
         renameAi = new JBCheckBox(Texts.get("settings.rename"));
         standby = new JBCheckBox(Texts.get("settings.standby"));
@@ -60,12 +63,15 @@ public final class AiConfigurable implements Configurable {
         rows.clear();
         JComponent panel = SettingsLayout.panel(page -> {
             SettingsLayout.group(page, "AI", group -> {
-                SettingsLayout.row(group, Texts.get("settings.provider"), row -> SettingsLayout.comment(row.cell(provider), Texts.get("settings.provider.hint")));
+                SettingsLayout.row(group, Texts.get("settings.provider"),
+                        row -> SettingsLayout.comment(row.cell(provider), Texts.get("settings.provider.hint")));
                 rows(group, Provider.CLAUDE, claudeModel, claudePath);
                 rows(group, Provider.CODEX, codexModel, codexPath);
-                Row ahead = group.row((JLabel) null, SettingsLayout.unit(row -> SettingsLayout.comment(row.cell(standby), Texts.get("settings.standby.hint"))));
+                Row ahead = group.row((JLabel) null, SettingsLayout.unit(row ->
+                        SettingsLayout.comment(row.cell(standby), Texts.get("settings.standby.hint"))));
                 rows.put(Provider.CLAUDE, Stream.concat(rows.get(Provider.CLAUDE).stream(), Stream.of(ahead)).toList());
-                group.row((JLabel) null, SettingsLayout.unit(row -> SettingsLayout.comment(row.cell(renameAi), Texts.get("settings.rename.hint"))))
+                group.row((JLabel) null, SettingsLayout.unit(row ->
+                        SettingsLayout.comment(row.cell(renameAi), Texts.get("settings.rename.hint"))))
                         .topGap(TopGap.SMALL);
             });
             SettingsLayout.group(page, Texts.get("settings.display"), group -> SettingsLayout.row(group, Texts.get("settings.language"),
@@ -84,7 +90,7 @@ public final class AiConfigurable implements Configurable {
                 })));
     }
 
-    /** 고른 AI의 설정만 보여 준다. 숨긴 값도 그대로 저장된다. */
+    /** Shows only the settings of the selected AI. Hidden values are saved as well. */
     private void showProvider() {
         rows.forEach((owner, each) -> each.forEach(row -> row.visible(owner == provider.getItem())));
     }
@@ -98,7 +104,8 @@ public final class AiConfigurable implements Configurable {
     @Override
     public boolean isModified() {
         AiSettings.Data data = AiSettings.getInstance().getState();
-        return provider.getItem() != data.provider || !language.getItem().code.equals(data.language) || renameAi.isSelected() != data.renameAi
+        return provider.getItem() != data.provider || !language.getItem().code.equals(data.language)
+                || renameAi.isSelected() != data.renameAi
                 || standby.isSelected() != data.standby
                 || !claudePath.getText().equals(data.claudePath) || !claudeModel.getText().equals(data.claudeModel)
                 || !codexPath.getText().equals(data.codexPath) || !codexModel.getText().equals(data.codexModel);
@@ -110,14 +117,14 @@ public final class AiConfigurable implements Configurable {
         data.provider = provider.getItem();
         if (!data.language.equals(language.getItem().code)) {
             data.language = language.getItem().code;
-            // 고치던 내용을 물어볼 수 있으므로 설정 창을 닫은 뒤에 알린다
+            // This may ask about unsaved edits, so report it after the settings window closes
             ApplicationManager.getApplication().invokeLater(() -> ApplicationManager.getApplication().getMessageBus()
                     .syncPublisher(AiSettings.LANGUAGE).run(), ModalityState.nonModal());
         }
         data.standby = standby.isSelected();
         if (data.renameAi != renameAi.isSelected()) {
             data.renameAiAnswered = true;
-            // 체크박스 아래에 무엇을 보내는지 적혀 있다
+            // The text below the checkbox says what is sent
             if (renameAi.isSelected()) data.agree();
         }
         data.renameAi = renameAi.isSelected();

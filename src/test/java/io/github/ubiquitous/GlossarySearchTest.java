@@ -17,10 +17,10 @@ import java.util.TreeMap;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-/** 큰 사전에서 이름에 필요한 용어가 AI에 보낼 목록에 드는지 확인한다. */
+/** Checks that the terms a name needs are among those sent to the AI from a large glossary. */
 public class GlossarySearchTest {
 
-    /** 정답이 될 수 있는 용어: 한국어 | 영어 | 설명 | 설명에 함께 적은 다른 이름 */
+    /** Terms that can be the answer: Korean | English | description | other names mentioned in the description */
     private static final String CORE = """
             회원|Member|서비스에 가입해 강의를 듣는 사람|유저, User, Customer
             강사|Instructor|강의를 만들고 제공하는 사람|선생님, Teacher
@@ -64,7 +64,7 @@ public class GlossarySearchTest {
             세금계산서|TaxInvoice|부가세를 신고하려고 발행하는 문서|Bill
             """;
 
-    /** 유형 | 정답 | 현재 이름 | 주석과 코드. 유형은 정답을 찾을 단서가 어디 있는지를 뜻한다. */
+    /** Kind | answer | current name | comment and code. The kind says where the clue to the answer is. */
     private static final String CASES = """
             용어가 주석에 있음|쿠폰|process|// 강의 결제 금액에 할인 쿠폰을 적용한다\\nint process(int price, long id)
             용어가 주석에 있음|수강|doIt|// 회원의 수강을 취소한다\\nvoid doIt(long id)
@@ -137,7 +137,7 @@ public class GlossarySearchTest {
                         cells[2] + (cells[3].isEmpty() ? "" : ". " + cells[3] + "라고 쓰지 않는다"), 0)).toList();
     }
 
-    /** 정답 용어의 이름이 들어간 복합어와 다른 업무 용어를 섞어 크기를 맞춘다. */
+    /** Fills up to the size with compounds containing the answer terms and with other business terms. */
     public static List<Term> large(int size) {
         List<Term> core = core();
         List<Term> result = new ArrayList<>(core);
@@ -165,7 +165,7 @@ public class GlossarySearchTest {
 
     private static NamingRequest request(String[] cells) {
         String code = cells[3].replace("\\n", "\n");
-        // 대상 앞뒤에는 관련 없는 코드도 함께 전송된다
+        // Unrelated code around the target is sent too
         String around = """
                 package com.example.app;
                 import java.util.List;
@@ -184,7 +184,7 @@ public class GlossarySearchTest {
     }
 
     @Test
-    public void 만_개에서도_필요한_용어를_찾는다() throws Exception {
+    public void findsNeededTermsAmongTenThousand() throws Exception {
         StringBuilder report = new StringBuilder();
         for (int size : new int[]{1000, 10_000, 50_000}) {
             List<Term> terms = large(size);
@@ -225,14 +225,14 @@ public class GlossarySearchTest {
     }
 
     @Test
-    public void 작은_사전은_그대로_보낸다() {
+    public void sendsASmallGlossaryWhole() {
         List<Term> terms = large(200);
         assertEquals(terms, new Glossary(terms).relevant(request("x|x|doIt|void doIt()".split("\\|"))));
         assertEquals(100, new Glossary(large(201)).relevant(request("x|x|doIt|void doIt()".split("\\|"))).size());
     }
 
     @Test
-    public void 정한_동사는_큰_사전에서도_늘_보낸다() {
+    public void alwaysSendsAgreedVerbsFromALargeGlossary() {
         Term find = Term.of("동사", "조회", "find", ""), verb = Term.of(" Verb ", "change", "", "");
         List<Term> terms = new java.util.ArrayList<>(large(300));
         terms.addAll(List.of(find, verb));
@@ -242,7 +242,7 @@ public class GlossarySearchTest {
         assertEquals(List.of(find, verb), sent.subList(100, 102));
         assertEquals("- change = change [ Verb ]", verb.toLine());
         assertTrue(!Term.of("행위", "수강 신청", "Enrollment", "").isVerb());
-        // 도구는 업무 용어와 겹치지 않게 동사를 따로 알려 준다
+        // The tool lists verbs separately so that they do not mix with business terms
         assertTrue(glossary.search(request("x|조회|find|void find()".split("\\|")), 30).stream().noneMatch(Term::isVerb));
     }
 }

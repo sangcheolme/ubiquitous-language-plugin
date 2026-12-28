@@ -5,14 +5,14 @@ import io.github.ubiquitous.ai.NamingRequest;
 import java.util.List;
 import java.util.stream.Stream;
 
-/** 한 시점의 용어 사전. 사전이 바뀌기 전까지 재사용하도록 {@link GlossaryService}가 보관한다. */
+/** The glossary at one point in time. {@link GlossaryService} keeps it for reuse until the glossary changes. */
 public final class Glossary {
 
-    /** 이보다 작은 사전은 고르지 않고 모두 보낸다. */
+    /** A glossary smaller than this is sent whole. */
     private static final int SEND_ALL = 200;
     private static final int SEND_LIMIT = 100;
 
-    /** 동사는 몇 개만 정해 쓰는 것이므로, 분류를 잘못 적어 많아지면 앞에서부터 보낸다. */
+    /** Only a few verbs are meant to be agreed on, so if wrong types make them many, only the first ones are sent. */
     private static final int MAX_VERBS = 50;
 
     private final List<Term> terms;
@@ -36,17 +36,20 @@ public final class Glossary {
         return terms;
     }
 
-    /** 팀이 문장으로 적은 이름 규칙. 없으면 빈 글이다. */
+    /** The naming rules the team wrote as sentences, or an empty string. */
     public String rules() {
         return rules;
     }
 
-    /** 팀이 메서드 이름에 쓰기로 정한 동사. */
+    /** The verbs the team agreed to use in method names. */
     public List<Term> verbs() {
         return verbs;
     }
 
-    /** AI에 보낼 용어. 큰 사전에서는 대상과 관련 있는 용어만 고르고, 동사는 어느 이름에나 쓰이므로 늘 넣는다. */
+    /**
+     * The terms to send to the AI. From a large glossary only terms related to the target are chosen. Verbs can be used
+     * in any name, so they are always included.
+     */
     public List<Term> relevant(NamingRequest request) {
         return terms.size() <= SEND_ALL ? terms
                 : Stream.concat(relevant(request, SEND_LIMIT).stream(), verbs.stream()).toList();
@@ -56,7 +59,7 @@ public final class Glossary {
         return search().find(request, limit, false);
     }
 
-    /** 겹치는 글자가 있는 용어만 관련이 큰 순서로 찾는다. */
+    /** Finds only terms that share characters with the target, most relevant first. */
     public List<Term> search(NamingRequest request, int limit) {
         return search().find(request, limit, true);
     }
@@ -68,7 +71,7 @@ public final class Glossary {
         }
     }
 
-    /** 코드의 이름 속에서 용어를 찾는다. */
+    /** Finds terms inside names in the code. */
     public NameTerms inNames() {
         synchronized (this) {
             if (inNames == null) inNames = new NameTerms(terms);

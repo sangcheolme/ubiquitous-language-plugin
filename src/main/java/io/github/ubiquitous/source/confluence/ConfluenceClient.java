@@ -19,11 +19,16 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
-/** Confluence Cloud에 API 토큰으로 요청한다. 네트워크를 기다리므로 모두 백그라운드에서 호출한다. */
+/**
+ * Sends requests to Confluence Cloud with an API token. Everything waits for the network, so call it in the background.
+ */
 @Service(Service.Level.APP)
 public final class ConfluenceClient {
 
-    /** site는 team.atlassian.net 같은 주소이고, api는 토큰의 종류에 맞는 요청 주소다. */
+    /**
+     * {@code site} is an address such as team.atlassian.net, and {@code api} the request address for this kind of
+     * token.
+     */
     record Login(String site, String email, String token, String api) {
         String authorization() {
             return "Basic " + Base64.getEncoder().encodeToString((email + ":" + token).getBytes(StandardCharsets.UTF_8));
@@ -38,15 +43,15 @@ public final class ConfluenceClient {
         return ApplicationManager.getApplication().getService(ConfluenceClient.class);
     }
 
-    /** 테스트에서 모든 주소 앞에 가짜 서버의 주소를 붙인다. */
+    /** Puts the address of a fake server before every address in tests. */
     public void replaceForTest(String root) {
         this.root = root;
     }
 
-    /** 로그인은 사이트마다 하나씩 보관한다. */
+    /** One login is kept per site. */
     synchronized List<Login> logins() {
         List<Login> logins = LOGIN.all(Login[].class);
-        // 0.19.0은 한 사이트의 로그인만 보관했다
+        // 0.19.0 kept the login of a single site
         String old = logins.isEmpty() ? LOGIN.get("login", "") : null;
         try {
             return old == null ? logins : List.of(new Gson().fromJson(old, Login.class));
@@ -71,15 +76,16 @@ public final class ConfluenceClient {
         LOGIN.set("login", "", null);
     }
 
-    /** 토큰을 써 보고 맞으면 저장한다. */
+    /** Tries the token and stores it if it works. */
     void signIn(String site, String email, String token) throws IOException {
         Login login = new Login(site, email, token, site);
         Response response = checkToken(login);
         if (response == null) {
-            // 권한 범위를 정해 만든 토큰은 사이트 주소에서 받지 않고 이 주소에서만 받는다
+            // Tokens with scopes are not accepted at the site address, only here
             Response tenant = ApiRequest.send(HttpRequests.request(root + site + "/_edge/tenant_info"), null, null);
             if (tenant.status() == 200 && tenant.json().has("cloudId")) {
-                login = new Login(site, email, token, "api.atlassian.com/ex/confluence/" + ApiRequest.encode(tenant.json().get("cloudId").getAsString()));
+                login = new Login(site, email, token, "api.atlassian.com/ex/confluence/"
+                        + ApiRequest.encode(tenant.json().get("cloudId").getAsString()));
                 response = checkToken(login);
             }
         }
@@ -89,24 +95,27 @@ public final class ConfluenceClient {
     }
 
     /**
-     * 토큰을 받지 않으면 null. 누구나 볼 수 있는 사이트는 틀린 토큰도 거절하지 않고 익명 사용자로 답하므로 누구인지도 확인한다.
-     * 권한 범위를 정한 토큰은 사용자를 읽을 권한이 없을 수 있어, 익명이라고 답할 때만 거절한다.
+     * Null when the token is rejected. Public sites do not reject a wrong token but answer as an anonymous user, so the
+     * user is checked too. A token with scopes may lack permission to read the user, so it is rejected only when the
+     * answer is anonymous.
      */
     private @Nullable Response checkToken(Login login) throws IOException {
         Response response = request(login, "pages?limit=1");
         if (response.status() == 401 || response.status() == 403) return null;
-        Response user = ApiRequest.send(HttpRequests.request(root + login.api + "/wiki/rest/api/user/current"), login.authorization(), null);
-        return user.status() == 200 && user.json().has("type") && user.json().get("type").getAsString().equals("anonymous") ? null : response;
+        Response user = ApiRequest.send(HttpRequests.request(root + login.api + "/wiki/rest/api/user/current"), login.authorization(),
+                null);
+        return user.status() == 200 && user.json().has("type") && user.json().get("type").getAsString().equals("anonymous")
+                ? null : response;
     }
 
-    /** 저장 형식의 본문을 포함한 페이지. */
+    /** The page with its body in the storage format. */
     JsonObject page(String site, String id) throws IOException {
         JsonObject page = check(request(required(site), "pages/" + id + "?body-format=storage")).json();
         if (!page.get("status").getAsString().equals("current")) throw new AccessRequiredException(Texts.get("confluence.no.access"));
         return page;
     }
 
-    /** 읽은 뒤에 다른 사람이 페이지를 고쳤으면 버전이 맞지 않아 저장되지 않는다. */
+    /** If someone edited the page after it was read, the version does not match and nothing is saved. */
     void save(String site, JsonObject page, String storage) throws IOException {
         JsonObject body = new JsonObject(), version = new JsonObject(), update = new JsonObject();
         body.addProperty("representation", "storage");
@@ -123,7 +132,10 @@ public final class ConfluenceClient {
                 login.authorization(), update.toString()));
     }
 
-    /** 용어 사전 파일에 적힌 주소로 다른 사이트의 토큰을 보내지 않도록, 로그인한 사이트일 때만 요청한다. */
+    /**
+     * Only sends requests to a site the user signed in to, so that an address in the glossary file cannot send a token
+     * to another site.
+     */
     private Login required(String site) throws IOException {
         Login login = login(site);
         if (login == null) throw new AccessRequiredException(Texts.get("confluence.sign.in", site));
@@ -142,7 +154,7 @@ public final class ConfluenceClient {
         return switch (response.status()) {
             case 200 -> response;
             case 401 -> throw new AccessRequiredException(Texts.get("confluence.expired"));
-            // 권한이 없는 페이지도 없는 페이지처럼 404로 답한다
+            // A page without access also answers 404, like a missing one
             case 404 -> throw new AccessRequiredException(Texts.get("confluence.no.access"));
             case 409 -> throw new IOException(Texts.get("confluence.conflict", detail(response)));
             default -> throw failed(response);

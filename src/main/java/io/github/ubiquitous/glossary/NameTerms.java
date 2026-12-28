@@ -8,20 +8,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 코드의 이름 속에 들어 있는 용어를 찾는다. MemberService에는 회원(Member)이 들어 있다. */
+/** Finds terms inside names in the code. MemberService contains Member. */
 public final class NameTerms {
 
     private record Entry(List<String> words, Term term) {
     }
 
-    /** 첫 단어로 찾는다. */
+    /** Looked up by the first word. */
     private final Map<String, List<Entry>> entries = new HashMap<>();
 
     NameTerms(List<Term> glossary) {
         for (Term term : glossary) {
             Set<List<String>> forms = new LinkedHashSet<>();
             for (String text : List.of(term.code(), term.abbreviation(), term.word())) {
-                // 한글 이름에는 띄어쓰기가 없다
+                // Names in Hangul have no spaces
                 forms.add(GlossaryNames.words(text.replaceAll("(?<=\\p{Lo})\\s+(?=\\p{Lo})", "")));
             }
             for (List<String> words : forms) {
@@ -31,8 +31,8 @@ public final class NameTerms {
     }
 
     /**
-     * 이름에 나오는 순서대로 돌려준다. '주문 상품'이 맞는 곳에서 '주문'을 따로 찾지 않는다.
-     * 동사는 findMember처럼 소문자로 시작하는 이름의 첫 단어일 때만 찾는다.
+     * Returns terms in the order they appear in the name. Where 'order item' matches, 'order' is not reported
+     * separately. A verb is found only as the first word of a name that starts in lowercase, such as findMember.
      */
     public List<Term> in(String name) {
         List<String> words = GlossaryNames.words(name);
@@ -58,14 +58,17 @@ public final class NameTerms {
         return List.copyOf(found);
     }
 
-    /** 이름에 이 용어가 쓰였는지. Settlement를 settleMonth처럼 동사로 바꾼 것도 쓰인 것으로 본다. */
+    /** Whether a name uses this term. A verb form counts too, such as settleMonth for Settlement. */
     public static boolean uses(String name, Term term) {
         if (!new NameTerms(List.of(term)).in(name).isEmpty()) return true;
         List<String> words = GlossaryNames.words(name), parts = GlossaryNames.words(term.code());
         return !parts.isEmpty() && parts.stream().allMatch(part -> words.stream().anyMatch(word -> sameStem(part, word)));
     }
 
-    /** 앞의 네 글자가 같거나, 한쪽이 pay와 payment처럼 다른 쪽으로 시작하면 같은 말에서 나온 것으로 본다. */
+    /**
+     * Words are treated as related when the first four letters are equal or one starts with the other, like pay and
+     * payment.
+     */
     private static boolean sameStem(String one, String other) {
         int same = 0;
         while (same < Math.min(one.length(), other.length()) && one.charAt(same) == other.charAt(same)) same++;
@@ -73,12 +76,12 @@ public final class NameTerms {
     }
 
     /**
-     * 코드 이름에서 이름과 겹치는 가장 긴 부분. calculateMarginRate와 ProfitMarginRate는 MarginRate이다.
-     * 여러 단어 중 하나만 겹치면 뜻이 달라지므로 빈 문자열이다.
+     * The longest part of a code name shared with a name. For calculateMarginRate and ProfitMarginRate it is
+     * MarginRate. Sharing only one of several words changes the meaning, so that gives an empty string.
      */
     public static String common(String name, String code) {
         List<String> words = GlossaryNames.words(name), parts = GlossaryNames.words(code);
-        // 단어로 나눌 때 버려지는 글자가 있으면 자를 위치를 알 수 없다
+        // If splitting drops characters, the position to cut is unknown
         if (String.join("", parts).length() != code.length()) return "";
         for (int size = parts.size(); size > 1; size--) {
             for (int from = 0; from + size <= parts.size(); from++) {
@@ -91,7 +94,7 @@ public final class NameTerms {
         return "";
     }
 
-    /** 마지막 단어는 복수형이어도 맞는다. */
+    /** The last word may be plural. */
     private static boolean matches(List<String> expected, List<String> words, int start) {
         int last = start + expected.size() - 1;
         if (last >= words.size() || !expected.subList(0, last - start).equals(words.subList(start, last))) return false;

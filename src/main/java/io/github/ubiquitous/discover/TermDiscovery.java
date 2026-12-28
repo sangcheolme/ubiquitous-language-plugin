@@ -30,18 +30,24 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/** 프로젝트의 코드에서 용어를 찾아 사전 초안을 만든다. 후보를 모으고, 보낼 내용을 확인받고, AI의 초안에서 사용자가 고른다. */
+/**
+ * Finds terms in the project's code and drafts a glossary. It collects candidates, has the user confirm what will be
+ * sent, and lets the user pick from the AI's drafts.
+ */
 public final class TermDiscovery {
 
-    /** AI에 보내는 후보의 수. 많으면 답이 오래 걸리고 사람이 확인하기도 어렵다. */
+    /** The number of candidates sent to the AI. More would take long to answer and be hard for a person to review. */
     private static final int MAX_CANDIDATES = 150;
-    /** 이미 있는 용어는 겹치지 않게 알려 주는 용도라 일부만 보낸다. 나머지는 답을 받은 뒤에 거른다. */
+    /**
+     * Existing terms are sent only to avoid duplicates, so a part is enough. The rest are filtered out after the
+     * answer.
+     */
     private static final int MAX_GLOSSARY = 200;
 
     private TermDiscovery() {
     }
 
-    /** EDT에서 호출한다. 용어를 추가했으면 added를 부른다. */
+    /** Call this on the EDT. Runs {@code added} when terms were added. */
     public static void start(Project project, Runnable added) {
         new Task.Backgroundable(project, Texts.get("discover.scanning"), true) {
             private Vocabulary vocabulary;
@@ -62,12 +68,13 @@ public final class TermDiscovery {
                 }
                 List<Vocabulary.Candidate> candidates = all.subList(0, Math.min(MAX_CANDIDATES, all.size()));
                 String prompt = prompt(candidates, terms);
-                if (confirm(project, vocabulary.files(), all.size(), candidates.size(), prompt)) draft(project, candidates, terms, prompt, added);
+                if (confirm(project, vocabulary.files(), all.size(), candidates.size(), prompt))
+                    draft(project, candidates, terms, prompt, added);
             }
         }.queue();
     }
 
-    /** 테스트 코드의 이름은 업무 용어가 아니라 상황을 설명하는 경우가 많아 뺀다. */
+    /** Leaves out test code, whose names usually describe a situation, not a business term. */
     static Vocabulary scan(Project project) {
         Vocabulary vocabulary = new Vocabulary();
         ProjectFiles.readCode(project, (file, text) -> vocabulary.add(ProjectFiles.path(project, file), text));
@@ -92,7 +99,7 @@ public final class TermDiscovery {
         return prompt.append("</candidates>\n").toString();
     }
 
-    /** 주석에 민감한 내용이 있을 수 있으므로 보낼 내용을 그대로 보여 준다. */
+    /** Comments may hold sensitive content, so the text to send is shown as it is. */
     private static boolean confirm(Project project, int files, int found, int sent, String prompt) {
         JBTextArea text = new JBTextArea(prompt);
         text.setEditable(false);
@@ -138,7 +145,8 @@ public final class TermDiscovery {
         }.queue();
     }
 
-    static List<Draft> ask(List<Vocabulary.Candidate> candidates, List<Term> terms, String prompt, ProgressIndicator indicator) throws ExecutionException {
+    static List<Draft> ask(List<Vocabulary.Candidate> candidates, List<Term> terms, String prompt,
+            ProgressIndicator indicator) throws ExecutionException {
         try {
             return Draft.parse(AiClient.discover(prompt, indicator), candidates, terms);
         } catch (IllegalArgumentException e) {
@@ -148,7 +156,7 @@ public final class TermDiscovery {
 
     private static void review(Project project, List<Draft> drafts, Runnable added) {
         DraftDialog dialog = new DraftDialog(project, drafts);
-        // 저장하지 못했을 때 고르고 고친 내용이 사라지지 않게 창을 닫기 전에 저장한다
+        // Save before closing the dialog so that the user's choices and edits are not lost if saving fails
         if (!dialog.showAndGet()) return;
         added.run();
         inform(project, Texts.get("discover.added", dialog.selected().size()), NotificationType.INFORMATION);
@@ -158,7 +166,7 @@ public final class TermDiscovery {
         ApplicationManager.getApplication().invokeLater(() -> Notices.create(message, type).notify(project), project.getDisposed());
     }
 
-    /** 고른 용어를 사전에 저장한다. 그사이 추가된 용어와 겹치면 저장하지 않는다. */
+    /** Saves the chosen terms to the glossary. Saves nothing if one of them was added in the meantime. */
     static void save(Project project, List<Term> selected) throws IOException {
         GlossaryService glossary = GlossaryService.getInstance(project);
         glossary.refresh(false);

@@ -24,7 +24,7 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 코딩 에이전트가 사전을 어떻게 바꾸려는지 보여 주고, 저장할 행을 고르게 한다. */
+/** Shows how a coding agent wants to change the glossary and lets the user choose the rows to save. */
 public final class AgentChangeDialog extends DialogWrapper {
 
     private final List<Row> rows;
@@ -37,7 +37,8 @@ public final class AgentChangeDialog extends DialogWrapper {
         GlossaryService glossary = GlossaryService.getInstance(project);
         SourceLink link = glossary.link();
         target = link == null ? glossary.path() : GlossaryPanel.sourceName(link);
-        model = new DefaultTableModel(new Object[]{Texts.get("agent.save"), Texts.get("import.result"), glossary.title(GlossaryMarkdown.TERM),
+        model = new DefaultTableModel(new Object[]{Texts.get("agent.save"), Texts.get("import.result"),
+                glossary.title(GlossaryMarkdown.TERM),
                 glossary.title(GlossaryMarkdown.CODE), Texts.get("import.detail")}, 0) {
             @Override
             public Class<?> getColumnClass(int column) {
@@ -61,7 +62,10 @@ public final class AgentChangeDialog extends DialogWrapper {
         init();
     }
 
-    /** 승인한 행을 돌려준다. 취소하면 빈 목록이다. 터미널을 보고 있을 수 있으므로 IDE 아이콘으로도 알린다. */
+    /**
+     * Returns the approved rows, or an empty list when cancelled. The user may be looking at a terminal, so the IDE
+     * icon also asks for attention.
+     */
     public static List<Row> ask(Project project, List<Row> rows) {
         AgentChangeDialog dialog = new AgentChangeDialog(project, rows);
         AppIcon.getInstance().requestAttention(project, true);

@@ -11,21 +11,27 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+/** What the AI suggested: names for the target, and terms to add to the glossary. */
 public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
 
-    /** terms는 이 이름의 근거가 된 용어다. */
+    /** {@code terms} are the terms this name is based on. */
     public record Name(String name, String reason, List<String> terms) {
     }
 
     public record NewTerm(String type, String word, String code, String description, String reason) {
     }
 
-    /** 뜻이 같아 하나만 추천하면 되는 동사들. find와 get처럼 팀마다 구분해 쓰는 동사는 넣지 않는다. */
+    /**
+     * Verbs with the same meaning, of which one is enough. Verbs that teams tell apart, such as find and get, are not
+     * listed.
+     */
     private static final List<Set<String>> SYNONYMS = List.of(Set.of("calculate", "compute", "calc"),
             Set.of("delete", "remove", "erase"), Set.of("get", "fetch", "retrieve"), Set.of("create", "make"),
             Set.of("update", "modify", "edit"));
 
-    /** 동사만 다른 이름이 같은 값이 되게 한다. computeMarginRate와 calculateMarginRate는 같다. */
+    /**
+     * Maps names that differ only in the verb to the same value. computeMarginRate and calculateMarginRate are equal.
+     */
     static String withoutSynonym(String name) {
         int end = 0;
         while (end < name.length() && Character.isLowerCase(name.charAt(end))) end++;
@@ -37,7 +43,7 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
     private record NameList(List<String> names) {
     }
 
-    /** 이름만 있는 응답을 읽는다. */
+    /** Reads a response that holds names only. */
     static Suggestion parseNames(String json) {
         NameList raw;
         try {
@@ -53,7 +59,7 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
     private record Details(List<Name> reasons, List<NewTerm> newTerms) {
     }
 
-    /** 이름을 받은 뒤에 이어서 받은 이유와 용어 제안을 읽는다. */
+    /** Reads the reasons and term suggestions that arrive after the names. */
     static Suggestion parseDetails(String json, List<Term> glossary) {
         Details raw;
         try {
@@ -65,7 +71,7 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
         return check(new Suggestion(raw.reasons, raw.newTerms), glossary);
     }
 
-    /** AI 응답을 읽고, 이미 사전에 있는 용어와 중복된 항목을 걸러 낸다. */
+    /** Reads an AI response and drops duplicates and terms that are already in the glossary. */
     public static Suggestion parse(String json, List<Term> glossary) {
         Suggestion raw;
         try {
@@ -93,12 +99,13 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
         List<NewTerm> newTerms = new ArrayList<>();
         for (NewTerm term : raw.newTerms == null ? List.<NewTerm>of() : raw.newTerms) {
             if (term == null || blank(term.word) || blank(term.code)) continue;
-            // 영어로 적은 용어는 두 표기가 같을 수 있으므로 둘 다 확인한 뒤에 기억한다
+            // For English terms both spellings can be equal, so remember them only after checking both
             String word = term.word.toLowerCase(Locale.ROOT), code = term.code.toLowerCase(Locale.ROOT);
             if (!known.contains(word) && !known.contains(code)) {
                 known.add(word);
                 known.add(code);
-                newTerms.add(new NewTerm(Term.typeFor(text(term.type), term.word, glossary), term.word, term.code, text(term.description), text(term.reason)));
+                newTerms.add(new NewTerm(Term.typeFor(text(term.type), term.word, glossary), term.word, term.code,
+                        text(term.description), text(term.reason)));
             }
         }
         return new Suggestion(names, newTerms);

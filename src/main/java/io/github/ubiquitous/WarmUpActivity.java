@@ -10,7 +10,7 @@ import kotlin.Unit;
 import kotlin.coroutines.Continuation;
 import org.jetbrains.annotations.NotNull;
 
-/** 용어 사전이 있는 프로젝트를 열면 첫 추천부터 빠르도록 AI를 준비한다. */
+/** Prepares the AI when a project with a glossary is opened, so that even the first suggestion is fast. */
 public final class WarmUpActivity implements ProjectActivity {
 
     @Override

@@ -22,7 +22,10 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** 추천 이름을 적용할 대상. 기존 요소는 리팩터링으로 바꾸고, 선택한 글이나 빈 자리에는 이름을 써 넣는다. */
+/**
+ * Where a suggested name is applied. An existing element is renamed by refactoring; for selected text or an empty spot
+ * the name is typed in.
+ */
 final class NamingTarget {
 
     private static final int CONTEXT_CHARS = 2000;
@@ -47,7 +50,7 @@ final class NamingTarget {
         this.request = request;
     }
 
-    /** 커서 위치의 이름 있는 요소. 식별자 일부가 아닌 글을 선택했다면 null이다. */
+    /** The named element at the caret. Null when the selected text is not part of an identifier. */
     static @Nullable PsiElement findElement(Editor editor) {
         int flags = TargetElementUtil.ELEMENT_NAME_ACCEPTED | TargetElementUtil.REFERENCED_ELEMENT_ACCEPTED;
         PsiElement found = TargetElementUtil.findTargetElement(editor, flags);
@@ -64,13 +67,13 @@ final class NamingTarget {
         return new NamingTarget(project, file, element, range, request(file, element, start, intent));
     }
 
-    /** IDE의 Rename이 이름을 직접 바꾸므로 적용할 자리는 두지 않는다. */
+    /** The IDE's Rename changes the name itself, so there is no place to apply it. */
     static NamingTarget ofRename(PsiNamedElement element) {
         PsiFile file = element.getContainingFile();
         return new NamingTarget(element.getProject(), file, element, null, request(file, element, 0, ""));
     }
 
-    /** 참조 위에서 실행해도 선언부의 코드를 근거로 삼는다. */
+    /** Uses the code around the declaration as context even when invoked on a reference. */
     static PsiFile contextFile(PsiFile file, @Nullable PsiElement element) {
         return element == null || element.getContainingFile() == null ? file : element.getContainingFile();
     }
@@ -79,7 +82,7 @@ final class NamingTarget {
         PsiFile contextFile = contextFile(file, element);
         int offset = element == null || element.getContainingFile() == null ? start : element.getTextOffset();
         String text = contextFile.getText();
-        // 소스가 없는 선언의 위치는 -1이다
+        // A declaration without source has the offset -1
         offset = Math.clamp(offset, 0, text.length());
         String code = text.substring(Math.max(0, offset - CONTEXT_CHARS), Math.min(text.length(), offset + CONTEXT_CHARS));
 
@@ -89,7 +92,9 @@ final class NamingTarget {
                 intent, contextFile.getLanguage().getDisplayName(), contextFile.getName(), code, focus(text, offset, element));
     }
 
-    /** 대상 앞의 세 줄부터 뒤의 다섯 줄까지. 긴 문서 주석이 앞에 있으면 그 주석도 넣는다. */
+    /**
+     * From three lines before the target to five lines after it. A long doc comment before the target is included too.
+     */
     private static String focus(String text, int offset, @Nullable PsiElement element) {
         int start = offset, end = offset;
         for (int i = 0; i < 4 && start > 0; i++) start = Math.max(0, text.lastIndexOf('\n', start - 1));
@@ -107,24 +112,24 @@ final class NamingTarget {
         return request;
     }
 
-    /** 다음 Rename 때 다시 보여 줄 수 있도록 추천을 남긴다. */
+    /** Keeps the suggestions so that the next Rename can show them again. */
     void remember(List<String> names) {
         if (place != null) RecentSuggestions.getInstance(project).remember(place, request.currentName(), names);
     }
 
     boolean accepts(String name) {
-        // Rename 중에는 요소가 무효일 수 있다. 대상이 남아 있는지는 적용할 때 확인한다
+        // The element can be invalid during Rename. Whether the target still exists is checked when the name is applied
         return LanguageNamesValidation.isIdentifier(language, name, project);
     }
 
-    /** EDT에서 호출한다. 대상이 사라졌으면 false를 돌려준다. */
+    /** Call this on the EDT. Returns false when the target is gone. */
     boolean apply(String name) {
         if (element != null) {
             PsiElement target = element.getElement();
             if (target == null || !target.isValid()) return false;
             if (name.equals(((PsiNamedElement) target).getName())) return true;
             PsiElement substituted = RenamePsiElementProcessor.forElement(target).substituteElementToRename(target, null);
-            // 상위 메서드까지 바꿀지 묻는 창에서 취소하면 null이다
+            // Null when the user cancels the question about renaming the super method too
             if (substituted != null) new RenameProcessor(project, substituted, name, false, false).run();
             return true;
         }
@@ -134,7 +139,7 @@ final class NamingTarget {
         return true;
     }
 
-    /** 이름 변경 창에서 취소했으면 이름이 그대로이다. */
+    /** The name is unchanged when the user cancelled the rename dialog. */
     boolean isNamed(String name) {
         return element == null || element.getElement() instanceof PsiNamedElement named && name.equals(named.getName());
     }

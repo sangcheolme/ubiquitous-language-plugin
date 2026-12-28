@@ -23,7 +23,7 @@ import java.awt.BorderLayout;
 import java.io.IOException;
 import java.util.List;
 
-/** 용어가 언제, 누가, 왜 바뀌었는지 보여 준다. 코드를 보면서 확인할 수 있도록 다른 창을 막지 않는다. */
+/** Shows when, by whom and why terms changed. Does not block other windows, so the code can be read alongside. */
 public final class HistoryDialog extends DialogWrapper {
 
     private final List<TermHistory.Change> all;
@@ -45,7 +45,7 @@ public final class HistoryDialog extends DialogWrapper {
         filter();
     }
 
-    /** term이 있으면 그 용어의 이력만 먼저 보여 준다. */
+    /** With {@code term}, shows only the history of that term at first. */
     static void open(Project project, @Nullable Term term) {
         GlossaryService glossary = GlossaryService.getInstance(project);
         try {
@@ -56,7 +56,8 @@ public final class HistoryDialog extends DialogWrapper {
             if (!history.committed()) throw new IOException(Texts.get("history.empty"));
             SourceLink link = glossary.link();
             int id = term == null ? -1 : history.terms().stream().map(Term::line).toList().indexOf(term.line());
-            new HistoryDialog(project, history.changes(), id < 0 ? null : term, id, history.note(link == null ? null : GlossaryPanel.sourceName(link))).show();
+            new HistoryDialog(project, history.changes(), id < 0 ? null : term, id,
+                    history.note(link == null ? null : GlossaryPanel.sourceName(link))).show();
         } catch (IOException e) {
             Messages.showInfoMessage(project, e.getMessage(), Texts.get("history.title"));
         }

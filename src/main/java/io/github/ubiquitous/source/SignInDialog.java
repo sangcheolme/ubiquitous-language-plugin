@@ -18,10 +18,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
-/** 브라우저 로그인 대신 API 토큰을 받는 창. 토큰은 화면에 보이지 않게 입력받는다. */
+/** Asks for an API token instead of a browser sign-in. The token is hidden while typing. */
 public final class SignInDialog extends DialogWrapper {
 
-    /** secret이면 입력한 글자를 가린다. */
+    /** With {@code secret}, the typed text is hidden. */
     public record Field(String label, String value, boolean secret) {
     }
 
@@ -31,7 +31,8 @@ public final class SignInDialog extends DialogWrapper {
     private final List<JTextField> inputs = new ArrayList<>();
     private final String hint, link;
 
-    private SignInDialog(@Nullable Project project, @Nullable Component parent, String title, String hint, String link, List<Field> fields) {
+    private SignInDialog(@Nullable Project project, @Nullable Component parent, String title, String hint, String link,
+            List<Field> fields) {
         super(project, parent, false, IdeModalityType.IDE);
         this.fields = fields;
         this.hint = hint;
@@ -46,14 +47,15 @@ public final class SignInDialog extends DialogWrapper {
         init();
     }
 
-    /** link는 토큰을 만드는 웹 페이지다. 취소하면 null이다. EDT에서 부른다. */
-    public static @Nullable List<String> ask(@Nullable Project project, @Nullable Component parent, String title, String hint, String link, List<Field> fields) {
+    /** {@code link} is the web page for creating a token. Returns null when cancelled. Call this on the EDT. */
+    public static @Nullable List<String> ask(@Nullable Project project, @Nullable Component parent, String title, String hint,
+            String link, List<Field> fields) {
         if (answer != null) return answer.apply(fields);
         SignInDialog dialog = new SignInDialog(project, parent, title, hint, link, fields);
         return dialog.showAndGet() ? dialog.values() : null;
     }
 
-    /** 테스트에서 창을 띄우지 않고 답한다. */
+    /** Answers without opening a window in tests. */
     public static void answerForTest(@Nullable Function<List<Field>, List<String>> function) {
         answer = function;
     }
@@ -81,8 +83,10 @@ public final class SignInDialog extends DialogWrapper {
         List<String> values = values();
         for (int i = 0; i < values.size(); i++) {
             if (values.get(i).isEmpty()) return new ValidationInfo(Texts.get("token.required"), inputs.get(i));
-            // 토큰은 영문과 숫자, 기호로만 되어 있다. 한글 자판으로 치거나 앞뒤의 글까지 복사하면 다른 글자가 섞인다
-            if (fields.get(i).secret && !values.get(i).chars().allMatch(c -> c > ' ' && c < 127)) return new ValidationInfo(Texts.get("token.invalid"), inputs.get(i));
+            // Tokens consist of ASCII letters, digits and symbols. Typing with a Korean keyboard or copying the text
+            // around the token adds others
+            if (fields.get(i).secret && !values.get(i).chars().allMatch(c -> c > ' ' && c < 127))
+                return new ValidationInfo(Texts.get("token.invalid"), inputs.get(i));
         }
         return null;
     }

@@ -40,6 +40,7 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 import java.util.List;
 
+/** Suggests names for the element, the selected text or the empty spot at the caret, and applies the chosen one. */
 public final class SuggestNamesAction extends AnAction {
 
     @Override
@@ -49,7 +50,7 @@ public final class SuggestNamesAction extends AnAction {
 
     @Override
     public void update(@NotNull AnActionEvent event) {
-        // plugin.xml의 문구는 IDE 언어만 따르므로, 설정에서 고른 언어로 다시 적는다
+        // Text from plugin.xml follows only the IDE language, so it is set again in the language chosen in the settings
         event.getPresentation().setText(Texts.get("action.UbiquitousLanguage.SuggestNames.text"));
         event.getPresentation().setEnabledAndVisible(event.getProject() != null
                 && event.getData(CommonDataKeys.EDITOR) != null && event.getData(CommonDataKeys.PSI_FILE) != null);
@@ -88,17 +89,21 @@ public final class SuggestNamesAction extends AnAction {
         request(project, NamingTarget.of(project, editor, file, element, intent));
     }
 
-    /** 코드를 처음 보내기 전에 무엇을 어디로 보내는지 알리고 묻는다. AI를 바꾸면 보내는 곳도 바뀌므로 다시 묻는다. */
+    /**
+     * Before code is sent for the first time, explains what is sent where and asks for consent. Switching the AI
+     * changes the destination, so it asks again.
+     */
     static boolean agreed(Project project) {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         if (settings.agreed()) return true;
-        if (Messages.showYesNoDialog(project, Texts.get("consent.message", settings.provider), Texts.get("consent.title", settings.provider),
+        if (Messages.showYesNoDialog(project, Texts.get("consent.message", settings.provider),
+                Texts.get("consent.title", settings.provider),
                 Texts.get("consent.yes"), Texts.get("consent.no"), Messages.getQuestionIcon()) != Messages.YES) return false;
         settings.agree();
         return true;
     }
 
-    /** 창을 바로 띄워 기다리는 중임을 보여 주고, 도착하는 대로 채운다. */
+    /** Opens the dialog at once to show that work is in progress, then fills it in as results arrive. */
     private static void request(Project project, NamingTarget target) {
         SuggestionDialog dialog = new SuggestionDialog(project, target.request(),
                 AiSettings.getInstance().getState().provider.toString());
@@ -117,7 +122,7 @@ public final class SuggestNamesAction extends AnAction {
         }
     }
 
-    /** 사전에 없는 말이 코드에 들어갔음을 알린다. 이름을 바꾸는 흐름은 막지 않는다. */
+    /** Tells the user that a word missing from the glossary went into the code. Does not interrupt the rename. */
     private static void remind(Project project, List<Term> missing) {
         String words = String.join(", ", missing.stream().map(term -> term.word() + "(" + term.code() + ")").toList());
         Notices.create(Texts.get("suggest.missing", words), NotificationType.INFORMATION)
@@ -133,18 +138,21 @@ public final class SuggestNamesAction extends AnAction {
                 .notify(project);
     }
 
-    /** 백그라운드에서 이름을 먼저, 이유와 용어 제안을 나중에 가져온다. 창을 닫으면 indicator가 취소된다. */
+    /**
+     * Loads names first, then reasons and term suggestions, in the background. Closing the dialog cancels the
+     * indicator.
+     */
     private static void load(Project project, NamingTarget target, SuggestionDialog dialog, ProgressIndicator indicator) {
         Glossary glossary = GlossaryService.getInstance(project).glossary();
         UsageLog.Meter meter = new UsageLog.Meter(UsageLog.Feature.NAMES);
         try (AiClient.Names answer = AiClient.names(target.request(), glossary, true, meter, indicator)) {
             show(project, target, dialog, glossary, answer, meter, indicator);
         } catch (ProcessCanceledException ignored) {
-            // 창을 닫았다
+            // The dialog was closed
         } catch (ExecutionException e) {
             fail(project, dialog, e.getMessage(), NotificationType.ERROR);
         } catch (RuntimeException e) {
-            // 닫지 않으면 창이 계속 기다린다. 원인은 IDE의 오류 보고에 남긴다
+            // Without this the dialog would wait forever. The cause goes to the IDE's error report
             fail(project, dialog, Texts.get("suggest.failed"), NotificationType.ERROR);
             throw e;
         }

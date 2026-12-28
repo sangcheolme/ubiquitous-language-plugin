@@ -35,11 +35,14 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-/** 프로젝트의 용어 사전 파일을 찾고 읽고 쓴다. 다른 원본을 연결하지 않았으면 마크다운 파일이 유일한 원본이다. */
+/**
+ * Finds, reads and writes the project's glossary file. Unless another source is linked, the Markdown file is the only
+ * source.
+ */
 @Service(Service.Level.PROJECT)
 public final class GlossaryService {
 
-    /** 팀의 언어와 상관없이 파일 이름은 하나다. 다른 이름은 설정에서 경로로 지정한다. */
+    /** There is one file name, whatever language the team uses. Other names are set as a path in the settings. */
     private static final String FILE = "glossary.md";
 
     private static final Glossary EMPTY = new Glossary(List.of());
@@ -59,7 +62,10 @@ public final class GlossaryService {
         return project.getService(GlossaryService.class);
     }
 
-    /** 설정한 경로가 있으면 그 파일만, 없으면 프로젝트 루트와 docs 폴더에서 {@link #FILE}을 찾는다. */
+    /**
+     * Uses only the path in the settings if there is one; otherwise looks for {@link #FILE} in the project root and the
+     * docs folder.
+     */
     public @Nullable VirtualFile findFile() {
         VirtualFile root = ProjectUtil.guessProjectDir(project);
         if (FileUtil.isAbsolute(path())) return LocalFileSystem.getInstance().findFileByPath(path());
@@ -72,16 +78,17 @@ public final class GlossaryService {
         return !GlossarySettings.getInstance(project).path().isEmpty();
     }
 
-    /** 사전 파일이 없을 때 새로 만들 경로. */
+    /** Where to create the glossary file when there is none. */
     public String path() {
-        return configured() ? FileUtil.toCanonicalPath(FileUtil.toSystemIndependentName(GlossarySettings.getInstance(project).path())) : FILE;
+        return configured() ? FileUtil.toCanonicalPath(FileUtil.toSystemIndependentName(GlossarySettings.getInstance(project).path()))
+                : FILE;
     }
 
     public List<Term> terms() {
         return glossary().terms();
     }
 
-    /** 사전이 바뀌지 않았으면 앞서 읽은 것을 그대로 돌려준다. */
+    /** Returns the glossary read before if it has not changed. */
     public Glossary glossary() {
         return ReadAction.computeBlocking(() -> {
             VirtualFile file = findFile();
@@ -100,14 +107,14 @@ public final class GlossaryService {
         });
     }
 
-    /** 표에 보여 줄 열. 사용자가 더한 열도 들어 있다. */
+    /** The columns to show in the table, including those added by the user. */
     public List<String> columns() {
         glossary();
         Cached last = cached;
         return findFile() == null || last == null ? GlossaryMarkdown.columns("") : last.columns;
     }
 
-    /** 화면에 보여 줄 열 제목. 사용자가 더한 열은 이름이 곧 제목이다. */
+    /** The column title to show. For a column added by the user, the name is the title. */
     public String title(String column) {
         glossary();
         Cached last = cached;
@@ -115,31 +122,34 @@ public final class GlossaryService {
         return titles.getOrDefault(column, column);
     }
 
-    /** 파일 대신 원본으로 쓰는 곳. 파일이 원본이면 null이다. */
+    /** The source used instead of the file, or null when the file is the source. */
     public @Nullable SourceLink link() {
         glossary();
         Cached last = cached;
         return findFile() == null || last == null ? null : last.link;
     }
 
-    /** 원본에서 가져온 뒤 누가 파일의 표를 직접 고쳤다. */
+    /** Someone edited the table in the file after it was fetched from the source. */
     public boolean copyEdited() {
         return link() != null && cached.edited;
     }
 
-    /** 용어 표에 있지만 용어로 읽지 못한 행의 수. */
+    /** The number of glossary rows that could not be read as terms. */
     public int unread() {
         glossary();
         Cached last = cached;
         return findFile() == null || last == null ? 0 : last.unread;
     }
 
-    /** 팀의 이름 규칙. 길이를 줄이지 않고 파일에 적힌 그대로 돌려준다. */
+    /** The team's naming rules as written in the file, without shortening. */
     public String rules() {
         return NamingRules.read(text());
     }
 
-    /** 이름 규칙은 다른 원본을 연결해도 파일에만 저장한다. before는 고치기 전에 보여 준 규칙이다. */
+    /**
+     * Naming rules are stored in the file even when another source is linked. {@code before} is the text shown before
+     * the edit.
+     */
     public void updateRules(String before, String rules) throws IOException {
         writeFile(Texts.get("rules.title"), markdown -> {
             if (!NamingRules.read(markdown).equals(before)) throw new IllegalArgumentException(Texts.get("rules.changed"));
@@ -147,22 +157,22 @@ public final class GlossaryService {
         });
     }
 
-    /** 표를 원본의 내용으로 바꾼다. rows의 첫 행은 머리글이다. */
+    /** Replaces the table with the content of the source. The first of {@code rows} is the header. */
     public void pull(GlossarySource source, String location, List<List<String>> rows) throws IOException {
         writeFile(Texts.get("command.pull"), markdown -> {
             String result = SourceLink.pull(markdown, source, location, rows);
-            // 원본을 잘못 고쳐 용어를 하나도 읽지 못하면 지금의 사본을 지킨다
+            // If a bad edit in the source leaves no readable terms, keep the current copy
             if (GlossaryMarkdown.parse(result).isEmpty()) throw new IllegalArgumentException(Texts.get("source.no.terms"));
             return result;
         });
     }
 
-    /** 파일을 다시 원본으로 쓴다. */
+    /** Makes the file the source again. */
     public void disconnect() throws IOException {
         writeFile(Texts.get("source.change"), SourceLink::remove);
     }
 
-    /** 사전에서 이미 쓰는 분류. */
+    /** The types already used in the glossary. */
     public List<String> types() {
         return terms().stream().map(term -> term.get(GlossaryMarkdown.TYPE)).filter(type -> !type.isEmpty()).distinct().toList();
     }
@@ -175,18 +185,18 @@ public final class GlossaryService {
         });
     }
 
-    /** EDT에서 호출한다. 자동 탐색으로 찾은 파일이 없으면 프로젝트 루트에 새로 만든다. */
+    /** Call this on the EDT. Creates a file in the project root if none is found automatically. */
     public void add(List<Term> terms) throws IOException {
         if (terms.isEmpty()) return;
         write(Texts.get("command.add"), markdown -> GlossaryMarkdown.merge(markdown, List.of(), terms));
     }
 
-    /** 용어의 한 칸을 고친다. 표에 없는 열이면 더한다. */
+    /** Edits one value of a term. Adds the column if the table does not have it. */
     public void update(Term term, String column, String value) throws IOException {
         update(term, Map.of(column, value));
     }
 
-    /** 용어의 여러 칸을 한 번에 고친다. changes의 값은 열 이름과 새 값이다. */
+    /** Edits several values of a term at once. {@code changes} maps column names to new values. */
     public void update(Term term, Map<String, String> changes) throws IOException {
         write(Texts.get("command.edit"), markdown -> {
             int line = lineOf(markdown, term);
@@ -201,10 +211,12 @@ public final class GlossaryService {
                 terms.stream().map(term -> lineOf(markdown, term)).toList()));
     }
 
-    /** 가져오기 한 번을 실행 취소 한 번으로 되돌릴 수 있게 묶는다. changes의 값은 열 이름과 새 값이다. */
+    /**
+     * Groups an import so that a single undo reverts it. The values of {@code changes} map column names to new values.
+     */
     public void merge(Map<Term, Map<String, String>> changes, List<Term> newTerms) throws IOException {
         write(Texts.get("command.import"), markdown -> {
-            // 미리보기를 보는 동안 파일이 바뀌었으면 엉뚱한 행을 고칠 수 있다
+            // If the file changed during the preview, the wrong row could be edited
             Set<Term> current = new HashSet<>(GlossaryMarkdown.parse(markdown));
             if (!current.containsAll(changes.keySet())) {
                 throw new IllegalArgumentException(Texts.get("error.changed.import"));
@@ -220,7 +232,7 @@ public final class GlossaryService {
         write(Texts.get("command.column"), markdown -> GlossaryMarkdown.addColumn(markdown, title));
     }
 
-    /** 창에 보이는 줄 번호는 오래되었을 수 있으므로, 지금 파일에서 같은 용어인지 확인한다. */
+    /** The line number in the window may be outdated, so check that the current file has the same term there. */
     private static int lineOf(String markdown, Term term) {
         List<Term> terms = GlossaryMarkdown.parse(markdown);
         if (terms.contains(term)) return term.line();
@@ -230,16 +242,20 @@ public final class GlossaryService {
         return same.getFirst().line();
     }
 
-    /** git pull처럼 IDE 밖에서 바뀐 내용을 읽는다. async면 다 읽은 뒤 VFS 이벤트로 알린다. */
+    /**
+     * Reads changes made outside the IDE, for example by git pull. With {@code async}, a VFS event reports when it is
+     * done.
+     */
     public void refresh(boolean async) {
-        // 프로젝트 밖의 파일은 IDE가 지켜보지 않아 새로 생겨도 모른다. 읽기 잠금 안에서는 찾을 수 없으므로 여기서 찾아 둔다
+        // The IDE does not watch files outside the project and does not notice new ones. They cannot be looked up
+        // inside a read action, so do it here
         if (FileUtil.isAbsolute(path())) LocalFileSystem.getInstance().refreshAndFindFileByPath(path());
         VirtualFile root = ProjectUtil.guessProjectDir(project), file = findFile();
         if (root != null) root.refresh(async, false);
         if (file != null) file.refresh(async, false);
     }
 
-    /** 원본에 저장한다. 원본이 다른 곳에 있으면 그곳에 먼저 저장하고 파일의 사본을 맞춘다. */
+    /** Saves to the source. If it is elsewhere, saves there first and then updates the copy in the file. */
     private void write(String name, UnaryOperator<String> edit) throws IOException {
         refresh(false);
         SourceLink link = link();
@@ -249,7 +265,7 @@ public final class GlossaryService {
         }
         GlossarySource source = link.source();
         if (copyEdited()) throw new IOException(Texts.get("source.edited", source.name()));
-        // 그사이 다른 사람이 고친 내용 위에 저장하도록 지금의 원본을 먼저 읽는다
+        // Read the source first so that the edit goes on top of what others changed in the meantime
         GlossarySource.Table before = progress(Texts.get("source.reading", source.name()), true, () -> source.read(link.location()));
         String latest = SourceLink.pull(text(), source, link.location(), before.rows());
         TableChange change;
@@ -258,7 +274,7 @@ public final class GlossaryService {
             expected = GlossaryMarkdown.rows(edit.apply(latest));
             change = TableChange.between(GlossaryMarkdown.rows(latest), expected);
         } catch (IllegalArgumentException e) {
-            // 고치려던 용어가 원본에서 바뀌었다. 바뀐 내용을 보고 다시 고칠 수 있게 사본을 맞춰 둔다
+            // The term changed in the source. Update the copy so that the user can see the change and edit again
             copy(link, latest);
             throw new IOException(e.getMessage(), e);
         }
@@ -268,13 +284,17 @@ public final class GlossaryService {
         }
         Saved result = save(source, link.location(), before, change, expected);
         copy(link, SourceLink.pull(text(), source, link.location(), result.rows));
-        // 답을 받지 못했을 뿐 저장됐을 수도 있으므로, 실패해도 사본은 지금의 원본과 맞춘다
+        // The answer may be lost although the save succeeded, so update the copy from the source even on failure
         if (result.failure != null) throw result.failure;
         warnConcurrent(source, result.rows, expected);
     }
 
-    /** 파일에만 있는 용어를 아직 연결하지 않은 원본에 더한다. 저장한 뒤의 표를 돌려주며 파일은 고치지 않는다. EDT에서 부른다. */
-    public List<List<String>> upload(GlossarySource source, String location, GlossarySource.Table before, List<Term> terms) throws IOException {
+    /**
+     * Adds terms that exist only in the file to a source that is not linked yet. Returns the table after saving and
+     * leaves the file alone. Call this on the EDT.
+     */
+    public List<List<String>> upload(GlossarySource source, String location, GlossarySource.Table before,
+            List<Term> terms) throws IOException {
         String latest = GlossaryMarkdown.replaceTables("", "", before.rows());
         List<List<String>> expected = GlossaryMarkdown.rows(GlossaryMarkdown.merge(latest, List.of(), terms));
         Saved result = save(source, location, before, TableChange.between(GlossaryMarkdown.rows(latest), expected), expected);
@@ -283,7 +303,7 @@ public final class GlossaryService {
         return result.rows;
     }
 
-    /** 원본에 저장한 뒤의 표. 저장하지 못했으면 failure가 있다. */
+    /** The table after saving to the source. {@code failure} is set when it was not saved. */
     private record Saved(List<List<String>> rows, @Nullable IOException failure) {
     }
 
@@ -299,26 +319,26 @@ public final class GlossaryService {
             try {
                 return new Saved(source.read(location).rows(), failure);
             } catch (IOException e) {
-                // 저장은 끝났으므로 오류로 알리면 두 번 저장하게 된다
+                // The save is done; reporting an error would make the user save twice
                 return new Saved(failure == null ? expected : before.rows(), failure);
             }
         });
     }
 
-    /** 읽고 저장하는 사이에 행이 밀렸으면 다른 용어를 고쳤을 수 있다. */
+    /** If rows moved between reading and saving, another term may have been edited. */
     private void warnConcurrent(GlossarySource source, List<List<String>> after, List<List<String>> expected) {
         List<List<String>> saved = GlossaryMarkdown.rows(GlossaryMarkdown.replaceTables("", "", after));
         if (!contains(saved, expected)) SourceSync.warn(project, Texts.get("source.concurrent", source.name()));
     }
 
     /**
-     * 저장하려던 내용이 saved에 모두 있다. 순서를 스스로 정하는 원본도 있으므로 행과 열의 순서는 보지 않고,
-     * 자동 번호처럼 원본이 새 행에 채운 값은 무시한다.
+     * Whether {@code saved} holds everything that was to be saved. Some sources choose their own order, so the order of
+     * rows and columns is ignored, and so are values the source fills in for new rows, such as automatic numbers.
      */
     private static boolean contains(List<List<String>> saved, List<List<String>> expected) {
         List<Map<String, String>> left = new ArrayList<>(cells(saved)), missing = new ArrayList<>();
         if (saved.size() != expected.size()) return false;
-        // 대부분의 행은 그대로이므로 똑같은 행부터 뺀다
+        // Most rows are unchanged, so remove identical ones first
         Map<Map<String, String>, Integer> counts = new HashMap<>();
         for (Map<String, String> row : left) counts.merge(row, 1, Integer::sum);
         for (Map<String, String> row : cells(expected)) {
@@ -327,14 +347,15 @@ public final class GlossaryService {
         }
         left.removeIf(row -> counts.merge(row, -1, Integer::sum) < 0);
         for (Map<String, String> row : missing) {
-            Map<String, String> found = left.stream().filter(other -> other.entrySet().containsAll(row.entrySet())).findFirst().orElse(null);
+            Map<String, String> found = left.stream().filter(other -> other.entrySet().containsAll(row.entrySet())).findFirst()
+                    .orElse(null);
             if (found == null) return false;
             left.remove(found);
         }
         return true;
     }
 
-    /** 행마다 열의 이름과 값. 빈 칸은 뺀다. */
+    /** The column names and values of each row, without empty cells. */
     private static List<Map<String, String>> cells(List<List<String>> rows) {
         List<String> header = rows.getFirst();
         return rows.stream().skip(1).map(row -> IntStream.range(0, header.size()).filter(i -> !row.get(i).isEmpty()).boxed()
@@ -353,7 +374,7 @@ public final class GlossaryService {
         });
     }
 
-    /** 원본에 저장한 내용은 파일만 되돌릴 수 없으므로 실행 취소에 남기지 않는다. */
+    /** What was saved to the source cannot be reverted in the file alone, so this is kept out of undo. */
     private void copy(SourceLink link, String markdown) throws IOException {
         VirtualFile file = findFile();
         Document document = file == null ? null : FileDocumentManager.getInstance().getDocument(file);
@@ -368,13 +389,13 @@ public final class GlossaryService {
     private void writeFile(String name, UnaryOperator<String> edit) throws IOException {
         VirtualFile current = findFile(), root = ProjectUtil.guessProjectDir(project);
         if (current == null && root != null && root.isInLocalFileSystem()) {
-            // 밖에서 막 만든 파일을 IDE가 아직 모르면 같은 자리에 또 만들려다 실패한다
+            // If the IDE does not know a file just created outside, creating it again would fail
             for (String path : List.of(path(), "docs/" + FILE)) {
                 if (!FileUtil.isAbsolute(path)) LocalFileSystem.getInstance().refreshAndFindFileByPath(root.getPath() + "/" + path);
             }
             current = findFile();
         }
-        // git pull처럼 IDE 밖에서 바뀐 내용을 먼저 읽어야 저장할 때 충돌하지 않는다
+        // Read changes made outside the IDE first, for example by git pull, to avoid a conflict when saving
         if (current != null) current.refresh(false, false);
         try {
             WriteCommandAction.writeCommandAction(project).withName(name).run(() -> {
@@ -392,7 +413,7 @@ public final class GlossaryService {
         }
     }
 
-    /** 설정한 경로에 만들고, 폴더가 없으면 함께 만든다. 설정하지 않았으면 프로젝트 루트에 만든다. */
+    /** Creates the file at the path in the settings, with its folders, or in the project root when no path is set. */
     private VirtualFile create() throws IOException {
         String path = path();
         if (!path.toLowerCase(Locale.ROOT).endsWith(".md")) throw new IOException(Texts.get("error.not.markdown", path));

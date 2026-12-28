@@ -22,16 +22,19 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
-/** 엑셀 파일(압축한 XML 묶음)에서 글자만 읽고 쓴다. 수식은 저장된 결과를 읽고, 서식은 무시한다. */
+/**
+ * Reads and writes only the text of Excel files, which are zipped XML. Formulas give their stored result, and
+ * formatting is ignored.
+ */
 final class Xlsx {
 
-    /** 작은 파일이 풀면서 메모리를 채우지 못하게 막는다. */
+    /** Keeps a small file from filling the memory when unpacked. */
     private static final long MAX_UNPACKED = 200_000_000;
-    /** 엑셀 시트가 가질 수 있는 행의 수. */
+    /** The number of rows an Excel sheet can have. */
     private static final int MAX_ROWS = 1_048_576;
-    /** 엑셀 시트가 가질 수 있는 열의 수. */
+    /** The number of columns an Excel sheet can have. */
     private static final int MAX_COLUMNS = 16_384;
-    /** 값이 하나뿐인 행도 앞쪽의 빈 칸을 채우므로, 채운 칸의 수도 제한한다. */
+    /** A row with a single value is padded with blank cells in front, so the number of padded cells is limited too. */
     private static final int MAX_BLANKS = 5_000_000;
     private static final Pattern ESCAPED = Pattern.compile("_x([0-9A-Fa-f]{4})_");
     private static final String RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -60,7 +63,7 @@ final class Xlsx {
                 if (!workbook.getLocalName().equals("sheet")) continue;
                 String target = null;
                 for (int i = 0; i < workbook.getAttributeCount(); i++) {
-                    // 시트 번호인 sheetId가 아니라 r:id로 파일을 찾는다
+                    // Find the file by r:id, not by the sheet number in sheetId
                     if (workbook.getAttributeLocalName(i).equals("id")) target = targets.get(workbook.getAttributeValue(i));
                 }
                 if (target == null || !files.containsKey(target)) continue;
@@ -95,7 +98,7 @@ final class Xlsx {
         return factory.createXMLStreamReader(new ByteArrayInputStream(files.getOrDefault(name, new byte[0])));
     }
 
-    /** 다음 여는 태그로 간다. */
+    /** Moves to the next start tag. */
     private static boolean next(XMLStreamReader xml) throws XMLStreamException {
         while (xml.hasNext()) if (xml.next() == XMLStreamConstants.START_ELEMENT) return true;
         return false;
@@ -108,7 +111,7 @@ final class Xlsx {
         return strings;
     }
 
-    /** 서식이 나뉜 글자 조각을 잇는다. 한자 위에 다는 발음(rPh)은 뺀다. */
+    /** Joins text split into formatted runs. Leaves out pronunciation guides (rPh) above Chinese characters. */
     private static String text(XMLStreamReader xml, String end) throws XMLStreamException {
         StringBuilder text = new StringBuilder();
         while (xml.hasNext()) {
@@ -130,14 +133,14 @@ final class Xlsx {
         while (next(xml)) {
             switch (xml.getLocalName()) {
                 case "row" -> {
-                    // 빈 행은 파일에 없을 수 있으므로 적힌 번호를 따른다
+                    // Empty rows may be missing from the file, so follow the row number
                     String number = xml.getAttributeValue(null, "r");
                     row = number == null ? row + 1 : Integer.parseInt(number) - 1;
                     if (row < 0 || row >= MAX_ROWS) throw new IllegalArgumentException("row " + number);
                     column = -1;
                 }
                 case "c" -> {
-                    // 빈 칸은 파일에 없으므로 B3 같은 주소로 위치를 찾는다
+                    // Empty cells are missing from the file, so find the position from an address such as B3
                     String address = xml.getAttributeValue(null, "r");
                     int before = column;
                     column = address == null ? column + 1 : column(address);
@@ -178,7 +181,8 @@ final class Xlsx {
         if ("e".equals(type)) return "";
         if (type == null || type.equals("n")) {
             BigDecimal number = new BigDecimal(value.strip()).stripTrailingZeros();
-            // 1E999999999 같은 값은 0을 모두 풀어 쓰면 메모리를 채운다. 엑셀의 숫자는 지수가 308까지다
+            // Writing out all zeros of a value such as 1E999999999 would fill the memory. Exponents in Excel go up to
+            // 308
             return Math.abs((long) number.scale()) > 400 ? value.strip() : number.toPlainString();
         }
         return value;
@@ -213,7 +217,8 @@ final class Xlsx {
             entry(zip, "_rels/.rels", relations(Map.of("rId1", "officeDocument xl/workbook.xml")));
             entry(zip, "xl/workbook.xml", "<workbook xmlns=\"" + MAIN + "\" xmlns:r=\"" + RELATIONS + "\"><sheets><sheet name=\""
                     + escape(sheet.name()) + "\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
-            entry(zip, "xl/_rels/workbook.xml.rels", relations(Map.of("rId1", "worksheet worksheets/sheet1.xml", "rId2", "styles styles.xml")));
+            entry(zip, "xl/_rels/workbook.xml.rels", relations(Map.of("rId1", "worksheet worksheets/sheet1.xml", "rId2",
+                    "styles styles.xml")));
             entry(zip, "xl/styles.xml", "<styleSheet xmlns=\"" + MAIN + "\"><fonts count=\"2\"><font><sz val=\"11\"/></font>"
                     + "<font><b/><sz val=\"11\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill>"
                     + "<fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border/></borders>"
@@ -243,7 +248,10 @@ final class Xlsx {
         return address;
     }
 
-    /** XML에 넣을 수 없는 제어 문자는 빼고, 글자 그대로의 _x0041_ 이 다른 글자로 읽히지 않게 한다. */
+    /**
+     * Removes control characters that XML does not allow, and keeps a literal _x0041_ from being read as another
+     * character.
+     */
     private static String escape(String text) {
         String plain = text.replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]", "");
         return StringUtil.escapeXmlEntities(ESCAPED.matcher(plain).replaceAll("_x005F_x$1_"));

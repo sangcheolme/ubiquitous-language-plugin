@@ -20,7 +20,10 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
-/** 원본을 연결하기 전에 파일에서 없어질 용어를 보여 주고, 파일에만 있는 용어를 원본에 올릴지 묻는 창. */
+/**
+ * Before a source is linked, shows the terms that would disappear from the file and asks whether to upload the terms
+ * that are only in the file.
+ */
 public final class ConnectDialog extends DialogWrapper {
 
     public enum Answer { UPLOAD, CONNECT, CANCEL }
@@ -48,7 +51,7 @@ public final class ConnectDialog extends DialogWrapper {
         init();
     }
 
-    /** titles는 열의 이름을 화면에 보여 줄 제목으로 바꾼다. EDT에서 부른다. */
+    /** {@code titles} converts column names to the titles shown. Call this on the EDT. */
     static Answer ask(Project project, GlossarySource source, SourceDiff diff, UnaryOperator<String> titles) {
         if (answer != null) return answer.apply(message(source, diff));
         ConnectDialog dialog = new ConnectDialog(project, source, diff, titles);
@@ -58,7 +61,7 @@ public final class ConnectDialog extends DialogWrapper {
         return diff.added().isEmpty() ? Answer.CONNECT : Answer.UPLOAD;
     }
 
-    /** 테스트에서 창을 띄우지 않고 답한다. 함수는 안내문을 받는다. */
+    /** Answers without opening a window in tests. The function receives the message. */
     public static void answerForTest(@Nullable Function<String, Answer> function) {
         answer = function;
     }
@@ -74,12 +77,15 @@ public final class ConnectDialog extends DialogWrapper {
 
     private static Object[][] rows(SourceDiff diff, UnaryOperator<String> titles) {
         List<Object[]> rows = new ArrayList<>();
-        for (ImportPlan.Row row : diff.added()) rows.add(new Object[]{Texts.get("connect.only.file"), row.term().word(), row.term().code(), ""});
+        for (ImportPlan.Row row : diff.added()) rows.add(new Object[]{Texts.get("connect.only.file"), row.term().word(),
+                row.term().code(), ""});
         for (ImportPlan.Row row : diff.changed()) {
-            // 어느 용어와 겹치는지 정할 수 없으면 비교하지 못한 이유를 보여 준다
-            if (row.changes().isEmpty()) rows.add(new Object[]{Texts.get("connect.different"), row.term().word(), row.term().code(), row.reason()});
+            // When it is unclear which term a row matches, show why it could not be compared
+            if (row.changes().isEmpty()) rows.add(new Object[]{Texts.get("connect.different"), row.term().word(), row.term().code(),
+                    row.reason()});
             row.changes().forEach((column, value) -> rows.add(new Object[]{Texts.get("connect.different"), row.term().word(),
-                    titles.apply(column) + ": " + GlossaryMarkdown.oneLine(value), blank(GlossaryMarkdown.oneLine(row.existing().get(column)))}));
+                    titles.apply(column) + ": " + GlossaryMarkdown.oneLine(value),
+                    blank(GlossaryMarkdown.oneLine(row.existing().get(column)))}));
         }
         return rows.toArray(Object[][]::new);
     }
@@ -91,7 +97,8 @@ public final class ConnectDialog extends DialogWrapper {
     @Override
     protected Action[] createActions() {
         if (diff.added().isEmpty()) return super.createActions();
-        return new Action[]{getOKAction(), new DialogWrapperExitAction(Texts.get("connect.anyway"), NEXT_USER_EXIT_CODE), getCancelAction()};
+        return new Action[]{getOKAction(), new DialogWrapperExitAction(Texts.get("connect.anyway"), NEXT_USER_EXIT_CODE),
+                getCancelAction()};
     }
 
     @Override

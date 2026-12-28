@@ -49,7 +49,7 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
     private void showAll() throws Exception {
         dialog.showNames(new Suggestion(List.of(new Suggestion.Name("calculateProfitMarginRate", "", List.of()),
                 new Suggestion.Name("calculateMarginRate", "", List.of())), List.of()), List.of(new Term("손익", "Profit", "")), true);
-        // 이유가 다른 순서로 도착해도 이름 순서와 선택은 바뀌지 않는다
+        // The order of names and the selection stay even if reasons arrive in another order
         dialog.showDetails(new Suggestion(List.of(
                 new Suggestion.Name("calculateMarginRate", "원래 이름의 의미를 그대로 옮겼다", List.of("마진율")),
                 new Suggestion.Name("calculateProfitMarginRate", "손익과 마진율 용어를 함께 반영했다", List.of("손익", "마진율", "없는 말"))),
@@ -59,7 +59,7 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
         layout(panel);
     }
 
-    public void test이유가_도착해도_고른_이름은_그대로다() throws Exception {
+    public void testKeepsTheSelectedNameWhenReasonsArrive() throws Exception {
         assertFalse(dialog.isOKActionEnabled());
         assertNull(dialog.selectedName());
         showAll();
@@ -72,13 +72,13 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
         ImageIO.write(image, "png", new File(System.getProperty("java.io.tmpdir"), "suggestion-dialog.png"));
     }
 
-    public void test용어는_줄의_버튼을_눌러야_저장된다() throws Exception {
+    public void testSavesATermOnlyWhenItsButtonIsPressed() throws Exception {
         showAll();
         assertTrue(GlossaryService.getInstance(getProject()).glossary().terms().isEmpty());
         assertEquals("- 마진율 = ProfitMarginRate [속성] : 매출 대비 손익의 비율", dialog.missingTerms().getFirst().toLine());
         int button = terms.getColumnCount() - 1;
 
-        // 필수 값이 비어 있으면 저장하지 않고 고칠 수 있게 둔다
+        // With a required value missing, does not save and keeps it editable
         terms.setValueAt("", 0, 1);
         press(button);
         assertTrue(terms.isCellEditable(0, 1));
@@ -94,13 +94,13 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
         assertEquals("calculateProfitMarginRate", dialog.selectedName());
     }
 
-    public void test이름과_용어의_철자가_다르면_맞출_수_있다() throws Exception {
+    public void testCanMatchTheSpellingOfANameAndATerm() throws Exception {
         showAll();
         ActionLink align = UIUtil.findComponentsOfType((javax.swing.JComponent) panel, ActionLink.class).getFirst();
         assertFalse(align.isVisible());
         names.setRowSelectionInterval(1, 1);
         assertTrue(align.isVisible());
-        // 이름만 바꾸고 나중에 추가할 때도 코드에 쓴 철자로 추가한다
+        // A term added after only the name was applied also gets the spelling used in the code
         assertEquals("MarginRate", dialog.missingTerms().getFirst().code());
         align.doClick();
         assertEquals("MarginRate", terms.getValueAt(0, 1));
@@ -110,7 +110,8 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
     private void press(int column) {
         Rectangle cell = terms.getCellRect(0, column, false);
         for (int id : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED}) {
-            terms.dispatchEvent(new MouseEvent(terms, id, System.currentTimeMillis(), 0, (int) cell.getCenterX(), (int) cell.getCenterY(), 1, false, MouseEvent.BUTTON1));
+            terms.dispatchEvent(new MouseEvent(terms, id, System.currentTimeMillis(), 0, (int) cell.getCenterX(),
+                    (int) cell.getCenterY(), 1, false, MouseEvent.BUTTON1));
         }
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
     }

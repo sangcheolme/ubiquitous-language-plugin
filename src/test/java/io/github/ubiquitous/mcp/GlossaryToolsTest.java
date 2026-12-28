@@ -28,14 +28,14 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
             | 수강 | Enrollment | 회원이 강의를 신청하는 것 |
             """;
 
-    public void test도구가_MCP_서버에_등록된다() {
+    public void testToolsAreRegisteredWithTheMcpServer() {
         List<String> names = McpToolsProvider.Companion.getEP().getExtensionList().stream()
                 .filter(GlossaryToolsProvider.class::isInstance).flatMap(provider -> provider.getTools().stream())
                 .map(tool -> tool.getDescriptor().getName()).toList();
         assertEquals(List.of("find_glossary_terms", "add_glossary_terms", "update_glossary_term"), names);
     }
 
-    public void test관련_용어를_찾는다() {
+    public void testFindsRelatedTerms() {
         assertTrue(GlossaryTools.find(getProject(), "거래처").contains("no glossary"));
         StringBuilder large = new StringBuilder(GLOSSARY);
         for (int i = 0; i < 100; i++) large.append("| 항목").append(i).append(" | Thing").append((char) ('A' + i % 26)).append(" | |\n");
@@ -47,7 +47,7 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
         assertFalse(found, found.contains("Naming rules"));
     }
 
-    public void test이름_규칙을_함께_돌려준다() throws IOException {
+    public void testReturnsNamingRulesToo() throws IOException {
         GlossaryService service = GlossaryService.getInstance(getProject());
         service.updateRules("", "- DTO는 Response로 끝낸다");
         assertTrue(GlossaryTools.find(getProject(), "회원").contains("- DTO는 Response로 끝낸다"));
@@ -82,7 +82,7 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
         return GlossaryService.getInstance(getProject()).terms();
     }
 
-    public void test승인한_용어만_추가한다() {
+    public void testAddsOnlyApprovedTerms() {
         myFixture.addFileToProject("glossary.md", GLOSSARY);
         String declined = add((project, rows) -> List.of(), term("쿠폰", "Coupon"));
         assertTrue(declined, declined.contains("declined"));
@@ -91,22 +91,24 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
         String answer = add((project, rows) -> rows.subList(0, 1), term("쿠폰", "Coupon"), term("후기", "Review"),
                 term("협력사", "Vendor"), term("신청", "Enrollment"), term("빈 것", ""));
         assertTrue(answer, answer.startsWith("Saved: 쿠폰 = Coupon\nThe user declined 후기 = Review."));
-        assertTrue(answer, answer.contains("unchanged: 협력사 = Party") && answer.contains("unchanged: 수강 = Enrollment") && answer.contains("Skipped 빈 것"));
+        assertTrue(answer, answer.contains("unchanged: 협력사 = Party") && answer.contains("unchanged: 수강 = Enrollment")
+                && answer.contains("Skipped 빈 것"));
         assertEquals(3, terms().size());
         assertEquals("설명\n둘째 줄", terms().getLast().description());
-        // 분류 열이 없는 사전에 열을 만들지 않는다
+        // Does not create a column in a glossary without a type column
         assertFalse(GlossaryService.getInstance(getProject()).columns().contains(GlossaryMarkdown.TYPE));
-        // 모두 이미 있으면 묻지 않는다
+        // Does not ask when all terms already exist
         add((project, rows) -> { throw new AssertionError(); }, term("쿠폰", "Coupon"));
     }
 
-    public void test사전이_없으면_만들고_분류를_맞춘다() {
+    public void testCreatesAGlossaryAndAdjustsTypes() {
         add((project, rows) -> rows, term("쿠폰", "Coupon"));
         assertEquals("- 쿠폰 = Coupon [엔티티] : 설명 둘째 줄", terms().getFirst().toLine());
-        assertTrue(run(() -> GlossaryEdits.add(getProject(), new GlossaryEdits.Addition(null), (project, rows) -> rows)).startsWith("ERROR"));
+        assertTrue(run(() -> GlossaryEdits.add(getProject(), new GlossaryEdits.Addition(null), (project, rows) -> rows))
+                .startsWith("ERROR"));
     }
 
-    public void test용어를_고친다() {
+    public void testEditsATerm() {
         myFixture.addFileToProject("glossary.md", GLOSSARY);
         GlossaryEdits.Update rename = new GlossaryEdits.Update("party", null, "Partner", null, null, null);
         assertTrue(update((project, rows) -> List.of(), rename).contains("declined"));
@@ -115,9 +117,10 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
         assertTrue(answer, answer.startsWith("Saved. 협력사 = Party is now 협력사 = Partner.") && answer.contains("ask the user"));
         assertEquals("Partner", terms().getFirst().code());
         assertEquals("협력사", terms().getFirst().word());
-        // 빈 문자열은 지우고, 적지 않은 값은 그대로 둔다
+        // An empty string clears a value, and a value left out stays
         assertFalse(update((project, rows) -> rows, new GlossaryEdits.Update("수강", null, null, "", null, null)).contains("ask the user"));
-        assertEquals(List.of("수강", "Enrollment", ""), List.of(terms().getLast().word(), terms().getLast().code(), terms().getLast().description()));
+        assertEquals(List.of("수강", "Enrollment", ""),
+                List.of(terms().getLast().word(), terms().getLast().code(), terms().getLast().description()));
         GlossaryEdits.Approval never = (project, rows) -> { throw new AssertionError(); };
         assertTrue(update(never, new GlossaryEdits.Update("없는 말", "a", null, null, null, null)).startsWith("ERROR No term"));
         assertTrue(update(never, new GlossaryEdits.Update("수강", "협력사", null, null, null, null)).startsWith("ERROR Another term"));
@@ -125,7 +128,7 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
         assertTrue(update(never, new GlossaryEdits.Update("수강", "수강", null, null, null, null)).startsWith("Nothing"));
     }
 
-    public void test시트가_원본이면_시트에_저장한다() throws Exception {
+    public void testSavesToTheSheetWhenItIsTheSource() throws Exception {
         List<List<String>> sheet = new ArrayList<>(List.of(List.of("용어", "코드"), List.of("회원", "Member")));
         boolean[] ready = {true};
         GlossarySource source = new GlossarySource() {
@@ -143,7 +146,7 @@ public class GlossaryToolsTest extends BasePlatformTestCase {
         ExtensionTestUtil.maskExtensions(GlossarySource.EP, List.of(source), getTestRootDisposable());
         myFixture.addFileToProject("glossary.md", "| 용어 | 코드 |\n|---|---|\n| 회원 | Member |\n");
         SourceSync.connect(getProject(), source);
-        // 그사이 다른 사람이 시트에 더한 용어도 중복으로 본다
+        // A term someone added to the sheet in the meantime counts as a duplicate too
         sheet.add(List.of("후기", "Review"));
         String answer = add((project, rows) -> rows, new GlossaryEdits.NewTerm("쿠폰", "Coupon", "", null, null), term("후기", "Review"));
         assertTrue(answer, answer.startsWith("Saved: 쿠폰 = Coupon") && answer.contains("unchanged: 후기"));

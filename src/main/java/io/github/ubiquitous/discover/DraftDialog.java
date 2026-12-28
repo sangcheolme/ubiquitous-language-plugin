@@ -25,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/** AI가 만든 초안을 고치고, 사전에 넣을 용어를 고른다. */
+/** Lets the user edit the AI's drafts and choose the terms to add to the glossary. */
 final class DraftDialog extends DialogWrapper {
 
     private final Project project;
@@ -39,9 +39,10 @@ final class DraftDialog extends DialogWrapper {
         this.project = project;
         this.drafts = drafts;
         GlossaryService glossary = GlossaryService.getInstance(project);
-        // 분류 열이 없는 사전에 용어를 더하면서 열까지 만들지는 않는다
+        // Adding a term should not create a type column in a glossary that has none
         typed = glossary.newTermColumns().contains(GlossaryMarkdown.TYPE);
-        List<String> header = new ArrayList<>(List.of(Texts.get("status.add"), glossary.title(GlossaryMarkdown.TERM), glossary.title(GlossaryMarkdown.CODE), glossary.title(GlossaryMarkdown.DESCRIPTION)));
+        List<String> header = new ArrayList<>(List.of(Texts.get("status.add"), glossary.title(GlossaryMarkdown.TERM),
+                glossary.title(GlossaryMarkdown.CODE), glossary.title(GlossaryMarkdown.DESCRIPTION)));
         if (typed) header.add(glossary.title(GlossaryMarkdown.TYPE));
         header.add(Texts.get("discover.from"));
         model = new DefaultTableModel(header.toArray(), 0) {
@@ -57,8 +58,9 @@ final class DraftDialog extends DialogWrapper {
         };
         for (Draft draft : drafts) {
             Term term = draft.term();
-            // 사전은 팀의 합의이므로 기본값은 추가하지 않음이다
-            String from = draft.from().stream().flatMap(candidate -> candidate.names().stream()).distinct().limit(4).collect(Collectors.joining(", "));
+            // A glossary is a team agreement, so nothing is selected by default
+            String from = draft.from().stream().flatMap(candidate -> candidate.names().stream()).distinct().limit(4)
+                    .collect(Collectors.joining(", "));
             model.addRow(typed ? new Object[]{false, term.word(), term.code(), term.description(), term.get(GlossaryMarkdown.TYPE), from}
                     : new Object[]{false, term.word(), term.code(), term.description(), from});
         }
@@ -124,7 +126,8 @@ final class DraftDialog extends DialogWrapper {
     List<Term> selected() {
         List<Term> terms = new ArrayList<>();
         for (int row = 0; row < model.getRowCount(); row++) {
-            if (Boolean.TRUE.equals(model.getValueAt(row, 0))) terms.add(Term.of(typed ? text(row, 4) : "", text(row, 1), text(row, 2), text(row, 3)));
+            if (Boolean.TRUE.equals(model.getValueAt(row, 0)))
+                terms.add(Term.of(typed ? text(row, 4) : "", text(row, 1), text(row, 2), text(row, 3)));
         }
         return terms;
     }

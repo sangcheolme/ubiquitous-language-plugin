@@ -11,80 +11,106 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 프로젝트 밖에 있는 용어 사전의 원본. 새 원본은 이 인터페이스를 구현하고 plugin.xml의 glossarySource로 등록한다.
- * 사본을 용어 사전 파일에 저장하고, 충돌을 확인하고, 화면에 보여 주는 일은 공통 코드가 한다.
+ * A glossary source outside the project.
+ *
+ * <p>To add one, implement this interface and register it in plugin.xml:
+ * <pre>{@code
+ * <extensions defaultExtensionNs="io.github.sangcheolme.ubiquitous-language">
+ *     <glossarySource implementation="com.example.MySource"/>
+ * </extensions>
+ * }</pre>
+ *
+ * <p>The user picks a table with {@link #connect}, which returns its location as a string. From then on the plugin
+ * calls {@link #read} and {@link #write} with that location. Shared code keeps a copy in the glossary file, checks for
+ * conflicts and updates the UI, so an implementation only signs in, reads and writes.
+ *
+ * <p>Methods run in the background unless they say EDT. User-facing problems are thrown as {@link IOException} with a
+ * message that can be shown as it is.
  */
 public interface GlossarySource {
 
     ExtensionPointName<GlossarySource> EP = ExtensionPointName.create("io.github.sangcheolme.ubiquitous-language.glossarySource");
 
-    /** 실제 계정으로 확인하지 않은 원본도 고를 수 있게 하는 레지스트리 키. */
+    /** The registry key that also offers sources not verified with a real account. */
     String EXPERIMENTAL = "ubiquitous.language.experimental.sources";
 
-    /** 사용자가 고를 수 있는 원본. 이미 연결한 원본은 시험 중이어도 보여 준다. */
+    /** The sources a user can choose. A source that is already linked is included even when experimental. */
     static List<GlossarySource> available(@Nullable String linked) {
         return EP.getExtensionList().stream()
                 .filter(source -> !source.experimental() || source.id().equals(linked) || Registry.is(EXPERIMENTAL, false)).toList();
     }
 
-    /** 원본에서 읽은 표. 구현은 {@link #write}에 필요한 위치 정보를 함께 담을 수 있다. */
+    /** A table read from the source. An implementation can add the position data it needs in {@link #write}. */
     interface Table {
-        /** 첫 행은 용어와 코드 이름 열이 있는 머리글이다. 빈 행과 제목이 없는 열은 뺀다. */
+        /**
+         * The first row is the header, with the term and code name columns. Empty rows and columns without a title are
+         * left out.
+         */
         List<List<String>> rows();
     }
 
-    /** 용어 사전 파일에 적는 이름. 영문 소문자와 -만 쓰고, 정한 뒤에는 바꾸지 않는다. */
+    /** The name written in the glossary file. Use lowercase letters and - only, and never change it once released. */
     String id();
 
-    /** 화면에 보여 줄 이름. */
+    /** The name shown to the user. */
     String name();
 
-    /** 아직 실제 계정으로 확인하지 않았다. {@link #EXPERIMENTAL}을 켠 사람에게만 보여 준다. */
+    /** Not verified with a real account yet. Offered only to users who turned on {@link #EXPERIMENTAL}. */
     default boolean experimental() {
         return false;
     }
 
-    /** 용어 사전 파일에 적힌 위치를 쓸 수 있는지. 사람이 파일을 고치다 망가뜨렸을 수 있다. */
+    /** Whether a location found in the glossary file can be used. Someone may have broken it while editing the file. */
     default boolean accepts(String location) {
         return true;
     }
 
-    /** 사람이 브라우저에서 열 주소. */
+    /** The address a person opens in a browser. */
     String url(String location);
 
-    /** 저장해 둔 로그인으로 location을 읽어 볼 수 있다. 백그라운드에서 부른다. */
+    /** Whether the location can be tried with a stored login. Called in the background. */
     boolean ready(String location);
 
-    /** 저장해 둔 로그인. 키는 {@link #signOut}에 쓰고 값은 화면에 보여 준다. 백그라운드에서 부른다. */
+    /**
+     * The stored logins. Keys are passed to {@link #signOut} and values are shown to the user. Called in the
+     * background.
+     */
     Map<String, String> logins();
 
-    /** 계정을 여러 개 로그인해 두고 위치에 맞는 것을 골라 쓸 수 있다. */
+    /** Whether several accounts can be signed in, with the right one chosen for each location. */
     default boolean manyLogins() {
         return false;
     }
 
-    /** 용어 사전과 연결하지 않고 로그인만 한다. 사용자가 취소하면 그대로 끝난다. parent 위에 창을 띄우며 EDT에서 부른다. */
+    /**
+     * Signs in without linking a glossary. Simply returns when the user cancels. Opens windows over {@code parent};
+     * called on the EDT.
+     */
     void signIn(JComponent parent) throws IOException;
 
-    /** {@link #logins}의 키로 고른 로그인을 지운다. 연결과 사본은 그대로 둔다. 백그라운드에서 부른다. */
+    /** Removes the login with this key from {@link #logins}. The link and the copy stay. Called in the background. */
     void signOut(String login);
 
     /**
-     * 사용자에게 로그인과 선택을 받고 위치를 돌려준다. 취소하면 null이다. EDT에서 부른다.
-     * 위치에는 영문, 숫자, 그리고 _ - / . : 만 쓴다. wanted가 있으면 그 위치에 접근할 권한만 다시 받는다.
+     * Lets the user sign in and choose, and returns the location, or null when cancelled. Called on the EDT. A location
+     * may contain only letters, digits and _ - / . : characters. With {@code wanted}, only asks for access to that
+     * location again.
      */
     @Nullable String connect(Project project, @Nullable String wanted) throws IOException;
 
-    /** 백그라운드에서 부른다. 권한이 없으면 {@link AccessRequiredException}을 던진다. */
+    /** Called in the background. Throws {@link AccessRequiredException} when access is missing. */
     Table read(String location) throws IOException;
 
     /**
-     * before를 읽은 뒤의 변경을 저장한다. 전부 저장하거나 하나도 저장하지 않아야 한다.
-     * 한 번에 저장할 수 없는 서비스라면 실패했을 때 앞서 저장한 것을 되돌린다. 백그라운드에서 부른다.
+     * Saves the changes made since {@code before} was read. Must save all of them or none: if the service cannot save
+     * at once, undo what was saved before a failure. Called in the background.
      */
     void write(String location, Table before, TableChange change) throws IOException;
 
-    /** 로그인하지 않았거나, 만료되었거나, 이 위치에 권한이 없다. 다시 {@link #connect}하면 해결할 수 있다. */
+    /**
+     * Not signed in, the login expired, or it has no access to this location. Calling {@link #connect} again can fix
+     * it.
+     */
     final class AccessRequiredException extends IOException {
         public AccessRequiredException(String message) {
             super(message);

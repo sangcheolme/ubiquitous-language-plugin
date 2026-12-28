@@ -18,16 +18,20 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** 열마다 알맞은 입력란. 분류는 고르거나 새로 적고, 설명처럼 길어질 수 있는 열은 여러 줄로 적는다. */
+/**
+ * A suitable field for each column. The type can be chosen or typed, and columns that can be long, such as the
+ * description, allow several lines.
+ */
 final class TermFields {
 
     private final Map<String, JComponent> fields = new LinkedHashMap<>();
 
-    /** types는 사전에서 이미 쓰는 분류다. */
+    /** {@code types} are the types already used in the glossary. */
     TermFields(List<String> columns, List<String> types) {
         for (String column : columns) {
             fields.put(column, column.equals(GlossaryMarkdown.TYPE) ? typeField(types)
-                    : GlossaryMarkdown.isMultiline(column) ? area(column.equals(GlossaryMarkdown.DESCRIPTION) ? 4 : 1) : new JBTextField(30));
+                    : GlossaryMarkdown.isMultiline(column) ? area(column.equals(GlossaryMarkdown.DESCRIPTION) ? 4 : 1)
+                    : new JBTextField(30));
         }
     }
 
@@ -47,7 +51,7 @@ final class TermFields {
         area.setWrapStyleWord(true);
         area.setFont(JBUI.Fonts.label());
         area.setBorder(JBUI.Borders.compound(JBUI.Borders.customLine(JBColor.border()), JBUI.Borders.empty(4, 6)));
-        // Tab은 글자로 넣지 않고 다음 입력란으로 옮긴다
+        // Tab moves to the next field instead of being typed
         area.setFocusTraversalKeys(KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS, null);
         area.setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null);
         return area;

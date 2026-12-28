@@ -37,12 +37,15 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * NoAutomaticReset이 없으면 표를 고르러 브라우저에 다녀왔을 때 IDE가 밖에서 설정이 바뀐 줄 알고 reset을 불러
- * 고른 표를 지운다.
+ * Without NoAutomaticReset, coming back from choosing a table in the browser makes the IDE think the settings changed
+ * outside, and its reset clears the chosen table.
  */
 public final class GlossaryConfigurable implements Configurable, NoAutomaticReset {
 
-    /** source가 null이면 프로젝트의 파일이거나, 이 플러그인이 모르는 원본이다. id는 파일일 때 빈 문자열이다. */
+    /**
+     * A null {@code source} is the project's file or a source this plugin does not know. {@code id} is empty for the
+     * file.
+     */
     private record Choice(String id, String label, @Nullable GlossarySource source) {
         @Override
         public String toString() {
@@ -50,19 +53,19 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
         }
     }
 
-    /** plugin.xml에 적은 이 화면의 id. */
+    /** The id of this page in plugin.xml. */
     private static final String ID = "io.github.ubiquitous.settings.project";
 
     private final Project project;
     private ComboBox<Choice> source;
-    /** 화면을 열 때의 원본. 사용자가 원본을 골랐는지 구별한다. */
+    /** The source when the page was opened, to tell whether the user chose another. */
     private String shown = "";
     private TextFieldWithBrowseButton path;
-    /** 고른 원본에 따라 다시 그리는 부분. */
+    /** The part redrawn for the selected source. */
     private JPanel content;
-    /** 고른 원본에 저장해 둔 로그인. 아직 읽는 중이면 null이다. */
+    /** The stored logins of the selected source, or null while they are being read. */
     private @Nullable Map<String, String> logins;
-    /** 고르고 아직 적용하지 않은 용어 표. */
+    /** A glossary table that was chosen but not applied yet. */
     private SourceSync.@Nullable Selection selection;
 
     public GlossaryConfigurable(Project project) {
@@ -90,7 +93,7 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
         });
     }
 
-    /** 팀원과 함께 쓸 수 있게 프로젝트 안의 파일은 상대 경로로 적는다. */
+    /** Writes files inside the project as relative paths so that the team can share them. */
     private String relative(String chosen) {
         VirtualFile root = ProjectUtil.guessProjectDir(project);
         String inside = root == null ? null : FileUtil.getRelativePath(root.getPath(), FileUtil.toSystemIndependentName(chosen), '/');
@@ -103,14 +106,14 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
         refreshLogins();
     }
 
-    /** 암호 저장소가 잠겨 있으면 기다리므로 화면을 먼저 보여 주고 채운다. */
+    /** A locked password store blocks, so the page is shown first and filled in later. */
     private void refreshLogins() {
         GlossarySource wanted = source.getItem().source;
         if (wanted == null) return;
         ApplicationManager.getApplication().executeOnPooledThread(() -> {
             Map<String, String> saved = wanted.logins();
             ApplicationManager.getApplication().invokeLater(() -> {
-                // 읽는 사이에 다른 원본을 골랐을 수 있다
+                // Another source may have been selected in the meantime
                 if (wanted != source.getItem().source || saved.equals(logins)) return;
                 logins = saved;
                 render();
@@ -118,7 +121,7 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
         });
     }
 
-    /** 고른 원본에 필요한 것만 보여 준다. */
+    /** Shows only what the selected source needs. */
     private void render() {
         Choice chosen = source.getItem();
         content.removeAll();
@@ -130,13 +133,14 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
             boolean file = chosen.id.isEmpty();
             SettingsLayout.group(panel, Texts.get(file ? "source.file" : "settings.glossary.copy"), group ->
                     SettingsLayout.row(group, Texts.get("settings.glossary.path"), row -> SettingsLayout.comment(
-                            SettingsLayout.fill(row.cell(path)), Texts.get(file ? "settings.glossary.hint" : "settings.glossary.copy.hint"))));
+                            SettingsLayout.fill(row.cell(path)), Texts.get(file
+                                    ? "settings.glossary.hint" : "settings.glossary.copy.hint"))));
         }));
         content.revalidate();
         content.repaint();
     }
 
-    /** 로그인은 여러 프로젝트가 함께 쓰므로 Apply를 기다리지 않고 바로 저장한다. */
+    /** Logins are shared by projects, so they are saved at once without waiting for Apply. */
     private void accounts(Panel group, GlossarySource source) {
         String label = Texts.get("settings.accounts");
         if (logins == null || logins.isEmpty()) {
@@ -154,7 +158,8 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
             label = "";
         }
         if (source.manyLogins()) SettingsLayout.row(group, "", row -> SettingsLayout.comment(
-                row.button(Texts.get("settings.sign.in.more"), SettingsLayout.unit(event -> signIn(source))), Texts.get("settings.accounts.hint")));
+                row.button(Texts.get("settings.sign.in.more"), SettingsLayout.unit(event -> signIn(source))),
+                Texts.get("settings.accounts.hint")));
     }
 
     private void signIn(GlossarySource source) {
@@ -183,7 +188,8 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
             SettingsLayout.status(row, Texts.get("source.bad.location", source.name(), location));
             return;
         }
-        row.button(Texts.get(location == null ? "settings.table.choose" : "settings.table.change"), SettingsLayout.unit(event -> choose(source)));
+        row.button(Texts.get(location == null ? "settings.table.choose" : "settings.table.change"),
+                SettingsLayout.unit(event -> choose(source)));
         if (location == null) {
             SettingsLayout.status(row, Texts.get("settings.table.none"));
             return;
@@ -196,30 +202,34 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
         SourceSync.Selection chosen = SourceSync.choose(project, source);
         if (chosen != null) selection = chosen;
         render();
-        // 설정 창은 이 화면을 누를 때만 바뀌었는지 보므로, 다른 창에서 표를 골랐다고 알린다
+        // The settings window checks for changes only on clicks in this page, so tell it that a table was chosen in
+        // another window
         Settings settings = Settings.KEY.getData(DataManager.getInstance().getDataContext(content));
         if (settings != null) settings.checkModified(ID);
-        // 표를 고르며 로그인했을 수 있다
+        // The user may have signed in while choosing a table
         refreshLogins();
     }
 
     @Override
     public boolean isModified() {
-        return selection != null || !source.getItem().id.equals(shown) || !path.getText().equals(GlossarySettings.getInstance(project).getState().path);
+        return selection != null || !source.getItem().id.equals(shown)
+                || !path.getText().equals(GlossarySettings.getInstance(project).getState().path);
     }
 
     @Override
     public void apply() throws ConfigurationException {
         String text = path.getText().strip();
-        if (!text.isEmpty() && !text.toLowerCase(Locale.ROOT).endsWith(".md")) throw new ConfigurationException(Texts.get("error.not.markdown", text));
+        if (!text.isEmpty() && !text.toLowerCase(Locale.ROOT).endsWith(".md"))
+            throw new ConfigurationException(Texts.get("error.not.markdown", text));
         Choice chosen = source.getItem();
-        if (chosen.source != null && !chosen.id.equals(shown) && selection == null) throw new ConfigurationException(Texts.get("settings.table.required"));
+        if (chosen.source != null && !chosen.id.equals(shown) && selection == null)
+            throw new ConfigurationException(Texts.get("settings.table.required"));
         GlossarySettings.getInstance(project).getState().path = path.getText();
         GlossaryService.getInstance(project).refresh(false);
-        // 원본은 용어 사전 파일에 적혀 있으므로 경로를 먼저 바꾼다
+        // The source is written in the glossary file, so change the path first
         if (selection != null) SourceSync.connect(project, chosen.source, selection.location());
         else if (!chosen.id.equals(shown) && !chosen.id.equals(current())) SourceSync.change(project, null);
-        // 취소했거나 바뀐 경로의 파일에 다른 원본이 적혀 있을 수 있다
+        // The user may have cancelled, or the file at the new path may name another source
         showSource();
         project.getMessageBus().syncPublisher(GlossarySettings.CHANGED).run();
     }

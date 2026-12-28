@@ -8,7 +8,7 @@ import io.github.ubiquitous.glossary.Term;
 
 import java.util.List;
 
-/** 코딩 에이전트에게 돌려줄 답을 만든다. AI를 호출하지 않고 사전도 바꾸지 않는다. */
+/** Builds the answers for coding agents. It does not call the AI or change the glossary. */
 final class GlossaryTools {
 
     private static final int LIMIT = 30;
@@ -20,7 +20,8 @@ final class GlossaryTools {
     static String find(Project project, String text) {
         Glossary glossary = GlossaryService.getInstance(project).glossary();
         List<Term> all = glossary.terms();
-        String rules = glossary.rules().isEmpty() ? "" : "\nNaming rules the team wrote. Follow the ones that apply, but keep the glossary spelling:\n" + glossary.rules() + "\n";
+        String rules = glossary.rules().isEmpty() ? ""
+                : "\nNaming rules the team wrote. Follow the ones that apply, but keep the glossary spelling:\n" + glossary.rules() + "\n";
         if (all.isEmpty()) return rules.isEmpty() ? NO_GLOSSARY : "The glossary has no terms yet." + rules;
         List<Term> found = all.size() <= LIMIT ? all
                 : glossary.search(new NamingRequest("", "", text, "", "", "", ""), LIMIT);
@@ -33,8 +34,12 @@ final class GlossaryTools {
                     + "If the concept is really missing, tell the user which term could be added with add_glossary_terms."
                     + (verbs.isEmpty() ? "" : "\nVerbs the team agreed on for methods:\n" + verbs) + rules;
         }
-        StringBuilder answer = new StringBuilder("Use the spelling after '=' in names. If an abbreviation is given, it is the only short form allowed. Ignore terms that are not related.\n");
-        if (!glossary.verbs().isEmpty()) answer.append("When the description of a verb below matches both what a method does and what it returns, start the name with it instead of a synonym.\n");
+        StringBuilder answer =
+                new StringBuilder("Use the spelling after '=' in names. If an abbreviation is given, it is the only short form allowed. "
+                + "Ignore terms that are not related.\n");
+        if (!glossary.verbs().isEmpty())
+            answer.append("When the description of a verb below matches both what a method does and what it returns, start the name with "
+                + "it instead of a synonym.\n");
         for (Term term : found) answer.append(term.toLine()).append('\n');
         return answer.append(verbs).append(rules).toString();
     }

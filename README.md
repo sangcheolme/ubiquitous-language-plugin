@@ -49,15 +49,6 @@ The plugin reads `glossary.md` in the project root or in `docs`. Any Markdown ta
 
 ## Development
 
-```bash
-./gradlew runIde                   # run in a sandbox IDE
-./gradlew test                     # tests
-LIVE_AI=1 ./gradlew test           # also call the signed-in Claude account
-./gradlew buildPlugin verifyPlugin # zip in build/distributions, compatibility check
-```
-
-JDK 25 is required. If the IDE at `localIdePath` in `gradle.properties` exists, the build uses it. Otherwise it downloads `ideVersion`.
-
-Code comments and most developer notes are in Korean. See [README.ko.md](README.ko.md) for the internal design, and for how to build with the Google app and release a signed version.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing, the structure of the code and how to add a glossary source.
 
 This is an independent project. It is not made or endorsed by Anthropic, OpenAI, Notion, Google or Atlassian.

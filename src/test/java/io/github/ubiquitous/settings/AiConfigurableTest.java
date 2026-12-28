@@ -20,8 +20,8 @@ import java.util.List;
 
 public class AiConfigurableTest extends BasePlatformTestCase {
 
-    /** 긴 표나 안내문 때문에 설정 창 밖으로 넘치지 않아야 한다. */
-    public void test사용량_표는_창_폭에_맞춰_바뀐다() throws Exception {
+    /** Long tables and hints must not overflow the settings window. */
+    public void testUsageTableFollowsTheWindowWidth() throws Exception {
         String before = AiSettings.getInstance().getState().language;
         try {
             for (String language : new String[]{"ko", "en"}) {
@@ -37,7 +37,7 @@ public class AiConfigurableTest extends BasePlatformTestCase {
                 int narrow = UIUtil.findComponentOfType(usage, JBTable.class).getWidth();
                 assertTrue(language + " " + narrow, narrow <= 520);
                 draw(panel, language + "-narrow");
-                // 글꼴이 작은 컴퓨터에서도 줄이 바뀔 만큼 좁힌다
+                // Narrow enough to wrap even on a computer with small fonts
                 size(panel, 300);
                 int tall = UIUtil.findComponentOfType(usage, JTextArea.class).getHeight();
                 size(panel, 900);
@@ -50,7 +50,7 @@ public class AiConfigurableTest extends BasePlatformTestCase {
         }
     }
 
-    public void test고른_AI의_설정만_보여_준다() {
+    public void testShowsOnlySettingsOfTheSelectedAi() {
         AiSettings.Data state = AiSettings.getInstance().getState();
         String claude = state.claudeModel, codex = state.codexModel;
         try {
@@ -73,13 +73,13 @@ public class AiConfigurableTest extends BasePlatformTestCase {
         }
     }
 
-    /** 화면에 보이는 모델과 실행 파일 입력란의 값. */
+    /** The values of the visible model and executable fields. */
     private static List<String> shown(JComponent panel) {
         return UIUtil.findComponentsOfType(panel, JTextField.class).stream()
                 .filter(field -> field.isVisible() && field.getParent().isVisible()).map(JTextField::getText).toList();
     }
 
-    /** 줄이 바뀐 안내문의 높이는 폭이 정해진 뒤에 알 수 있어 한 번 더 배치한다. */
+    /** The height of a wrapped hint is known only after the width is set, so lay it out once more. */
     private static void size(JComponent panel, int width) {
         for (int i = 0; i < 3; i++) {
             panel.setSize(width, 700);

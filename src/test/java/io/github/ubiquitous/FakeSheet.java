@@ -8,7 +8,7 @@ import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 구글 시트의 batchUpdate를 흉내 낸다. 플러그인이 쓰는 요청만 처리한다. */
+/** Imitates batchUpdate of Google Sheets. Handles only the requests this plugin sends. */
 final class FakeSheet {
 
     private FakeSheet() {
@@ -44,7 +44,7 @@ final class FakeSheet {
                 default -> throw new IllegalArgumentException(name);
             }
         }
-        // 구글처럼 행 끝의 빈 칸과 마지막의 빈 행은 돌려주지 않는다
+        // Like Google, leaves out blank cells at the end of a row and blank rows at the end
         JsonArray result = new JsonArray();
         for (List<String> row : rows) {
             while (!row.isEmpty() && row.getLast().isEmpty()) row.removeLast();

@@ -10,54 +10,63 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** 용어 사전 파일의 '이름 규칙' 제목 아래에 팀이 적은 규칙. 용어로 나타낼 수 없는 규칙을 문장으로 적는다. */
+/**
+ * The rules the team wrote under the naming rules heading of the glossary file. They state in sentences what terms
+ * cannot express.
+ */
 public final class NamingRules {
 
-    /** 추천할 때마다 함께 보내므로 길이를 제한한다. */
+    /** The rules are sent with every suggestion, so their length is limited. */
     public static final int MAX = 2_000;
 
     private static final Set<String> TITLES = Set.of(
             Texts.in("ko", "rules.title").toLowerCase(Locale.ROOT), Texts.in("en", "rules.title").toLowerCase(Locale.ROOT));
     private static final Pattern HEADING = Pattern.compile("^ {0,3}(#{1,6})\\s+(.*?)\\s*#*\\s*$");
-    /** 이미 목록이거나 목록에 딸린 줄. */
+    /** A line that is already a list item or belongs to one. */
     private static final Pattern LISTED = Pattern.compile("^(\\s+\\S|[-*+]\\s|\\d+[.)]\\s).*");
     private static final Pattern BULLET = Pattern.compile("^[-*+]\\s+(.*)$");
 
-    /** title은 제목 줄, end는 규칙이 끝난 다음 줄이다. */
+    /** {@code title} is the heading line and {@code end} the line after the last rule. */
     private record Section(int title, int end) {
     }
 
     private NamingRules() {
     }
 
-    /** 파일에 적힌 그대로의 규칙. 없으면 빈 글이다. */
+    /** The rules as written in the file, or an empty string. */
     public static String read(String markdown) {
         String[] lines = markdown.split("\n", -1);
         Section section = find(lines);
         return section == null ? "" : String.join("\n", List.of(lines).subList(section.title + 1, section.end)).strip();
     }
 
-    /** AI에 보낼 규칙. 파일에 직접 길게 적었으면 제한을 넘기 전의 줄까지만 보낸다. */
+    /**
+     * The rules to send to the AI. If someone wrote long rules directly in the file, only the lines within the limit
+     * are sent.
+     */
     static String limited(String rules) {
         if (rules.length() <= MAX) return rules;
         int end = rules.lastIndexOf('\n', MAX);
         return rules.substring(0, end < 0 ? MAX : end).strip();
     }
 
-    /** 화면에서 한 줄에 하나씩 고치도록 목록 표시를 뗀다. 목록이 아닌 글이 섞여 있으면 그대로 둔다. */
+    /** Removes list marks so that rules can be edited one per line. Text that is not all a list stays as it is. */
     public static String toLines(String rules) {
         List<Matcher> bullets = rules.lines().filter(line -> !line.isBlank()).map(BULLET::matcher).toList();
         return bullets.stream().allMatch(Matcher::matches)
                 ? bullets.stream().map(bullet -> bullet.group(1)).collect(Collectors.joining("\n")) : rules;
     }
 
-    /** 화면에서 적은 줄을 목록으로 만든다. */
+    /** Turns the lines typed by the user into a list. */
     public static String toList(String text) {
         return text.strip().lines().map(String::stripTrailing)
                 .map(line -> line.isBlank() || LISTED.matcher(line).matches() ? line : "- " + line).collect(Collectors.joining("\n"));
     }
 
-    /** 규칙을 바꾼다. 처음 적을 때는 용어 표 앞에 제목을 만들고, 비우면 제목까지 지운다. */
+    /**
+     * Replaces the rules. The first time, creates a heading before the glossary table; empty rules remove the heading
+     * too.
+     */
     public static String write(String markdown, String rules) {
         List<String> lines = new ArrayList<>(List.of(markdown.split("\n", -1)));
         Section section = find(lines.toArray(String[]::new));
@@ -77,13 +86,15 @@ public final class NamingRules {
             return before + (before.isEmpty() ? "" : "\n\n") + title + "\n" + String.join("\n", body) + "\n";
         }
         int at = startOf(lines, table);
-        // 표가 '이름 규칙' 아래에 놓이지 않도록, 표를 묶는 제목이 없으면 함께 만든다
+        // If no heading groups the tables, create one so that they do not end up under the naming rules
         if (level(lines.get(at)) != 2) lines.addAll(at, List.of(termsTitle(), ""));
         insert(lines, at, title, body);
         return String.join("\n", lines);
     }
 
-    /** 문서 끝에 새 용어 표를 붙일 수 있게 한다. 규칙만 있는 문서면 표를 묶는 제목을 더한다. */
+    /**
+     * Prepares the document for a new glossary table at its end. If it holds only rules, adds a heading for the tables.
+     */
     static String beforeNewTable(String markdown) {
         String before = markdown.stripTrailing();
         if (before.isEmpty()) return "";
@@ -105,10 +116,13 @@ public final class NamingRules {
         lines.addAll(at, added);
     }
 
-    /** 용어 표가 들어 있는 가장 큰 단락의 첫 줄. 문서의 제목인 #은 단락으로 보지 않는다. */
+    /**
+     * The first line of the largest section that contains the glossary table. A level-one heading is the document
+     * title, not a section.
+     */
     private static int startOf(List<String> lines, int table) {
         int start = table;
-        // 원본을 연결했으면 표 위에 표시와 안내가 있다
+        // With a linked source, there is a marker and a notice above the table
         for (int i = table - 1; i >= 0 && (lines.get(i).isBlank() || lines.get(i).startsWith(">") || isMark(lines.get(i))); i--) {
             if (isMark(lines.get(i))) start = i;
         }
@@ -135,7 +149,7 @@ public final class NamingRules {
                 if (next > 0 && next <= level || isMark(lines[end])) return new Section(title, end);
                 if (next > level) inner = end;
             }
-            // 용어 표가 바로 이어지면 표와 표의 제목은 규칙이 아니다
+            // If the glossary table follows directly, the table and its heading are not rules
             return new Section(title, table >= 0 && inner >= 0 ? inner : end);
         }
         return null;

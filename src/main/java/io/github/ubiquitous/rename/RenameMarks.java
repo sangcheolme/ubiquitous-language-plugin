@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Rename 목록에서 플러그인이 더한 이름에 아이콘과 출처를 붙인다. */
+/** Adds an icon and the origin to the names this plugin put in the Rename list. */
 public final class RenameMarks implements LookupManagerListener {
 
     public static final Icon ICON = IconLoader.getIcon("/icons/suggestion.svg", RenameMarks.class);
@@ -45,7 +45,10 @@ public final class RenameMarks implements LookupManagerListener {
         if (offer.recommend() != null) offer.recommend().accept(lookup);
     }
 
-    /** 이름 후보는 문자열로만 넘길 수 있어, 목록이 열릴 때 같은 순서로 다시 담으면서 우리가 더한 항목을 감싼다. */
+    /**
+     * Candidates can only be passed as strings, so when the list opens its items are added again in the same order,
+     * with ours wrapped.
+     */
     private static void mark(LookupImpl lookup, Map<String, String> origins) {
         LookupArranger before = lookup.getArranger();
         List<LookupElement> items = before.getMatchingItems();
@@ -61,7 +64,9 @@ public final class RenameMarks implements LookupManagerListener {
         lookup.refreshUi(false, false);
     }
 
-    /** IDE는 처음에 넘겨받은 항목을 골랐을 때만 Rename을 끝낸다. 우리가 넣은 항목은 여기서 끝낸다. */
+    /**
+     * The IDE finishes Rename only for the items it was given at first. Items added by this plugin are finished here.
+     */
     public static void finishOnSelect(LookupImpl lookup, Set<LookupElement> items) {
         lookup.addLookupListener(new LookupListener() {
             @Override

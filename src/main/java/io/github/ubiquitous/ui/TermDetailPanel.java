@@ -52,26 +52,30 @@ import java.util.Objects;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 
-/** 표에서 고른 용어의 모든 값과 누가 언제 등록하고 고쳤는지 보여 준다. */
+/** Shows all values of the term selected in the table, and who added and edited it when. */
 final class TermDetailPanel extends JBTabbedPane {
 
-    /** 커밋해도 사전 파일은 바뀌지 않으므로, 이보다 오래되었으면 용어를 고를 때 다시 확인한다. */
+    /**
+     * A commit does not change the glossary file, so when the history is older than this it is checked again on
+     * selecting a term.
+     */
     private static final long FRESH_MILLIS = 10_000;
 
     private final Project project;
     private final GlossaryService glossary;
     private final JEditorPane detail = HistoryView.page(), reason = HistoryView.page();
     private final HistoryView changes;
-    /** 이력이 있으면 표를, 없으면 그 이유를 보여 준다. */
+    /** Shows the table when there is a history, or the reason when there is none. */
     private final JPanel historyPage = new JPanel(new BorderLayout());
-    /** 저장하면 true를 돌려준다. */
+    /** Returns true when saved. */
     private final BiPredicate<Term, Map<String, String>> saver;
-    /** 고치던 용어로 돌아가야 할 때 표에서 다시 고른다. */
+    /** Selects a term in the table again when the user has to return to the one being edited. */
     private final Consumer<Term> selector;
     private final JPanel page = new JPanel(new BorderLayout());
-    private final JPanel viewButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT)), editButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+    private final JPanel viewButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT)),
+            editButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
     private final JBScrollPane view = scroll(detail);
-    /** 고치는 중일 때만 있다. editing은 고치기 시작할 때의 용어다. */
+    /** Set only while editing. {@link #editing} is the term as it was when editing started. */
     private @Nullable TermFields fields;
     private @Nullable Term editing;
     private boolean asking, saving;
@@ -104,7 +108,7 @@ final class TermDetailPanel extends JBTabbedPane {
         addTab(Texts.get("detail.history"), historyPage);
     }
 
-    /** 창이 좁아도 입력란이 가로로 넘치지 않고 줄을 바꾸게 한다. */
+    /** Wraps instead of overflowing sideways in a narrow window. */
     private static final class Form extends JPanel implements Scrollable {
 
         private Form() {
@@ -144,8 +148,8 @@ final class TermDetailPanel extends JBTabbedPane {
     }
 
     /**
-     * term이 null이면 고른 용어가 없거나 여러 개다. same이면 표를 다시 채운 것이라, 고치던 내용을 그대로 둔다.
-     * 고치던 중에 다른 용어를 골랐으면 저장할지 묻는다.
+     * A null {@code term} means that no term or several are selected. With {@code same}, the table was only filled
+     * again, so edits are kept. If another term is selected while editing, asks whether to save.
      */
     void show(@Nullable Term term, boolean same) {
         if (fields != null && same && term != null) {
@@ -191,7 +195,10 @@ final class TermDetailPanel extends JBTabbedPane {
         return answer == Messages.NO || answer == Messages.YES && send();
     }
 
-    /** 고치는 동안 사전이 바뀌었으면, 손대지 않은 칸에만 새 값을 넣는다. 같은 칸을 고쳤으면 저장할 때 알린다. */
+    /**
+     * If the glossary changed while editing, only untouched fields get the new values. If the same field was edited,
+     * the user is told when saving.
+     */
     private void rebase(Term now) {
         Map<String, String> mine = changes();
         if (now.equals(editing) || mine.keySet().stream().anyMatch(column -> !now.get(column).equals(editing.get(column)))) return;
@@ -200,7 +207,7 @@ final class TermDetailPanel extends JBTabbedPane {
         render();
     }
 
-    /** 고른 용어를 입력란으로 바꿔 보여 주고 column부터 고치게 한다. */
+    /** Turns the selected term into input fields and starts editing at {@code column}. */
     void edit(String column) {
         if (term == null) return;
         setSelectedIndex(0);
@@ -217,7 +224,7 @@ final class TermDetailPanel extends JBTabbedPane {
                 form.add(label);
                 form.add(fields.get(name));
             }
-            // 너비가 정해져야 줄 수를 알 수 있으므로 높이를 한 번 더 맞춘다
+            // The number of lines is known only once the width is set, so adjust the height once more
             form.addComponentListener(new ComponentAdapter() {
                 @Override
                 public void componentResized(ComponentEvent event) {
@@ -236,7 +243,7 @@ final class TermDetailPanel extends JBTabbedPane {
         }, project.getDisposed());
     }
 
-    /** 처음 값과 달라진 칸. 값을 그대로 옮겨 적으며 생긴 공백 차이는 뺀다. */
+    /** The fields that differ from their first value. Differences in spacing from copying a value are ignored. */
     private Map<String, String> changes() {
         Map<String, String> changes = new LinkedHashMap<>();
         for (String column : fields.columns()) {
@@ -246,7 +253,7 @@ final class TermDetailPanel extends JBTabbedPane {
         return changes;
     }
 
-    /** Swing 버튼은 IDE의 쓰기 잠금 없이 불리므로, 파일을 고칠 수 있는 때에 저장한다. */
+    /** Swing buttons are called without the IDE's write lock, so save when files can be changed. */
     private void saveLater() {
         ApplicationManager.getApplication().invokeLater(this::save, project.getDisposed());
     }
@@ -267,19 +274,19 @@ final class TermDetailPanel extends JBTabbedPane {
         }
     }
 
-    /** 표를 다시 읽기 전에 부른다. 표에서 바로 고친 것이면 상세에서 고치던 내용은 그대로 둔다. */
+    /** Call this before the table is read again. If the edit was made in the table, edits in the details stay. */
     void saved() {
         if (saving) close();
     }
 
-    /** 입력란을 닫고 읽는 화면으로 돌아간다. */
+    /** Closes the input fields and returns to the reading view. */
     private void close() {
         boolean focused = fields != null && UIUtil.isFocusAncestor(page);
         fields = null;
         editing = null;
         fill(view, viewButtons);
         viewButtons.setVisible(term != null);
-        // 그대로 두면 포커스가 검색란으로 옮겨 간다
+        // Otherwise the focus moves to the search field
         if (focused) detail.requestFocusInWindow();
     }
 
@@ -291,13 +298,13 @@ final class TermDetailPanel extends JBTabbedPane {
         page.repaint();
     }
 
-    /** 새로고침을 눌렀으면 방금 읽었어도 다시 읽는다. */
+    /** Reads again when the user presses refresh, even right after reading. */
     void refresh() {
         if (term != null) read(true);
     }
 
     private void read(boolean now) {
-        // 브랜치를 바꿔 사전이 달라졌으면 고른 용어가 그대로여도 다시 읽는다
+        // If a branch switch changed the glossary, read again even when the selected term is the same
         boolean known = history != null && term != null && history.id(term) >= 0 && history.terms().equals(glossary.terms());
         if (reading || !now && (known || problem != null) && System.currentTimeMillis() - readAt < FRESH_MILLIS) return;
         reading = true;
@@ -324,7 +331,7 @@ final class TermDetailPanel extends JBTabbedPane {
                 history = read;
                 problem = error;
                 if (changed) render();
-                // 읽는 동안 사전이 바뀌었으면 한 번 더 읽는다
+                // If the glossary changed while reading, read once more
                 if (read != null && term != null && read.id(term) < 0 && glossary.terms().contains(term)) {
                     ApplicationManager.getApplication().invokeLater(() -> read(true), project.getDisposed());
                 }
@@ -338,7 +345,8 @@ final class TermDetailPanel extends JBTabbedPane {
         List<Change> own = id < 0 ? null : history.of(id);
         String note = history == null ? "" : history.note(link == null ? null : GlossaryPanel.sourceName(link));
         fill(detail, term == null ? hint(Texts.get("detail.empty"))
-                : detail(term, glossary.columns(), glossary.columns().stream().map(glossary::title).toList(), own, problem) + (own == null || !history.committed() ? "" : hint(note)));
+                : detail(term, glossary.columns(), glossary.columns().stream().map(glossary::title).toList(), own, problem)
+                + (own == null || !history.committed() ? "" : hint(note)));
         JComponent shown = changes;
         if (own == null) {
             fill(reason, hint(term == null ? Texts.get("detail.empty") : problem == null ? Texts.get("detail.reading") : problem));
@@ -358,9 +366,13 @@ final class TermDetailPanel extends JBTabbedPane {
         page.setCaretPosition(0);
     }
 
-    /** own이 null이면 이력을 읽는 중이거나, problem 때문에 읽지 못했다. 읽지 못한 이유는 수정 이력 탭에만 적는다. */
+    /**
+     * With a null {@code own}, the history is being read or could not be read because of {@code problem}. The reason is
+     * shown only in the history tab.
+     */
     static String detail(Term term, List<String> columns, List<String> titles, @Nullable List<Change> own, @Nullable String problem) {
-        StringBuilder html = new StringBuilder("<b>").append(escape(term.word())).append("</b> = ").append(escape(term.codeInNames())).append("<br><br><table>");
+        StringBuilder html = new StringBuilder("<b>").append(escape(term.word())).append("</b> = ").append(escape(term.codeInNames()))
+                .append("<br><br><table>");
         for (int i = 0; i < columns.size(); i++) {
             String column = columns.get(i);
             if (!column.equals(GlossaryMarkdown.TERM) && !column.equals(GlossaryMarkdown.CODE)) row(html, titles.get(i), term.get(column));
@@ -382,9 +394,10 @@ final class TermDetailPanel extends JBTabbedPane {
         rowOf(html, title, escape(value));
     }
 
-    /** 날짜 옆의 커밋 번호를 누르면 어떤 커밋에서 바뀌었는지 볼 수 있다. */
+    /** Clicking the revision next to the date shows the commit that made the change. */
     private static void when(StringBuilder html, String title, @Nullable Change change) {
-        rowOf(html, title, change == null || change.version().date() == null ? "" : escape(HistoryView.date(change)) + "&nbsp;&nbsp;" + HistoryView.link(change.version()));
+        rowOf(html, title, change == null || change.version().date() == null ? "" : escape(HistoryView.date(change)) + "&nbsp;&nbsp;"
+                + HistoryView.link(change.version()));
     }
 
     private static void rowOf(StringBuilder html, String title, String value) {

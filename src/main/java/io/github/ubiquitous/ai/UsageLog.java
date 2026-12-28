@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** 플러그인이 쓴 토큰 수를 날짜와 기능별로 이 컴퓨터에만 남긴다. 보낸 내용은 남기지 않는다. */
+/** Records the tokens used by the plugin by date and feature, on this computer only. What was sent is not recorded. */
 @Service(Service.Level.APP)
 @State(name = "UbiquitousLanguageUsage", storages = @Storage(value = "ubiquitousLanguageUsage.xml", roamingType = RoamingType.DISABLED))
 public final class UsageLog implements PersistentStateComponent<UsageLog.Data> {
@@ -30,7 +30,7 @@ public final class UsageLog implements PersistentStateComponent<UsageLog.Data> {
         }
     }
 
-    /** XML로 저장하므로 필드가 공개되어 있고 기본 생성자가 있어야 한다. */
+    /** Stored as XML, so it needs public fields and a default constructor. */
     public static class Entry {
         public String date = "";
         public Feature feature = Feature.NAMES;
@@ -46,11 +46,11 @@ public final class UsageLog implements PersistentStateComponent<UsageLog.Data> {
         public List<Entry> entries = new ArrayList<>();
     }
 
-    /** 한 기간에 기능 하나가 쓴 양. */
+    /** What one feature used in a period. */
     public record Total(Feature feature, Provider provider, int calls, TokenUsage usage) {
     }
 
-    /** 작업 하나가 쓴 양을 더하면서 기록에도 남긴다. */
+    /** Adds up what one task uses and records it as well. */
     public static final class Meter {
         private final Feature feature;
         private TokenUsage total = TokenUsage.NONE;
@@ -76,7 +76,7 @@ public final class UsageLog implements PersistentStateComponent<UsageLog.Data> {
     }
 
     synchronized void record(LocalDate today, Feature feature, Provider provider, TokenUsage usage) {
-        // 날짜는 ISO 형식이라 글자로 비교해도 순서가 맞는다
+        // ISO dates sort correctly as text
         String date = today.toString(), oldest = today.minusDays(DAYS - 1).toString();
         data.entries.removeIf(entry -> entry.date.compareTo(oldest) < 0);
         Entry entry = data.entries.stream().filter(each -> each.date.equals(date) && each.feature == feature && each.provider == provider)
@@ -95,7 +95,7 @@ public final class UsageLog implements PersistentStateComponent<UsageLog.Data> {
         entry.output += usage.output();
     }
 
-    /** 오늘까지 days일 동안 쓴 양. 쓰지 않은 기능은 뺀다. */
+    /** What was used over the last {@code days} days including today. Unused features are left out. */
     public synchronized List<Total> totals(LocalDate today, int days) {
         String from = today.minusDays(days - 1).toString();
         List<Total> totals = new ArrayList<>();
@@ -118,7 +118,7 @@ public final class UsageLog implements PersistentStateComponent<UsageLog.Data> {
         data.entries.clear();
     }
 
-    /** 저장하는 동안 다른 스레드가 더할 수 있으므로 복사해서 준다. */
+    /** Another thread may add an entry while this is being saved, so return a copy. */
     @Override
     public synchronized @NotNull Data getState() {
         Data copy = new Data();

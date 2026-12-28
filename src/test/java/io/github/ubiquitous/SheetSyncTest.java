@@ -38,11 +38,14 @@ import java.util.Map;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 
-/** 구글을 흉내 내는 서버로 로그인부터 파일 저장까지 확인한다. 실제 구글 계정은 쓰지 않는다. */
+/**
+ * Checks everything from sign-in to saving the file with a server that imitates Google. No real Google account is used.
+ */
 public class SheetSyncTest extends BasePlatformTestCase {
 
     private static final String FILE = "---\ntags: a\n---\n\n# 용어 사전\n\n설명 글\n\n| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n\n## 다른 글\n";
-    private static final String SHEET = "[[\"우리 팀 용어\"],[],[\"용어\",\"코드\",\"\",\"담당\"],[\"회원\",\"Member\",\"x\",\"a|b\"],[\"강의\",\"Course\"],[],[\"쿠폰\"]]";
+    private static final String SHEET =
+            "[[\"우리 팀 용어\"],[],[\"용어\",\"코드\",\"\",\"담당\"],[\"회원\",\"Member\",\"x\",\"a|b\"],[\"강의\",\"Course\"],[],[\"쿠폰\"]]";
 
     private final List<String> requests = new ArrayList<>();
     private HttpServer google;
@@ -58,7 +61,8 @@ public class SheetSyncTest extends BasePlatformTestCase {
         com.intellij.openapi.util.registry.Registry.get(GlossarySource.EXPERIMENTAL).setValue(true, getTestRootDisposable());
         google = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         google.createContext("/", exchange -> {
-            String path = exchange.getRequestURI().toString(), body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String path = exchange.getRequestURI().toString(),
+                    body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             synchronized (requests) {
                 requests.add(path + " " + body);
             }
@@ -71,7 +75,8 @@ public class SheetSyncTest extends BasePlatformTestCase {
                         : challenge(form.get("code_verifier")).equals(authorization.get("code_challenge"))
                         && form.get("redirect_uri").equals(authorization.get("redirect_uri")) && "비밀".equals(form.get("client_secret"));
                 status = valid ? 200 : 400;
-                answer = valid ? "{\"access_token\":\"A\",\"expires_in\":3600" + (refresh ? "" : ",\"refresh_token\":\"R\"") + "}" : "{\"error\":\"invalid_grant\"}";
+                answer = valid ? "{\"access_token\":\"A\",\"expires_in\":3600" + (refresh ? "" : ",\"refresh_token\":\"R\"")
+                        + "}" : "{\"error\":\"invalid_grant\"}";
             } else if (!"Bearer A".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
                 status = 401;
                 answer = "{}";
@@ -79,14 +84,15 @@ public class SheetSyncTest extends BasePlatformTestCase {
                 status = sheetStatus;
                 answer = "{\"error\":{\"message\":\"막힘\"}}";
             } else if (path.endsWith(":batchUpdate")) {
-                // 읽고 저장하는 사이에 다른 사람이 행을 넣었다
+                // Someone inserted a row between reading and saving
                 if (shifted) values = values.replace("[\"회원\"", "[\"수료\",\"Completion\"],[\"회원\"");
                 if (writeStatus == 200) values = FakeSheet.apply(values, body);
                 status = writeStatus;
                 answer = "{}";
             } else {
                 answer = path.contains("/values/") ? "{\"values\":" + values + "}"
-                        : "{\"sheets\":[{\"properties\":{\"sheetId\":7,\"title\":\"팀's 용어\",\"gridProperties\":{\"columnCount\":4}}},{\"properties\":{\"sheetId\":8,\"title\":\"차트\",\"sheetType\":\"OBJECT\"}}]}";
+                        : "{\"sheets\":[{\"properties\":{\"sheetId\":7,\"title\":\"팀's "
+                        + "용어\",\"gridProperties\":{\"columnCount\":4}}},{\"properties\":{\"sheetId\":8,\"title\":\"차트\",\"sheetType\":\"OBJECT\"}}]}";
             }
             byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(status, bytes.length);
@@ -100,13 +106,14 @@ public class SheetSyncTest extends BasePlatformTestCase {
         GoogleClient.getInstance().replaceForTest(new GoogleClient.Endpoints(url + "/auth", url + "/token", url + "/sheets"), this::browse);
     }
 
-    /** 사용자가 브라우저에서 시트를 고른 것처럼 IDE로 되돌려 보낸다. */
+    /** Sends the user back to the IDE as if a sheet was chosen in the browser. */
     private void browse(String url) {
         authorization = query(URI.create(url).getRawQuery());
         ForkJoinPool.commonPool().execute(() -> {
             String back = authorization.get("redirect_uri");
             assertEquals(404, visit(back + "/?state=wrong&code=evil&picked_file_ids=evil"));
-            visit(back + "/?state=" + authorization.get("state") + (redirectExtra.isEmpty() ? "&code=C&picked_file_ids=SHEET_1" : redirectExtra));
+            visit(back + "/?state=" + authorization.get("state")
+                    + (redirectExtra.isEmpty() ? "&code=C&picked_file_ids=SHEET_1" : redirectExtra));
         });
     }
 
@@ -134,10 +141,11 @@ public class SheetSyncTest extends BasePlatformTestCase {
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
     }
 
-    public void test시트를_연결하면_표만_바꾸고_나머지_글은_지킨다() throws Exception {
+    public void testLinkingASheetReplacesOnlyTheTable() throws Exception {
         VirtualFile file = connected();
         String text = VfsUtilCore.loadText(file);
-        assertTrue(text, text.startsWith("---\ntags: a\n---\n\n# 용어 사전\n\n설명 글\n\n<!-- ubiquitous-language source=google-sheet location=SHEET_1/7 hash="));
+        assertTrue(text, text.startsWith("---\ntags: a\n---\n\n# 용어 사전\n\n설명 글\n\n<!-- ubiquitous-language source=google-sheet "
+                + "location=SHEET_1/7 hash="));
         assertTrue(text, text.endsWith("""
                 (https://docs.google.com/spreadsheets/d/SHEET_1/edit#gid=7)에서 자동으로 만든 사본이다. 직접 고치지 말고 원본이나 용어 사전 창에서 고친다.
 
@@ -151,13 +159,14 @@ public class SheetSyncTest extends BasePlatformTestCase {
                 """));
         assertEquals(List.of("회원", "강의"), service().terms().stream().map(Term::word).toList());
         assertFalse(service().copyEdited());
-        // 고른 파일에만 접근하는 권한만 요청하고, 탭 이름의 따옴표를 지킨다
+        // Requests access only to chosen files, and keeps quotes in tab names
         assertEquals("https://www.googleapis.com/auth/drive.file", authorization.get("scope"));
         assertEquals("true", authorization.get("trigger_onepick"));
-        assertTrue(requests.toString(), requests.stream().anyMatch(request -> request.startsWith("/sheets/SHEET_1/values/%27%ED%8C%80%27%27s")));
+        assertTrue(requests.toString(), requests.stream()
+                .anyMatch(request -> request.startsWith("/sheets/SHEET_1/values/%27%ED%8C%80%27%27s")));
     }
 
-    public void test시트가_바뀌면_사본도_바뀌고_같으면_그대로_둔다() throws Exception {
+    public void testCopyFollowsTheSheetAndStaysWhenEqual() throws Exception {
         VirtualFile file = connected();
         String before = VfsUtilCore.loadText(file);
         long stamp = file.getModificationStamp();
@@ -171,18 +180,18 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertFalse(service().copyEdited());
     }
 
-    public void test창에서_고치면_시트에_저장하고_사본을_맞춘다() throws Exception {
+    public void testEditsInTheWindowAreSavedToTheSheetAndTheCopy() throws Exception {
         VirtualFile file = connected();
         GlossaryService service = service();
         service.update(service.terms().getLast(), "@code", "=Lecture|1");
-        // 표 위의 제목과 빈 행, 제목이 없는 열의 메모는 그대로 있다
+        // The title and blank row above the table and the note in the untitled column stay
         assertEquals("[[\"우리 팀 용어\"],[],[\"용어\",\"코드\",\"\",\"담당\"],[\"회원\",\"Member\",\"x\",\"a|b\"],[\"강의\",\"=Lecture|1\"],[],[\"쿠폰\"]]", values);
         assertEquals("=Lecture|1", service.terms().getLast().code());
 
         service.add(List.of(new Term("후기", "Review", "강의 평가", -1, Map.of("담당", "운영"))));
         assertTrue(values, values.startsWith("[[\"우리 팀 용어\"],[],[\"용어\",\"코드\",\"\",\"담당\",\"설명\"]"));
         assertTrue(values, values.endsWith("[\"쿠폰\"],[\"후기\",\"Review\",\"\",\"운영\",\"강의 평가\"]]"));
-        // 열이 모자라면 먼저 늘린다
+        // Adds columns first when there are not enough
         assertTrue(requests.toString(), requests.stream().anyMatch(request -> request.contains("appendDimension")));
 
         service.delete(List.of(service.terms().get(0), service.terms().get(1)));
@@ -193,7 +202,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertTrue(VfsUtilCore.loadText(file).contains("| 후기 | Review | 운영 | 강의 평가 |"));
     }
 
-    public void test마지막_용어를_지워도_사본이_맞는다() throws Exception {
+    public void testCopyIsCorrectAfterDeletingTheLastTerm() throws Exception {
         values = "[[\"용어\",\"코드\"],[\"회원\",\"Member\"]]";
         connected();
         service().delete(service().terms());
@@ -204,16 +213,16 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals("[[\"용어\",\"코드\"],[\"강의\",\"Course\"]]", values);
     }
 
-    public void test다른_사람이_고친_내용을_덮어쓰지_않는다() throws Exception {
+    public void testDoesNotOverwriteWhatOthersEdited() throws Exception {
         connected();
         Term course = service().terms().getLast();
-        // 다른 용어가 바뀌고 행이 밀렸으면 함께 반영한다
+        // If other terms changed and rows moved, those changes are included
         values = values.replace("[\"회원\",\"Member\"", "[\"수료\",\"Completion\"],[\"회원\",\"Student\"");
         service().update(course, "담당", "콘텐츠");
         assertEquals(List.of("Completion", "Student", "Course"), service().terms().stream().map(Term::code).toList());
         assertTrue(values, values.contains("[\"강의\",\"Course\",\"\",\"콘텐츠\"]") && values.contains("Student"));
 
-        // 같은 용어가 바뀌었으면 저장하지 않고 최신 내용을 보여 준다
+        // If the same term changed, does not save and shows the latest content
         Term stale = service().terms().getLast();
         values = values.replace("Course", "Lecture");
         String before = values;
@@ -222,7 +231,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals("Lecture", service().terms().getLast().code());
     }
 
-    public void test저장하는_사이에_행이_밀리면_알린다() throws Exception {
+    public void testWarnsWhenRowsMoveDuringSaving() throws Exception {
         connected();
         List<String> warnings = new ArrayList<>();
         getProject().getMessageBus().connect(getTestRootDisposable()).subscribe(Notifications.TOPIC, new Notifications() {
@@ -241,7 +250,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertTrue(warnings.getFirst(), warnings.getFirst().contains("맞는 용어에 저장됐는지"));
     }
 
-    public void test화면_언어가_달라도_사본은_그대로다() throws Exception {
+    public void testCopyDoesNotDependOnTheUiLanguage() throws Exception {
         VirtualFile file = connected();
         String before = VfsUtilCore.loadText(file);
         AiSettings.getInstance().getState().language = "en";
@@ -249,7 +258,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(before, VfsUtilCore.loadText(file));
     }
 
-    public void test시트에_저장하지_못하면_사본도_바꾸지_않는다() throws Exception {
+    public void testCopyStaysWhenSavingToTheSheetFails() throws Exception {
         VirtualFile file = connected();
         String before = VfsUtilCore.loadText(file);
         for (int status : new int[]{403, 404, 500}) {
@@ -258,14 +267,14 @@ public class SheetSyncTest extends BasePlatformTestCase {
             assertEquals(before, VfsUtilCore.loadText(file));
         }
         assertEquals(SHEET, values);
-        // 파일을 직접 고친 내용이 있으면 먼저 처리하게 한다
+        // Edits made directly in the file have to be dealt with first
         writeStatus = 200;
         write(file, before.replace("Course", "Lesson"));
         assertThrows(IOException.class, () -> service().add(List.of(new Term("a", "A", ""))));
         assertEquals(SHEET, values);
     }
 
-    public void test파일을_원본으로_되돌리면_시트는_바뀌지_않는다() throws Exception {
+    public void testGoingBackToTheFileDoesNotChangeTheSheet() throws Exception {
         VirtualFile file = connected();
         service().disconnect();
         assertNull(service().link());
@@ -275,7 +284,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(SHEET, values);
     }
 
-    /** 화면에 보이는 글. 설명문은 빼고 라벨만 모은다. */
+    /** The visible text. Collects only labels, not hints. */
     private static String text(javax.swing.JEditorPane pane) {
         try {
             return pane.getDocument().getText(0, pane.getDocument().getLength());
@@ -289,7 +298,8 @@ public class SheetSyncTest extends BasePlatformTestCase {
         for (java.awt.Component each : panel.getComponents()) {
             if (!each.isVisible()) continue;
             if (each instanceof javax.swing.JLabel label && !label.getText().isBlank()) labels.add(label.getText());
-            if (each instanceof java.awt.Container inner && !(each instanceof com.intellij.openapi.ui.ComboBox)) labels.addAll(labels(inner));
+            if (each instanceof java.awt.Container inner && !(each instanceof com.intellij.openapi.ui.ComboBox))
+                labels.addAll(labels(inner));
         }
         return labels;
     }
@@ -299,23 +309,23 @@ public class SheetSyncTest extends BasePlatformTestCase {
                 .filter(button -> text.equals(button.getText())).findFirst().orElseThrow().doClick();
     }
 
-    public void test설정에서_원본을_바꾼다() throws Exception {
+    public void testChangesTheSourceInTheSettings() throws Exception {
         VirtualFile file = myFixture.addFileToProject("glossary.md", FILE).getVirtualFile();
         var settings = new io.github.ubiquitous.settings.GlossaryConfigurable(getProject());
         var panel = settings.createComponent();
         var box = com.intellij.util.ui.UIUtil.findComponentOfType(panel, com.intellij.openapi.ui.ComboBox.class);
         settings.reset();
-        // 프로젝트 파일이 원본이면 로그인과 용어 표를 묻지 않는다
+        // With the project file as the source, does not ask about sign-in or a table
         assertEquals(List.of("용어 원본:", "프로젝트 파일", "경로:"), labels(panel));
         assertEquals(4, box.getItemCount());
         assertEquals("프로젝트 파일", box.getItem().toString());
         assertFalse(settings.isModified());
 
-        // 고르기만 하고 적용하지 않으면 로그인도 시키지 않는다
+        // Selecting without applying does not even start a sign-in
         box.setSelectedIndex(1);
         assertTrue(settings.isModified());
         assertTrue(authorization.isEmpty());
-        // 용어 표를 고르기 전에는 적용할 수 없고, 고르기만 해서는 파일이 바뀌지 않는다
+        // Cannot be applied before a table is chosen, and choosing alone does not change the file
         assertThrows(com.intellij.openapi.options.ConfigurationException.class, settings::apply);
         click(panel, "표 선택…");
         assertFalse(authorization.isEmpty());
@@ -327,7 +337,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals("구글 시트", box.getItem().toString());
         assertFalse(settings.isModified());
 
-        // 되돌리기를 취소하면 화면도 지금의 원본을 보여 준다
+        // When going back is cancelled, the page shows the current source too
         TestDialogManager.setTestDialog(message -> com.intellij.openapi.ui.Messages.CANCEL);
         box.setSelectedIndex(0);
         settings.apply();
@@ -342,7 +352,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(SHEET, values);
     }
 
-    public void test확인하지_않은_원본은_연결했을_때만_보여_준다() {
+    public void testShowsUnverifiedSourcesOnlyWhenLinked() {
         var experimental = com.intellij.openapi.util.registry.Registry.get(GlossarySource.EXPERIMENTAL);
         experimental.setValue(false);
         assertEquals(List.of("notion"), GlossarySource.available(null).stream().map(GlossarySource::id).toList());
@@ -351,8 +361,9 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(3, GlossarySource.available(null).size());
     }
 
-    public void test파일에_적힌_원본의_위치가_망가졌으면_알린다() throws Exception {
-        for (String broken : List.of("google-sheet SHEET", "google-sheet SHEET/", "google-sheet SHEET/99999999999", "confluence team.atlassian.net",
+    public void testReportsABrokenSourceLocationInTheFile() throws Exception {
+        for (String broken : List.of("google-sheet SHEET", "google-sheet SHEET/", "google-sheet SHEET/99999999999",
+                "confluence team.atlassian.net",
                 "confluence evil.com/123/n1", "confluence team.atlassian.net/123", "notion abc", "notion a/b/c")) {
             String[] parts = broken.split(" ");
             assertThrows(IOException.class, () -> new SourceLink(parts[0], parts[1], "0").source());
@@ -364,7 +375,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         }
     }
 
-    public void test경로만_바꾸면_그_파일의_원본을_보여_준다() throws Exception {
+    public void testChangingOnlyThePathShowsTheSourceOfThatFile() throws Exception {
         VirtualFile file = connected();
         myFixture.addFileToProject("docs/other.md", VfsUtilCore.loadText(file));
         service().disconnect();
@@ -375,7 +386,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         settings.reset();
         assertEquals("프로젝트 파일", box.getItem().toString());
         try {
-            // 임시 파일 시스템에서는 상대 경로를 쓴다
+            // The temporary file system uses relative paths
             com.intellij.util.ui.UIUtil.findComponentOfType(panel, com.intellij.ui.components.JBTextField.class).setText("docs/other.md");
             settings.apply();
             assertEquals("구글 시트", box.getItem().toString());
@@ -387,7 +398,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         }
     }
 
-    public void test원본의_위치가_망가져도_설정을_열_수_있다() {
+    public void testSettingsOpenWithABrokenSourceLocation() {
         for (String source : List.of("google-sheet location=broken", "confluence location=broken", "notion location=/")) {
             VirtualFile file = myFixture.addFileToProject("glossary.md",
                     "<!-- ubiquitous-language source=" + source + " hash=0 -->\n\n" + FILE).getVirtualFile();
@@ -411,8 +422,8 @@ public class SheetSyncTest extends BasePlatformTestCase {
         }
     }
 
-    /** 원본을 새로 만들 때 공통 코드를 고치지 않아도 되는지 확인한다. */
-    public void test다른_원본도_등록만_하면_쓸_수_있다() throws Exception {
+    /** Checks that a new source needs no change in shared code. */
+    public void testAnotherSourceOnlyNeedsToBeRegistered() throws Exception {
         List<List<String>> rows = new ArrayList<>(List.of(List.of("Term", "Code"), List.of("Member", "Member")));
         GlossarySource memory = new GlossarySource() {
             public String id() { return "memory"; }
@@ -434,13 +445,13 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(List.of("Course", "Course"), rows.getLast());
         assertEquals(2, service().terms().size());
         com.intellij.openapi.util.Disposer.dispose(registered);
-        // 등록되지 않은 원본이면 사본을 고치지 않는다
+        // Does not edit the copy when the source is not registered
         com.intellij.testFramework.ExtensionTestUtil.maskExtensions(GlossarySource.EP, List.of(), getTestRootDisposable());
         assertThrows(IOException.class, () -> service().add(List.of(new Term("Coupon", "", ""))));
         assertEquals(2, service().terms().size());
     }
 
-    public void test파일을_직접_고쳤으면_물어보고_바꾼다() throws Exception {
+    public void testAsksBeforeReplacingDirectEditsOfTheFile() throws Exception {
         VirtualFile file = connected();
         String edited = VfsUtilCore.loadText(file).replace("| Course |", "| Lesson |");
         write(file, edited);
@@ -454,7 +465,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         TestDialogManager.setTestDialog(TestDialog.OK);
         sync();
         assertEquals("Course", service().terms().getLast().code());
-        // 칸 너비만 맞춘 것은 고친 것이 아니다
+        // Aligning cell widths does not count as an edit
         write(file, VfsUtilCore.loadText(file).replace("| 강의 | Course |", "| 강의   | Course   |").replace("| --- |", "|------|"));
         assertFalse(service().copyEdited());
     }
@@ -465,7 +476,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().saveAllDocuments();
     }
 
-    /** 메모리에 있는 표를 원본으로 등록한다. */
+    /** Registers a table in memory as a source. */
     private GlossarySource memory(List<List<String>> rows) {
         GlossarySource memory = new GlossarySource() {
             public String id() { return "memory"; }
@@ -478,7 +489,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
             public String connect(com.intellij.openapi.project.Project project, String wanted) { return "a"; }
             public Table read(String location) { return () -> List.copyOf(rows); }
             public void write(String location, Table before, TableChange change) throws IOException {
-                if (writeStatus != 200) throw new IOException("저장 실패");
+                if (writeStatus != 200) throw new IOException("save failed");
                 assertEquals(List.of(), change.cells());
                 List<String> header = new ArrayList<>(rows.getFirst());
                 header.addAll(change.newColumns());
@@ -495,9 +506,10 @@ public class SheetSyncTest extends BasePlatformTestCase {
         return memory;
     }
 
-    private static final String LOCAL = "| 용어 | 코드 | 설명 | 담당 |\n|---|---|---|---|\n| 회원 | User | | |\n| 강의 | Course | 배우는 것 | 김 |\n| 쿠폰 | Coupon | | |\n";
+    private static final String LOCAL =
+            "| 용어 | 코드 | 설명 | 담당 |\n|---|---|---|---|\n| 회원 | User | | |\n| 강의 | Course | 배우는 것 | 김 |\n| 쿠폰 | Coupon | | |\n";
 
-    public void test없어질_내용이_있으면_연결하기_전에_묻는다() throws Exception {
+    public void testAsksBeforeLinkingWhenContentWouldDisappear() throws Exception {
         List<List<String>> rows = new ArrayList<>(List.of(List.of("용어", "코드"), List.of("회원", "Member"), List.of("쿠폰", "Coupon")));
         GlossarySource memory = memory(rows);
         VirtualFile file = myFixture.addFileToProject("glossary.md", LOCAL).getVirtualFile();
@@ -512,7 +524,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(LOCAL, VfsUtilCore.loadText(file));
         assertEquals(3, rows.size());
 
-        // 저장하지 못하면 연결하지 않는다
+        // Does not link when saving fails
         ConnectDialog.answerForTest(message -> ConnectDialog.Answer.UPLOAD);
         writeStatus = 500;
         List<String> errors = new ArrayList<>();
@@ -521,23 +533,23 @@ public class SheetSyncTest extends BasePlatformTestCase {
             return com.intellij.openapi.ui.Messages.OK;
         });
         SourceSync.connect(getProject(), memory);
-        assertEquals(List.of("저장 실패"), errors);
+        assertEquals(List.of("save failed"), errors);
         assertNull(service().link());
         assertEquals(LOCAL, VfsUtilCore.loadText(file));
 
-        // 파일에만 있는 용어만 올리고, 내용이 다른 용어는 원본을 따른다
+        // Uploads only terms that exist only in the file; terms that differ follow the source
         writeStatus = 200;
         SourceSync.connect(getProject(), memory);
         assertEquals(List.of(List.of("용어", "코드", "설명", "담당"), List.of("회원", "Member", "", ""), List.of("쿠폰", "Coupon", "", ""),
                 List.of("강의", "Course", "배우는 것", "김")), rows);
         assertEquals("a", service().link().location());
         assertEquals(List.of("Member", "Coupon", "Course"), service().terms().stream().map(Term::code).toList());
-        // 파일과 원본이 같으면 묻지 않는다
+        // Does not ask when the file and the source are equal
         ConnectDialog.answerForTest(message -> { throw new AssertionError(message); });
         SourceSync.connect(getProject(), memory);
     }
 
-    public void test올리지_않고_연결한다() throws Exception {
+    public void testLinksWithoutUploading() throws Exception {
         List<List<String>> rows = new ArrayList<>(List.of(List.of("용어", "코드"), List.of("회원", "Member")));
         GlossarySource memory = memory(rows);
         myFixture.addFileToProject("glossary.md", LOCAL);
@@ -547,14 +559,14 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(List.of("Member"), service().terms().stream().map(Term::code).toList());
     }
 
-    public void test묻는_동안_원본이_바뀌면_다시_묻는다() throws Exception {
+    public void testAsksAgainWhenTheSourceChangesDuringTheQuestion() throws Exception {
         List<List<String>> rows = new ArrayList<>(List.of(List.of("용어", "코드"), List.of("회원", "User"), List.of("쿠폰", "Coupon")));
         GlossarySource memory = memory(rows);
         myFixture.addFileToProject("glossary.md", LOCAL);
         List<String> messages = new ArrayList<>();
         ConnectDialog.answerForTest(message -> {
             messages.add(message);
-            // 다른 사람이 같은 용어를 다른 코드 이름으로 먼저 더했다
+            // Someone else added the same term first, with another code name
             if (messages.size() == 1) rows.add(List.of("강의", "Lecture"));
             return messages.size() == 1 ? ConnectDialog.Answer.UPLOAD : ConnectDialog.Answer.CANCEL;
         });
@@ -565,7 +577,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(4, rows.size());
     }
 
-    public void test머리글만_있는_원본에도_올린다() throws Exception {
+    public void testUploadsToASourceWithOnlyAHeader() throws Exception {
         List<List<String>> rows = new ArrayList<>(List.of(List.of("용어", "코드", "설명", "담당")));
         GlossarySource memory = memory(rows);
         myFixture.addFileToProject("glossary.md", LOCAL);
@@ -575,7 +587,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(3, service().terms().size());
     }
 
-    public void test시트를_잘못_고치면_사본을_지킨다() throws Exception {
+    public void testKeepsTheCopyWhenTheSheetIsBroken() throws Exception {
         VirtualFile file = connected();
         String before = VfsUtilCore.loadText(file);
         for (String broken : List.of("[]", "[[\"용어\",\"코드\"]]", "[[\"가\",\"나\"],[\"회원\",\"Member\"]]")) {
@@ -589,9 +601,9 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertEquals(before, VfsUtilCore.loadText(file));
     }
 
-    public void test로그인이_만료되면_다시_고르게_한다() throws Exception {
+    public void testChoosesAgainWhenTheLoginExpires() throws Exception {
         connected();
-        // 저장된 로그인으로 새 토큰을 받는다
+        // Gets a new token with the stored login
         GoogleClient.getInstance().replaceForTest(endpoints(), this::browse);
         authorization = Map.of();
         values = SHEET.replace("Course", "Lecture");
@@ -604,19 +616,19 @@ public class SheetSyncTest extends BasePlatformTestCase {
         values = SHEET;
         SourceSync.sync(getProject(), false);
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
-        assertTrue("자동으로 가져올 때는 브라우저를 열지 않는다", authorization.isEmpty());
+        assertTrue("automatic fetching must not open the browser", authorization.isEmpty());
         sync();
         assertEquals("SHEET_1", authorization.get("file_ids"));
         assertEquals("Course", service().terms().getLast().code());
     }
 
-    public void test권한이_없는_시트는_다시_고르게_한다() throws Exception {
+    public void testChoosesAgainWhenTheSheetHasNoAccess() throws Exception {
         VirtualFile file = connected();
         String before = VfsUtilCore.loadText(file);
         authorization = Map.of();
         sheetStatus = 404;
         redirectExtra = "&error=access_denied";
-        // 다시 고르지 않고 취소하면 오류를 알리고 사본은 그대로 둔다
+        // If the user cancels instead of choosing again, reports the error and keeps the copy
         TestDialogManager.setTestDialog(TestDialog.OK);
         sync();
         assertEquals("SHEET_1", authorization.get("file_ids"));
@@ -628,7 +640,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         return new GoogleClient.Endpoints(url + "/auth", url + "/token", url + "/sheets");
     }
 
-    public void test브라우저에서_취소하면_오류로_끝난다() throws Exception {
+    public void testCancellingInTheBrowserEndsWithAnError() throws Exception {
         redirectExtra = "&error=access_denied";
         var result = com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread(
                 () -> GoogleClient.getInstance().pick(null, new EmptyProgressIndicator()));
@@ -641,27 +653,27 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertFalse(GoogleClient.getInstance().signedIn());
     }
 
-    public void test플러그인에_든_앱으로_로그인한다() throws Exception {
+    public void testSignsInWithTheBundledApp() throws Exception {
         GoogleClient google = GoogleClient.getInstance();
         connected();
         assertEquals("client", authorization.get("client_id"));
         assertTrue(google.signedIn());
 
-        // 다른 앱으로 받은 로그인은 쓰지 않는다
+        // A login received by another app is not used
         google.bundleForTest(new GoogleClient.App("other", "비밀"));
         assertFalse(google.signedIn());
         sync();
         assertEquals("other", authorization.get("client_id"));
         assertTrue(google.signedIn());
 
-        // 로그아웃해도 연결과 사본은 남는다
+        // The link and the copy stay after signing out
         new GoogleSheetSource().signOut("");
         assertFalse(google.signedIn());
         assertNotNull(service().link());
         assertEquals("Course", service().terms().getLast().code());
     }
 
-    public void test구글_앱이_없는_빌드에서는_이유를_알린다() {
+    public void testExplainsABuildWithoutTheGoogleApp() {
         GoogleClient.getInstance().bundleForTest(null);
         assertFalse(GoogleClient.getInstance().signedIn());
         List<String> messages = new ArrayList<>();
@@ -675,7 +687,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertTrue(authorization.isEmpty());
     }
 
-    public void test시트를_고르지_않고_로그인만_한다() throws Exception {
+    public void testSignsInWithoutChoosingASheet() throws Exception {
         GoogleClient google = GoogleClient.getInstance();
         redirectExtra = "&code=C";
         new GoogleSheetSource().signIn(new javax.swing.JPanel());
@@ -683,7 +695,7 @@ public class SheetSyncTest extends BasePlatformTestCase {
         assertFalse(authorization.containsKey("trigger_onepick"));
         assertEquals("https://www.googleapis.com/auth/drive.file", authorization.get("scope"));
 
-        // 연결할 때는 시트를 골라야 한다
+        // Linking requires choosing a sheet
         redirectExtra = "";
         connected();
         assertEquals("true", authorization.get("trigger_onepick"));
@@ -708,7 +720,8 @@ public class SheetSyncTest extends BasePlatformTestCase {
 
     private static String challenge(String verifier) {
         try {
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

@@ -12,7 +12,7 @@ import static org.junit.Assert.assertTrue;
 public class SuggestionSynonymTest {
 
     @Test
-    public void 동사만_다른_이름은_같은_이름으로_본다() {
+    public void namesDifferingOnlyInTheVerbAreEqual() {
         assertEquals(Suggestion.withoutSynonym("calculateMarginRate"), Suggestion.withoutSynonym("computeMarginRate"));
         assertEquals(Suggestion.withoutSynonym("delete_coupon"), Suggestion.withoutSynonym("remove_coupon"));
         assertNotEquals(Suggestion.withoutSynonym("findMember"), Suggestion.withoutSynonym("getMember"));
@@ -22,7 +22,7 @@ public class SuggestionSynonymTest {
     }
 
     @Test
-    public void 이름과_코드_이름이_겹치는_부분을_찾는다() {
+    public void findsTheSharedPartOfANameAndACodeName() {
         assertEquals("MarginRate", NameTerms.common("calculateMarginRate", "ProfitMarginRate"));
         assertEquals("ProfitMargin", NameTerms.common("calculate_profit_margin", "ProfitMarginRate"));
         assertEquals("", NameTerms.common("applyDiscount", "Coupon"));

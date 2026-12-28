@@ -42,23 +42,29 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** 용어가 코드의 이름에 쓰인 곳을 찾는다. AI를 쓰지 않는다. */
+/** Finds where terms are used in names in the code, without AI. */
 public final class TermUsages {
 
     private static final Pattern IDENTIFIER = Pattern.compile("[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*");
-    /** 주석에만 나오는 말은 이름에 쓴 것이 아니다. 문자열 안의 //는 주석이 아니므로 문자열을 먼저 읽고 넘어간다. */
+    /**
+     * A word that appears only in comments is not used in a name. A // inside a string is not a comment, so strings are
+     * matched first and skipped.
+     */
     private static final String STRING = "(\"(?:[^\"\\\\\\n]|\\\\.)*+\"|'(?:[^'\\\\\\n]|\\\\.)*+')|", BLOCK = "/\\*(?s:.*?)\\*/|";
     private static final Pattern COMMENT = Pattern.compile(STRING + BLOCK + "//[^\\n]*");
-    /** 언어마다 주석을 시작하는 기호가 다르다. Python의 //는 나눗셈이고, PHP의 #[은 속성이다. */
+    /** Comment markers differ by language. In Python // is division, and in PHP #[ is an attribute. */
     private static final Map<String, Pattern> COMMENTS = Map.of(
             "py", Pattern.compile(STRING + "#[^\\n]*"),
             "rb", Pattern.compile(STRING + "#[^\\n]*"),
             "sql", Pattern.compile(STRING + BLOCK + "--[^\\n]*"),
             "php", Pattern.compile(STRING + BLOCK + "//[^\\n]*|#(?!\\[)[^\\n]*"));
-    /** 코드 이름이 Class나 Package인 용어를 예약어에서 찾지 않는다. */
-    private static final Set<String> KEYWORDS = Set.of("abstract", "break", "case", "class", "const", "continue", "default", "do", "else", "enum",
-            "extends", "final", "for", "function", "goto", "if", "implements", "import", "in", "interface", "module", "namespace", "new", "object",
-            "package", "private", "protected", "public", "record", "return", "static", "struct", "super", "switch", "this", "throw", "try", "type",
+    /** Keeps terms with the code name Class or Package from being found in keywords. */
+    private static final Set<String> KEYWORDS = Set.of("abstract", "break", "case", "class", "const", "continue", "default", "do",
+            "else", "enum",
+            "extends", "final", "for", "function", "goto", "if", "implements", "import", "in", "interface", "module", "namespace", "new",
+            "object",
+            "package", "private", "protected", "public", "record", "return", "static", "struct", "super", "switch", "this", "throw",
+            "try", "type",
             "using", "val", "var", "void", "while");
     private static final Pattern TYPE_BEFORE = Pattern.compile("(?s).*\\b(?:class|record|struct|object|interface|enum|trait)\\s+$");
     private static final Pattern PARAMETERS = Pattern.compile("(?s)\\s*(?:<[^(]*>)?\\s*\\(.*");
@@ -66,7 +72,7 @@ public final class TermUsages {
     private TermUsages() {
     }
 
-    /** 고른 용어를 이름에 쓴 선언을 IDE의 찾기 창에 보여 준다. */
+    /** Shows the declarations whose names use the selected terms in the IDE's Find window. */
     public static void show(Project project, List<Term> terms) {
         String title = terms.stream().map(Term::word).limit(3).collect(Collectors.joining(", ")) + (terms.size() > 3 ? " …" : "");
         new Task.Backgroundable(project, Texts.get("usage.searching", title), true) {
@@ -95,7 +101,7 @@ public final class TermUsages {
         }.queue();
     }
 
-    /** 코드 어디에도 나오지 않는 용어를 백그라운드에서 찾아 EDT에서 돌려준다. */
+    /** Finds terms that appear nowhere in the code in the background, and returns them on the EDT. */
     public static void unused(Project project, Consumer<List<Term>> done, Runnable canceled) {
         new Task.Backgroundable(project, Texts.get("usage.scanning"), true) {
             private List<Term> unused;
@@ -130,17 +136,20 @@ public final class TermUsages {
         Set<Term> used = new HashSet<>();
         ProjectFiles.readCode(project, (file, text) -> {
             Matcher matcher = IDENTIFIER.matcher(withoutComments(text, file.getExtension()));
-            while (matcher.find()) if (seen.add(matcher.group()) && !KEYWORDS.contains(matcher.group())) used.addAll(names.in(matcher.group()));
+            while (matcher.find()) if (seen.add(matcher.group()) && !KEYWORDS.contains(matcher.group()))
+                used.addAll(names.in(matcher.group()));
         });
         return terms.stream().filter(term -> !used.contains(term)).toList();
     }
 
-    /** 선언의 이름 부분을 돌려준다. 매개변수와 지역 변수는 너무 많아 뺀다. */
+    /**
+     * Returns the name part of declarations. Parameters and local variables are left out because there are too many.
+     */
     static List<SmartPsiElementPointer<PsiElement>> find(Project project, List<Term> terms) {
         NameTerms names = GlossaryService.getInstance(project).glossary().inNames();
         Map<String, Boolean> known = new HashMap<>();
         Set<Term> wanted = Set.copyOf(terms);
-        // 구문 분석은 느리므로 용어가 나오는 파일만 분석한다
+        // Parsing is slow, so only files containing the term are parsed
         List<VirtualFile> files = new ArrayList<>();
         ProjectFiles.readCode(project, (file, text) -> {
             Matcher matcher = IDENTIFIER.matcher(text);
@@ -159,7 +168,7 @@ public final class TermUsages {
                 if (psi == null) return;
                 for (PsiNameIdentifierOwner owner : SyntaxTraverser.psiTraverser(psi).filter(PsiNameIdentifierOwner.class)) {
                     PsiElement name = owner.getNameIdentifier();
-                    // 생성자는 클래스와 이름이 같아 두 번 나온다
+                    // A constructor has the same name as its class and would appear twice
                     if (name == null || name.getTextLength() == 0 || !contains(names, name.getText(), wanted)) continue;
                     PsiNameIdentifierOwner parent = PsiTreeUtil.getParentOfType(owner, PsiNameIdentifierOwner.class);
                     if (parent != null && (isFunction(parent) || isFunction(owner) && name.getText().equals(parent.getName()))) continue;
@@ -174,7 +183,10 @@ public final class TermUsages {
         return names.in(name).stream().anyMatch(wanted::contains);
     }
 
-    /** 이름 바로 뒤에 괄호가 있으면 함수다. record와 Kotlin의 class도 괄호가 있지만 그 안의 이름은 필드다. */
+    /**
+     * A parenthesis right after the name means a function. Records and Kotlin classes have one too, but the names
+     * inside are fields.
+     */
     private static boolean isFunction(PsiNameIdentifierOwner owner) {
         PsiElement name = owner.getNameIdentifier();
         if (name == null) return false;
@@ -185,6 +197,7 @@ public final class TermUsages {
     }
 
     static String withoutComments(String text, String extension) {
-        return COMMENTS.getOrDefault(extension.toLowerCase(Locale.ROOT), COMMENT).matcher(text).replaceAll(match -> match.group(1) == null ? " " : Matcher.quoteReplacement(match.group(1)));
+        return COMMENTS.getOrDefault(extension.toLowerCase(Locale.ROOT), COMMENT).matcher(text)
+                .replaceAll(match -> match.group(1) == null ? " " : Matcher.quoteReplacement(match.group(1)));
     }
 }

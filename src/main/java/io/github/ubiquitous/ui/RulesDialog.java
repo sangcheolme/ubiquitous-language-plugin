@@ -13,7 +13,7 @@ import javax.swing.JComponent;
 import javax.swing.JPanel;
 import java.awt.BorderLayout;
 
-/** 팀의 이름 규칙을 한 줄에 하나씩 적는다. */
+/** The team's naming rules, one per line. */
 final class RulesDialog extends DialogWrapper {
 
     private final String before;
@@ -44,7 +44,7 @@ final class RulesDialog extends DialogWrapper {
         return area;
     }
 
-    /** 저장할 때 붙는 목록 표시까지 세어야 보낼 때 잘리지 않는다. */
+    /** List marks added when saving must be counted too, or the rules would be cut when sent. */
     @Override
     protected ValidationInfo doValidate() {
         int length = NamingRules.toList(area.getText()).length();

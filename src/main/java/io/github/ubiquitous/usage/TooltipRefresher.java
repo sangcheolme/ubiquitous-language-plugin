@@ -10,7 +10,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
-/** 사전이 바뀌면 열려 있는 코드의 용어 설명도 새로 만든다. */
+/** Updates the term descriptions in open code when the glossary changes. */
 public final class TooltipRefresher implements BulkFileListener {
 
     private final Project project;
@@ -24,7 +24,7 @@ public final class TooltipRefresher implements BulkFileListener {
         if (events.stream().noneMatch(event -> event.getPath().endsWith(".md"))) return;
         ApplicationManager.getApplication().invokeLater(() -> {
             var file = GlossaryService.getInstance(project).findFile();
-            // 사전이 지워졌으면 file이 null이고, 이때도 설명을 없애야 한다
+            // When the glossary was deleted the file is null, and the descriptions must go then too
             if (file == null || events.stream().anyMatch(event -> event.getPath().equals(file.getPath()))) {
                 DaemonCodeAnalyzer.getInstance(project).restart("glossary changed");
             }

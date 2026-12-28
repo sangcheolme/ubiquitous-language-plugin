@@ -10,12 +10,14 @@ import com.intellij.util.concurrency.AppExecutorUtil;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
-/** 다음 이름 추천에 쓸 claude 프로세스를 IDE 전체에서 하나만 켜 둔다. 입력을 보내기 전에는 사용량을 쓰지 않는다. */
+/**
+ * Keeps one claude process ready for the next name suggestion, for the whole IDE. It uses no quota until input is sent.
+ */
 @Service(Service.Level.APP)
 public final class ClaudeStandby implements Disposable {
 
     private static final Logger LOG = Logger.getInstance(ClaudeStandby.class);
-    /** 대기 중에도 메모리를 240MB쯤 쓰므로 오래 쓰지 않으면 끈다. */
+    /** A waiting process takes about 240 MB of memory, so it is stopped after a long idle time. */
     private static final int IDLE_MINUTES = 30;
 
     private ClaudeSession session;
@@ -27,7 +29,7 @@ public final class ClaudeStandby implements Disposable {
         return ApplicationManager.getApplication().getService(ClaudeStandby.class);
     }
 
-    /** 켜 둔 프로세스를 꺼내 준다. 없거나 설정이 바뀌었으면 null이다. */
+    /** Takes the waiting process, or returns null when there is none or the settings have changed. */
     synchronized ClaudeSession take(ClaudeSession.Spec wanted) {
         ClaudeSession taken = session != null && session.isAlive() && wanted.equals(spec) ? session : null;
         if (taken == null) stop();
@@ -44,8 +46,8 @@ public final class ClaudeStandby implements Disposable {
             spec = wanted;
             expiry = AppExecutorUtil.getAppScheduledExecutorService().schedule(this::stop, IDLE_MINUTES, TimeUnit.MINUTES);
         } catch (ExecutionException e) {
-            // 미리 켜 두기는 속도를 위한 것이다. 오류는 실제로 추천을 요청할 때 알린다
-            LOG.info("claude를 미리 켜지 못했다: " + e.getMessage());
+            // Starting early is only for speed. Errors are reported when a suggestion is actually requested
+            LOG.info("Could not start claude in advance: " + e.getMessage());
         }
     }
 

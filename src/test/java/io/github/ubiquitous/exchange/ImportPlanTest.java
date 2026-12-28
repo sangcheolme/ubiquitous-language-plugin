@@ -35,11 +35,11 @@ public class ImportPlanTest extends BasePlatformTestCase {
         return plan.rows().stream().map(ImportPlan.Row::status).toList();
     }
 
-    public void test행마다_할_일을_정한다() {
+    public void testDecidesWhatToDoWithEachRow() {
         List<Term> terms = GlossaryMarkdown.parse(GLOSSARY);
         assertEquals(1, SHEET.header());
         ImportPlan keep = ImportPlan.of(terms, SHEET, MAPPING, false);
-        // 영어의 대소문자만 다르면 고칠 것이 있다고 본다
+        // A difference only in the case of English letters counts as a change
         assertEquals(List.of(Status.KEEP, Status.KEEP, Status.KEEP, Status.ADD, Status.SKIP, Status.SKIP, Status.SKIP), statuses(keep));
         assertTrue(keep.changes().isEmpty());
         ImportPlan overwrite = ImportPlan.of(terms, SHEET, MAPPING, true);
@@ -48,7 +48,7 @@ public class ImportPlanTest extends BasePlatformTestCase {
         assertEquals(List.of(3, 4, 5, 6, 7, 8, 9), overwrite.rows().stream().map(ImportPlan.Row::number).toList());
     }
 
-    public void test고치고_더한_뒤_다시_가져오면_바뀔_것이_없다() throws Exception {
+    public void testImportingAgainChangesNothing() throws Exception {
         var file = myFixture.addFileToProject("glossary.md", GLOSSARY).getVirtualFile();
         GlossaryService service = GlossaryService.getInstance(getProject());
         ImportPlan plan = ImportPlan.of(service.terms(), SHEET, MAPPING, true);
@@ -68,11 +68,11 @@ public class ImportPlanTest extends BasePlatformTestCase {
                 """, com.intellij.openapi.vfs.VfsUtilCore.loadText(file));
         ImportPlan again = ImportPlan.of(service.terms(), SHEET, MAPPING, true);
         assertEquals(0, again.count(Status.ADD) + again.count(Status.CHANGE));
-        // 미리보기 뒤에 파일이 바뀌면 고치지 않는다
+        // Edits nothing if the file changed after the preview
         assertThrows(java.io.IOException.class, () -> service.merge(plan.changes(), plan.newTerms()));
     }
 
-    public void test사전이_없어도_가져온다() throws Exception {
+    public void testImportsWithoutAGlossary() throws Exception {
         GlossaryService service = GlossaryService.getInstance(getProject());
         ImportPlan plan = ImportPlan.of(service.terms(), SHEET, MAPPING, false);
         service.merge(plan.changes(), plan.newTerms());
@@ -80,7 +80,7 @@ public class ImportPlanTest extends BasePlatformTestCase {
         assertEquals("제휴팀", service.terms().get(1).get("담당"));
     }
 
-    public void test만_개를_금방_가져온다() throws Exception {
+    public void testImportsTenThousandTermsQuickly() throws Exception {
         List<List<String>> rows = new ArrayList<>(List.of(List.of("한국어", "영어", "메모")));
         for (int i = 0; i < 10_000; i++) rows.add(List.of("용어" + i, "Term" + i, "메모" + i));
         myFixture.addFileToProject("glossary.md", "| 한국어 | 영어 | 메모 |\n|---|---|---|\n");

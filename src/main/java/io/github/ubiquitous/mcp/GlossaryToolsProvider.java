@@ -25,7 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** IDE의 MCP 서버에 용어 사전 도구를 더한다. MCP 서버 플러그인이 켜져 있을 때만 로드된다. */
+/** Adds glossary tools to the IDE's MCP server. Loaded only when the MCP Server plugin is enabled. */
 public final class GlossaryToolsProvider implements McpToolsProvider {
 
     private static final String CLASS = GlossaryToolsProvider.class.getName();
@@ -37,28 +37,31 @@ public final class GlossaryToolsProvider implements McpToolsProvider {
 
     private static final String TERM_FIELDS = """
             "word":{"type":"string","description":"The term in the language the team uses."},\
-            "code":{"type":"string","description":"Its English name in PascalCase, usable as a class name. For a verb, the verb in lower case."},\
+            "code":{"type":"string","description":"Its English name in PascalCase, usable as a class name. For a verb, the verb in lower \
+            case."},\
             "description":{"type":"string","description":"One sentence in the language of word. Do not guess business rules."},\
-            "type":{"type":"string","description":"The kind of concept, such as entity, attribute, state, action or verb. Reuse the words in brackets from find_glossary_terms."},\
+            "type":{"type":"string","description":"The kind of concept, such as entity, attribute, state, action or verb. Reuse the words \
+            in brackets from find_glossary_terms."},\
             "abbreviation":{"type":"string","description":"The only short form allowed in names, if the team has one."}""";
     private static final String SAVES = """
             The user reviews it in a dialog in the IDE before it is saved, so this waits for them. \
             If the call times out, the review may still be open: call find_glossary_terms before you send the same terms again. \
-            Never edit the glossary file directly: it may be a copy of a Google Sheet, a Confluence page or a Notion database, and this tool saves to the original.""";
+            Never edit the glossary file directly: it may be a copy of a Google Sheet, a Confluence page or a Notion database, \
+            and this tool saves to the original.""";
 
-    /** find_glossary_terms가 받는 값. */
+    /** The input of find_glossary_terms. */
     record Arguments(String text) {
     }
 
     private interface Answer {
-        /** IOException의 메시지는 에이전트에게 오류로 돌려준다. */
+        /** The message of an IOException is returned to the agent as an error. */
         String of(Project project, String json) throws IOException;
     }
 
     private static final List<McpTool> TOOLS = List.of(
             new Tool("find_glossary_terms", Texts.get("mcp.find"), """
-                    Looks up the project's ubiquitous language glossary and the team's naming rules. ALWAYS call this before you name or rename a \
-                    class, method, field, variable, table or API path that stands for a business concept. \
+                    Looks up the project's ubiquitous language glossary and the team's naming rules. ALWAYS call this \
+                    before you name or rename a class, method, field, variable, table or API path that stands for a business concept. \
                     The glossary decides which English word the team uses, and it often differs from a literal translation.""",
                     Texts.get("mcp.find.description"), """
                     {"text":{"type":"string","description":"What the code is about: the user's request, comments, \
@@ -78,7 +81,8 @@ public final class GlossaryToolsProvider implements McpToolsProvider {
             new Tool("update_glossary_term", Texts.get("mcp.update"), """
                     Changes one existing term of the project's ubiquitous language glossary. Use it only when the user asks. \
                     Pass only the fields to change, with their new values. It does not change the code and cannot delete terms. """ + SAVES,
-                    Texts.get("mcp.update.description"), "{\"term\":{\"type\":\"string\",\"description\":\"The current word or code name of the term to change.\"},"
+                    Texts.get("mcp.update.description"),
+                    "{\"term\":{\"type\":\"string\",\"description\":\"The current word or code name of the term to change.\"},"
                     + TERM_FIELDS + "," + PROJECT_PATH + "}",
                     "term", false, (project, json) -> GlossaryEdits.update(project,
                     new Gson().fromJson(json, GlossaryEdits.Update.class), AgentChangeDialog::ask)));
@@ -98,7 +102,7 @@ public final class GlossaryToolsProvider implements McpToolsProvider {
                     null, new ToolAnnotations(title, readOnly, !readOnly, readOnly, !readOnly)), answer);
         }
 
-        /** 원본을 읽고 사용자의 승인을 기다릴 수 있으므로, 기다려도 되는 스레드에서 실행한다. */
+        /** This may read the source and wait for approval, so it runs on a thread that is allowed to block. */
         @Override
         public Object call(@NotNull JsonObject json, @NotNull Continuation<? super McpToolCallResult> continuation) {
             Project project = McpCallInfoKt.getProject(continuation.getContext());

@@ -13,6 +13,7 @@ import com.intellij.ui.content.ContentFactory;
 import io.github.ubiquitous.settings.AiSettings;
 import org.jetbrains.annotations.NotNull;
 
+/** Creates the glossary tool window and keeps its text in the language chosen in the settings. */
 public final class GlossaryToolWindowFactory implements ToolWindowFactory, DumbAware {
 
     @Override
@@ -22,7 +23,9 @@ public final class GlossaryToolWindowFactory implements ToolWindowFactory, DumbA
                 .subscribe(AiSettings.LANGUAGE, () -> title(toolWindow));
     }
 
-    /** plugin.xml의 제목은 IDE 언어만 따르므로, 설정에서 고른 언어로 다시 적는다. */
+    /**
+     * The title in plugin.xml follows only the IDE language, so it is set again in the language chosen in the settings.
+     */
     private static void title(ToolWindow toolWindow) {
         toolWindow.setStripeTitle(Texts.get("toolwindow.stripe.UbiquitousLanguage"));
         toolWindow.setTitle(Texts.get("toolwindow.stripe.UbiquitousLanguage"));
@@ -31,7 +34,8 @@ public final class GlossaryToolWindowFactory implements ToolWindowFactory, DumbA
     @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
         fill(project, toolWindow);
-        // 버튼과 탭의 문구는 만들 때 정해지므로 언어를 바꾸면 창을 새로 만든다
+        // The text of buttons and tabs is fixed when they are created, so changing the language creates the window
+        // again
         ApplicationManager.getApplication().getMessageBus().connect(toolWindow.getDisposable()).subscribe(AiSettings.LANGUAGE, () -> {
             Content old = toolWindow.getContentManager().getContent(0);
             if (old != null && old.getComponent() instanceof GlossaryPanel panel && !panel.canClose()) return;

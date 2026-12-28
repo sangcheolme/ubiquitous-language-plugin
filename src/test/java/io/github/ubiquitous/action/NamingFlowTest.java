@@ -41,7 +41,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                 NamingTarget.findElement(myFixture.getEditor()), intent);
     }
 
-    public void test메서드와_사용처를_함께_바꾼다() {
+    public void testRenamesAMethodAndItsUsages() {
         myFixture.configureByText("A.java", "class A { void do<caret>It() {} void b() { doIt(); } }");
         NamingTarget target = target("");
         assertEquals("doIt", target.request().currentName());
@@ -53,20 +53,20 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         myFixture.checkResult("class A { void enroll() {} void b() { enroll(); } }");
     }
 
-    public void test사용처에서_실행해도_선언을_바꾼다() {
+    public void testRenamesTheDeclarationFromAUsage() {
         myFixture.configureByText("A.java", "class A { void doIt() {} void b() { do<caret>It(); } }");
         assertTrue(target("").apply("enroll"));
         myFixture.checkResult("class A { void enroll() {} void b() { enroll(); } }");
     }
 
-    public void test선택한_설명을_이름으로_바꾼다() {
+    public void testReplacesASelectedDescriptionWithAName() {
         myFixture.configureByText("A.java", "class A { void <selection>회원이 강의를 신청</selection>() {} }");
         assertNull(NamingTarget.findElement(myFixture.getEditor()));
         assertTrue(target("회원이 강의를 신청").apply("enroll"));
         myFixture.checkResult("class A { void enroll() {} }");
     }
 
-    public void test사전을_찾아_읽고_추가한다() throws Exception {
+    public void testFindsReadsAndAddsToTheGlossary() throws Exception {
         var file = myFixture.addFileToProject("docs/glossary.md", GLOSSARY).getVirtualFile();
         GlossaryService service = GlossaryService.getInstance(getProject());
         assertEquals(3, service.terms().size());
@@ -75,7 +75,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(VfsUtilCore.loadText(file).contains("| 쿠폰 | Coupon | 할인권 |"));
     }
 
-    public void test용어를_고치고_지우고_열을_더한다() throws Exception {
+    public void testEditsAndDeletesTermsAndAddsColumns() throws Exception {
         myFixture.addFileToProject("glossary.md", GLOSSARY);
         GlossaryService service = GlossaryService.getInstance(getProject());
         service.addColumn("담당 팀");
@@ -83,13 +83,13 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         service.update(old, "담당 팀", "회원팀");
         assertEquals("회원팀", service.terms().getFirst().get("담당 팀"));
         assertEquals(List.of("한국어", "영어", "설명", "담당 팀"), service.columns().stream().map(service::title).toList());
-        // 창에 보이던 내용이 파일과 다르면 엉뚱한 행을 고치지 않는다
+        // If the window shows something other than the file, no wrong row is edited
         assertThrows(java.io.IOException.class, () -> service.delete(List.of(old)));
         service.delete(service.terms().subList(0, 2));
         assertEquals(List.of("수강"), service.terms().stream().map(Term::word).toList());
     }
 
-    public void test사전이_없으면_새로_만든다() throws Exception {
+    public void testCreatesAGlossaryWhenThereIsNone() throws Exception {
         GlossaryService service = GlossaryService.getInstance(getProject());
         assertNull(service.findFile());
         service.add(List.of(new Term("쿠폰", "Coupon", "할인권")));
@@ -97,7 +97,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(1, service.terms().size());
     }
 
-    public void test설정한_경로를_쓰고_없으면_폴더까지_만든다() throws Exception {
+    public void testUsesTheConfiguredPathAndCreatesItsFolders() throws Exception {
         GlossaryService service = GlossaryService.getInstance(getProject());
         myFixture.addFileToProject("용어집.md", GLOSSARY);
         assertNull(service.findFile());
@@ -118,7 +118,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         }
     }
 
-    public void testClaude_응답을_읽는다() throws Exception {
+    public void testReadsAClaudeResponse() throws Exception {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CLAUDE;
         settings.claudePath = script("""
@@ -135,7 +135,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertFalse(names.detailed());
         assertEquals(1, names.suggestion().names().size());
         assertEquals(List.of("수강"), details(names).names().getFirst().terms());
-        // 대화가 끝났으면 사전과 코드부터 다시 보내 묻는다
+        // If the conversation has ended, asks again with the glossary and the code
         assertEquals(List.of("수강"), details(names).names().getFirst().terms());
         settings.claudePath = script("read -r line; echo '{\"type\":\"result\",\"is_error\":true,\"result\":\"Please run /login\"}'");
         assertError("Please run /login");
@@ -143,7 +143,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertError("boom");
     }
 
-    public void testCodex_응답을_읽는다() throws Exception {
+    public void testReadsACodexResponse() throws Exception {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CODEX;
         settings.codexPath = script("""
@@ -160,19 +160,19 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals("enroll", names.suggestion().names().getFirst().name());
     }
 
-    public void test끝난_대기_프로세스는_새로_켜서_다시_시도한다() throws Exception {
+    public void testRetriesWithANewProcessWhenTheWaitingOneHasEnded() throws Exception {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CLAUDE;
         Path used = Files.createTempFile("standby", ".txt");
         Files.delete(used);
-        // 처음 켠 프로세스는 입력을 받자마자 답 없이 끝난다
+        // The first process ends without an answer as soon as it gets input
         settings.claudePath = script("""
                 if mkdir '%s' 2>/dev/null; then read -r line; exit 0; fi
                 read -r line
                 echo '{"type":"result","structured_output":{"names":["enroll"]}}'
                 """.formatted(used));
         AiClient.warmUp();
-        assertFalse("동의하기 전에는 켜지 않는다", Files.exists(used));
+        assertFalse("must not start before consent", Files.exists(used));
         settings.agree();
         settings.standby = false;
         AiClient.warmUp();
@@ -184,7 +184,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals("enroll", names().suggestion().names().getFirst().name());
     }
 
-    public void test받은_추천과_사전_후보가_Rename_목록에_나온다() {
+    public void testRenameListShowsReceivedSuggestionsAndGlossaryNames() {
         myFixture.addFileToProject("glossary.md", """
                 | 용어 | 코드 |
                 |---|---|
@@ -196,7 +196,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         var method = myFixture.getFile() instanceof com.intellij.psi.PsiJavaFile file ? file.getClasses()[0].getMethods()[0] : null;
         var names = new java.util.LinkedHashSet<String>();
         com.intellij.refactoring.rename.NameSuggestionProvider.suggestNames(method, method, names);
-        // IDE의 제안을 먼저 두고 그 아래에 더한다
+        // Keeps the IDE's suggestions first and adds ours below
         assertEquals(List.of("customer", "loadParty", "findParty"), List.copyOf(names));
 
         var fieldNames = new java.util.LinkedHashSet<String>();
@@ -205,7 +205,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals("party", fieldNames.getLast());
     }
 
-    public void test인라인_Rename을_열면_후보가_목록에_뜬다() {
+    public void testInlineRenameShowsCandidatesInTheList() {
         TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
         myFixture.addFileToProject("glossary.md", """
                 | 용어 | 코드 |
@@ -219,14 +219,15 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(List.of("loadParty", "findParty"), shown.subList(shown.size() - 2, shown.size()));
     }
 
-    public void testRename_목록에서_우리가_더한_이름만_출처를_표시한다() throws Exception {
+    public void testMarksOnlyOurNamesInTheRenameList() throws Exception {
         TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
         myFixture.addFileToProject("glossary.md", """
                 | 용어 | 코드 |
                 |---|---|
                 | Customer | Party |
                 """);
-        myFixture.configureByText("A.java", "class A { Object find<caret>Customer() { return customer; } String customer; Object b() { return findCustomer(); } }");
+        myFixture.configureByText("A.java",
+                "class A { Object find<caret>Customer() { return customer; } String customer; Object b() { return findCustomer(); } }");
         target("").remember(List.of("loadParty"));
         myFixture.performEditorAction("RenameElement");
         LookupImpl lookup = (LookupImpl) myFixture.getLookup();
@@ -236,14 +237,14 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
             return shown.getItemText() + ":" + shown.getTypeText();
         }).toList();
         assertEquals(List.of("customer:null", "loadParty:AI 추천", "findParty:용어 사전"), marks);
-        // 표시를 붙여도 고르면 사용처까지 바뀐다
+        // Choosing a marked item renames usages too
         lookup.setCurrentItem(lookup.getItems().getLast());
         lookup.finishLookup('\n');
         waitUntil(() -> TemplateManagerImpl.getTemplateState(myFixture.getEditor()) == null);
         myFixture.checkResult("class A { Object findParty() { return customer; } String customer; Object b() { return findParty(); } }");
     }
 
-    public void testRename_목록에_AI_추천이_뒤늦게_채워지고_고르면_바뀐다() throws Exception {
+    public void testAiSuggestionsArriveLateInTheRenameListAndRename() throws Exception {
         LookupImpl lookup = renameWithAi(true);
         assertTrue(lookup.isCalculating());
         waitUntil(() -> !lookup.isCalculating());
@@ -255,7 +256,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         myFixture.checkResult("class A { void enroll() {} void b() { enroll(); } }");
     }
 
-    public void testRename_AI_추천은_켜기_전에는_호출하지_않고_한_번만_묻는다() throws Exception {
+    public void testRenameDoesNotCallTheAiUntilTurnedOnAndAsksOnce() throws Exception {
         List<com.intellij.notification.Notification> asked = new java.util.ArrayList<>();
         getProject().getMessageBus().connect(getTestRootDisposable()).subscribe(com.intellij.notification.Notifications.TOPIC,
                 new com.intellij.notification.Notifications() {
@@ -277,12 +278,12 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                 .actionPerformed(com.intellij.testFramework.TestActionEvent.createTestEvent(), asked.getFirst());
         AiSettings.Data settings = AiSettings.getInstance().getState();
         assertTrue(settings.renameAi && settings.agreed());
-        // 다른 AI로 바꾸면 그곳으로 보내도 되는지 다시 묻는다
+        // Switching to another AI asks again whether code may be sent there
         settings.provider = Provider.CODEX;
         assertFalse(settings.agreed());
     }
 
-    public void test코드를_처음_보내기_전에_묻는다() {
+    public void testAsksBeforeSendingCodeForTheFirstTime() {
         AiSettings.Data settings = AiSettings.getInstance().getState();
         List<String> asked = new java.util.ArrayList<>();
         int[] answer = {com.intellij.openapi.ui.Messages.NO};
@@ -305,39 +306,40 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         }
     }
 
-    public void test설정을_다시_읽어도_동의가_남는다() {
+    public void testConsentRemainsAfterReloadingSettings() {
         AiSettings.Data data = new AiSettings.Data();
         data.provider = Provider.CODEX;
         data.agree();
-        AiSettings.Data copy = com.intellij.util.xmlb.XmlSerializer.deserialize(com.intellij.util.xmlb.XmlSerializer.serialize(data), AiSettings.Data.class);
+        AiSettings.Data copy = com.intellij.util.xmlb.XmlSerializer.deserialize(com.intellij.util.xmlb.XmlSerializer.serialize(data),
+                AiSettings.Data.class);
         assertTrue(copy.agreed());
-        // 0.20 이전에 Rename을 켜 둔 사람에게는 다시 묻지 않는다
+        // Someone who turned on Rename before 0.20 is not asked again
         AiSettings.Data old = new AiSettings.Data();
         old.renameAi = true;
         AiSettings.getInstance().loadState(old);
         assertTrue(AiSettings.getInstance().getState().agreed());
     }
 
-    public void test클래스_Rename에도_AI_추천이_나온다() throws Exception {
+    public void testAiSuggestionsAppearForClassRename() throws Exception {
         assertRenameRecommends("class Mail<caret>Sender { MailSender next; }", "class enroll { enroll next; }");
     }
 
-    public void test필드_Rename에도_AI_추천이_나온다() throws Exception {
+    public void testAiSuggestionsAppearForFieldRename() throws Exception {
         assertRenameRecommends("class A { String ti<caret>tle; String b() { return title; } }",
                 "class A { String enroll; String b() { return enroll; } }");
     }
 
-    public void test파라미터_Rename에도_AI_추천이_나온다() throws Exception {
+    public void testAiSuggestionsAppearForParameterRename() throws Exception {
         assertRenameRecommends("class A { String b(String ti<caret>tle) { return title; } }",
                 "class A { String b(String enroll) { return enroll; } }");
     }
 
-    public void test지역_변수_사용처의_Rename에도_AI_추천이_나온다() throws Exception {
+    public void testAiSuggestionsAppearForLocalVariableUsageRename() throws Exception {
         assertRenameRecommends("class A { String b() { String title = null; return ti<caret>tle; } }",
                 "class A { String b() { String enroll = null; return enroll; } }");
     }
 
-    /** AI 추천이 채워지고, 다시 열면 기다리지 않고 나오며, 고르면 바뀐다. */
+    /** AI suggestions are filled in, appear at once when opened again, and rename when chosen. */
     private void assertRenameRecommends(String before, String after) throws Exception {
         LookupImpl lookup = renameWithAi(true, before);
         waitUntil(() -> !lookup.isCalculating());
@@ -355,7 +357,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     }
 
     private LookupImpl renameWithAi(boolean enabled) throws Exception {
-        // IDE가 제안할 이름이 없는 메서드
+        // A method for which the IDE has no name to suggest
         return renameWithAi(enabled, "class A { void pro<caret>cess() {} void b() { process(); } }");
     }
 
@@ -373,23 +375,23 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         myFixture.configureByText("A.java", code);
         myFixture.performEditorAction("RenameElement");
         LookupImpl lookup = (LookupImpl) myFixture.getLookup();
-        assertNotNull("목록이 열려야 한다", lookup);
+        assertNotNull("the list must open", lookup);
         return lookup;
     }
 
     private static void waitUntil(java.util.function.BooleanSupplier done) {
-        com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("시간 초과", done::getAsBoolean, 10);
+        com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("timed out", done::getAsBoolean, 10);
     }
 
-    public void test필드도_사용처까지_바꾼다() {
+    public void testRenamesAFieldAndItsUsages() {
         myFixture.configureByText("A.java", "class A { int da<caret>ta; int b() { return data; } }");
         assertEquals("field", target("").request().kind());
         assertTrue(target("").apply("price"));
         myFixture.checkResult("class A { int price; int b() { return price; } }");
     }
 
-    /** LIVE_AI=1 일 때만 로그인된 Claude 계정을 실제로 호출한다. */
-    public void test실제_Claude_계정으로_추천받는다() throws Exception {
+    /** Calls the signed-in Claude account for real, only with LIVE_AI=1. */
+    public void testLiveClaudeSuggestsNames() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CLAUDE;
@@ -411,7 +413,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         start = System.nanoTime();
         Suggestion missing = detailsFor(target, coupon);
         long detail = (System.nanoTime() - start) / 1_000_000;
-        // 같은 입력에도 용어 제안을 가끔 빠뜨리므로 세 번까지 묻는다
+        // Even for the same input, term suggestions are sometimes left out, so ask up to three times
         for (int i = 1; i < 3 && missing.newTerms().isEmpty(); i++) missing = detailsFor(target, coupon);
         Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "live-ai.txt"),
                 "names " + fast + "ms " + known + "\ndetails " + detail + "ms " + missing);
@@ -421,8 +423,11 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertFalse(missing.newTerms().isEmpty());
     }
 
-    /** 일본어 사전과 영어 화면에서 이름은 사전을 따르고, 이유는 영어로, 새 용어는 일본어로 받는다. */
-    public void test실제_Claude가_일본어_사전을_지킨다() throws Exception {
+    /**
+     * With a Japanese glossary and the English UI, names follow the glossary, reasons are in English and new terms in
+     * Japanese.
+     */
+    public void testLiveClaudeFollowsAJapaneseGlossary() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CLAUDE;
@@ -443,15 +448,16 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                 }""");
         NamingTarget target = target("");
         AiClient.Names answer = background(() -> AiClient.names(target.request(), glossary, true, METER, new EmptyProgressIndicator()));
-        Suggestion details = background(() -> AiClient.details(target.request(), answer, answer.suggestion().names(), glossary, METER, new EmptyProgressIndicator()));
+        Suggestion details = background(() -> AiClient.details(target.request(), answer, answer.suggestion().names(), glossary, METER,
+                new EmptyProgressIndicator()));
         System.out.println("LIVE-JA " + details);
         assertTrue(details.names().stream().allMatch(name -> name.reason().matches("(?s)[^가-힣]*[a-z]{3}[^가-힣]*")));
         assertEquals(List.of("クーポン"), details.newTerms().stream().map(Suggestion.NewTerm::word).toList());
         assertEquals("Coupon", details.newTerms().getFirst().code());
     }
 
-    /** 정한 동사가 맞는 동작에는 그 동사만 쓰고, 없는 동작에는 억지로 맞추지 않는지 실제로 확인한다. */
-    public void test실제_Claude가_정한_동사를_쓴다() throws Exception {
+    /** Checks for real that an agreed verb is used for actions it fits and not forced onto others. */
+    public void testLiveClaudeUsesAgreedVerbs() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
         AiSettings.getInstance().getState().provider = Provider.CLAUDE;
         Glossary glossary = new Glossary(io.github.ubiquitous.glossary.GlossaryMarkdown.parse("""
@@ -472,7 +478,8 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                 NamingRequest request = com.intellij.openapi.application.ReadAction.computeBlocking(() -> new NamingRequest("method",
                         one[1].replaceAll(".* (\\w+)<caret>(\\w+)\\(.*", "$1$2"), "", "JAVA", "MemberService.java",
                         "class MemberService {\n    " + one[0] + "\n    " + one[1].replace("<caret>", "") + " {}\n}", one[0]));
-                asks.add(() -> AiClient.names(request, glossary, METER, new EmptyProgressIndicator()).suggestion().names().stream().map(Suggestion.Name::name).toList());
+                asks.add(() -> AiClient.names(request, glossary, METER, new EmptyProgressIndicator()).suggestion().names().stream()
+                        .map(Suggestion.Name::name).toList());
             }
             List<List<String>> all = new java.util.ArrayList<>();
             try (var pool = java.util.concurrent.Executors.newFixedThreadPool(3)) {
@@ -490,8 +497,11 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(answers.toString(), answers.get(2).stream().noneMatch(name -> name.startsWith("find") || name.startsWith("change")));
     }
 
-    /** 참이나 거짓을 답하는 메서드를 팀 동사로 억지로 시작하지 않고, 팀이 규칙을 적으면 그대로 따르는지 실제로 확인한다. */
-    public void test실제_Claude가_팀의_이름_규칙을_따른다() throws Exception {
+    /**
+     * Checks for real that methods answering true or false are not forced to start with a team verb, and that rules
+     * written by the team are followed.
+     */
+    public void testLiveClaudeFollowsTeamNamingRules() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
         AiSettings.getInstance().getState().provider = Provider.CLAUDE;
         List<Term> terms = io.github.ubiquitous.glossary.GlossaryMarkdown.parse("""
@@ -508,7 +518,8 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         Glossary plain = new Glossary(terms), ruled = new Glossary(terms, "- 참이나 거짓을 답하는 메서드는 check로 시작한다\n- API 응답 클래스는 Response로 끝낸다");
         List<java.util.concurrent.Callable<List<String>>> asks = new java.util.ArrayList<>();
         for (int i = 0; i < 3; i++) for (Object[] one : new Object[][]{{check, plain}, {check, ruled}, {response, ruled}}) {
-            asks.add(() -> AiClient.names((NamingRequest) one[0], (Glossary) one[1], METER, new EmptyProgressIndicator()).suggestion().names().stream().map(Suggestion.Name::name).toList());
+            asks.add(() -> AiClient.names((NamingRequest) one[0], (Glossary) one[1], METER, new EmptyProgressIndicator()).suggestion()
+                    .names().stream().map(Suggestion.Name::name).toList());
         }
         List<List<String>> answers = background(() -> {
             List<List<String>> all = new java.util.ArrayList<>();
@@ -525,8 +536,8 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         }
     }
 
-    /** 용어가 만 개일 때 관련 용어만 보내고도 사전을 지키는지 실제로 확인한다. */
-    public void test실제_Claude_계정으로_큰_사전을_쓴다() throws Exception {
+    /** Checks for real that the glossary is followed with ten thousand terms when only related ones are sent. */
+    public void testLiveClaudeWorksWithALargeGlossary() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
         AiSettings.getInstance().getState().provider = Provider.CLAUDE;
         AiSettings.getInstance().getState().agree();
@@ -587,7 +598,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
             assertTrue(e.getMessage(), e.getMessage().contains(message));
             return;
         }
-        fail("오류가 나야 한다");
+        fail("an error was expected");
     }
 
     private String script(String body) throws Exception {
@@ -601,7 +612,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
     @Override
     protected void tearDown() throws Exception {
         AiSettings.getInstance().loadState(new AiSettings.Data());
-        // 테스트끼리 같은 프로젝트를 다시 쓴다
+        // Tests share the same project
         io.github.ubiquitous.rename.RecentSuggestions.getInstance(getProject()).clear();
         super.tearDown();
     }

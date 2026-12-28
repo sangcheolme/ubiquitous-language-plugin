@@ -24,15 +24,25 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
-/** Confluence를 흉내 내는 서버로 로그인부터 페이지 저장까지 확인한다. 실제 계정은 쓰지 않는다. */
+/**
+ * Checks everything from sign-in to saving the page with a server that imitates Confluence. No real account is used.
+ */
 public class ConfluenceSourceTest extends BasePlatformTestCase {
 
     private static final String ID = "5264dbe5-05c2-4541-a6c2-d92af2882832";
-    private static final String BEFORE = "<h1>안내</h1><p>A &amp; B&nbsp;<ac:link><ri:user ri:account-id=\"1\" /></ac:link></p><table><tbody><tr><td>다른 표</td></tr></tbody></table><ac:layout><ac:layout-section><ac:layout-cell>";
-    private static final String HEAD = "<table data-layout=\"default\" ac:local-id=\"" + ID + "\"><colgroup><col style=\"width: 100.0px;\" /><col /></colgroup><tbody><tr><th><p><strong>용어</strong></p></th><th><p>코드</p></th><th><p>설명</p></th></tr>";
-    private static final String MEMBER = "<tr ac:local-id=\"a\"><td data-highlight-colour=\"#fff\"><p local-id=\"b\">회원</p></td><td><p>Member</p></td><td><p>가입한 <em>사람</em></p><p>R&amp;D &lt;팀&gt;</p></td></tr>";
+    private static final String BEFORE =
+            "<h1>안내</h1><p>A &amp; B&nbsp;<ac:link><ri:user ri:account-id=\"1\" /></ac:link></p><table><tbody><tr><td>다른 "
+            + "표</td></tr></tbody></table><ac:layout><ac:layout-section><ac:layout-cell>";
+    private static final String HEAD = "<table data-layout=\"default\" ac:local-id=\"" + ID
+            + "\"><colgroup><col style=\"width: 100.0px;\" /><col "
+            + "/></colgroup><tbody><tr><th><p><strong>용어</strong></p></th><th><p>코드</p></th><th><p>설명</p></th></tr>";
+    private static final String MEMBER =
+            "<tr ac:local-id=\"a\"><td data-highlight-colour=\"#fff\"><p local-id=\"b\">회원</p></td><td><p>Member</p></td><td><p>가입한 "
+            + "<em>사람</em></p><p>R&amp;D &lt;팀&gt;</p></td></tr>";
     private static final String COURSE = "<tr><td><p>강의</p></td><td><p>Course</p></td><td /></tr>";
-    private static final String AFTER = "</tbody></table></ac:layout-cell></ac:layout-section></ac:layout><ac:structured-macro ac:name=\"code\"><ac:plain-text-body><![CDATA[<table><tr>]]></ac:plain-text-body></ac:structured-macro><!-- > -->";
+    private static final String AFTER =
+            "</tbody></table></ac:layout-cell></ac:layout-section></ac:layout><ac:structured-macro "
+            + "ac:name=\"code\"><ac:plain-text-body><![CDATA[<table><tr>]]></ac:plain-text-body></ac:structured-macro><!-- > -->";
 
     private final List<String> requests = new ArrayList<>(), messages = new ArrayList<>();
     private HttpServer server;
@@ -48,7 +58,8 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         super.setUp();
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
-            String path = exchange.getRequestURI().toString(), body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String path = exchange.getRequestURI().toString(),
+                    body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             synchronized (requests) {
                 requests.add(exchange.getRequestMethod() + " " + path);
             }
@@ -128,11 +139,12 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         source.logins().keySet().forEach(source::signOut);
     }
 
-    /** 로그인 창에 토큰을 차례로 넣고, 다 쓰면 취소한다. */
+    /** Enters the tokens one by one in the sign-in window and cancels when they run out. */
     private void answer(String... tokens) {
         List<String> left = new ArrayList<>(List.of(tokens));
         SignInDialog.answerForTest(fields -> left.isEmpty() ? null
-                : List.of(fields.getFirst().value().isEmpty() ? "team.atlassian.net" : fields.getFirst().value(), "me@example.com", left.removeFirst()));
+                : List.of(fields.getFirst().value().isEmpty() ? "team.atlassian.net" : fields.getFirst().value(), "me@example.com",
+                        left.removeFirst()));
     }
 
     private GlossaryService service() {
@@ -140,13 +152,14 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
     }
 
     private VirtualFile connected() {
-        VirtualFile file = myFixture.addFileToProject("glossary.md", "# 용어 사전\n\n| 용어 | 코드 |\n|---|---|\n| 회원 | Member |\n").getVirtualFile();
+        VirtualFile file = myFixture.addFileToProject("glossary.md", "# 용어 사전\n\n| 용어 | 코드 |\n|---|---|\n| 회원 | Member |\n")
+                .getVirtualFile();
         SourceSync.connect(getProject(), new ConfluenceSource());
         assertNotNull(messages.toString(), service().link());
         return file;
     }
 
-    public void test페이지를_연결하면_표를_사본으로_가져온다() throws Exception {
+    public void testLinkingAPageFetchesTheTable() throws Exception {
         String text = VfsUtilCore.loadText(connected());
         assertTrue(text, text.contains("source=confluence location=team.atlassian.net/123/" + ID + " hash="));
         assertTrue(text, text.contains("(https://team.atlassian.net/wiki/pages/viewpage.action?pageId=123)"));
@@ -156,7 +169,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertEquals(List.of(), messages);
     }
 
-    public void test고친_칸만_바꾸고_페이지의_나머지는_그대로_둔다() throws Exception {
+    public void testChangesOnlyEditedCellsAndKeepsTheRestOfThePage() throws Exception {
         connected();
         service().update(service().terms().getLast(), "@code", "A<B>&C");
         assertEquals(BEFORE + HEAD + MEMBER + COURSE.replace("Course", "A&lt;B&gt;&amp;C") + AFTER, storage);
@@ -173,7 +186,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertEquals(List.of(), messages);
     }
 
-    public void test열을_더하면_모든_행의_칸_수를_맞춘다() throws Exception {
+    public void testAddingAColumnFillsEveryRow() throws Exception {
         connected();
         service().update(service().terms().getFirst(), "담당", "운영");
         assertEquals(BEFORE + HEAD.replace("</colgroup>", "<col /></colgroup>").replace("</tr>", "<th><p>담당</p></th></tr>")
@@ -181,21 +194,21 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertEquals("운영", service().terms().getFirst().get("담당"));
     }
 
-    public void test그사이_페이지가_바뀌면_저장하지_않는다() throws Exception {
+    public void testDoesNotSaveWhenThePageChanged() throws Exception {
         VirtualFile file = connected();
         String before = VfsUtilCore.loadText(file), page = storage;
         edited = true;
         assertThrows(IOException.class, "409 Version conflict", () -> service().add(List.of(new Term("쿠폰", "Coupon", ""))));
         assertEquals(page, storage);
         assertEquals(before, VfsUtilCore.loadText(file));
-        // 다른 사람이 고친 내용은 다음에 저장할 때 함께 남는다
+        // What someone else edited is kept by the next save
         edited = false;
         storage = storage.replace("Member", "Student");
         service().add(List.of(new Term("쿠폰", "Coupon", "")));
         assertEquals(List.of("Student", "Course", "Coupon"), service().terms().stream().map(Term::code).toList());
     }
 
-    public void test권한_범위를_정한_토큰도_쓸_수_있다() throws Exception {
+    public void testAcceptsTokensWithScopes() throws Exception {
         scoped = true;
         connected();
         service().add(List.of(new Term("쿠폰", "Coupon", "")));
@@ -203,7 +216,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertTrue(requests.toString(), requests.contains("PUT /api.atlassian.com/ex/confluence/cloud-1/wiki/api/v2/pages/123"));
     }
 
-    public void test토큰이_틀리면_다시_묻고_취소하면_그만둔다() {
+    public void testAsksAgainForAWrongTokenAndStopsOnCancel() {
         answer("wrong", "T");
         connected();
         assertEquals(1, messages.size());
@@ -217,7 +230,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertFalse(new ConfluenceSource().ready("team.atlassian.net/123"));
     }
 
-    public void test누구나_볼_수_있는_사이트에서도_틀린_토큰을_가려낸다() throws Exception {
+    public void testDetectsAWrongTokenOnPublicSites() throws Exception {
         open = true;
         answer("wrong", "T");
         connected();
@@ -231,7 +244,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertTrue(ConfluenceClient.getInstance().login("team.atlassian.net").api().startsWith("api.atlassian.com/"));
     }
 
-    public void test토큰이_만료되면_새로고침에서_다시_로그인한다() {
+    public void testSignsInAgainOnRefreshWhenTheTokenExpires() {
         connected();
         revoked = true;
         SourceSync.sync(getProject(), true);
@@ -246,7 +259,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertEquals("Lecture", service().terms().getLast().code());
     }
 
-    public void test사이트마다_로그인을_보관한다() throws Exception {
+    public void testKeepsALoginPerSite() throws Exception {
         connected();
         ConfluenceSource source = new ConfluenceSource();
         host = "home.atlassian.net";
@@ -257,7 +270,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertTrue(requests.toString(), requests.stream().noneMatch(request -> request.contains("team.atlassian.net")));
         assertEquals(List.of("team.atlassian.net", "home.atlassian.net"), List.copyOf(source.logins().keySet()));
 
-        // 앞에서 로그인한 사이트도 묻지 않고 읽는다
+        // A site signed in to earlier is read without asking
         answer();
         host = "team.atlassian.net";
         assertEquals(3, source.read("team.atlassian.net/123/" + ID).rows().size());
@@ -266,9 +279,10 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertTrue(source.ready("home.atlassian.net/123/" + ID));
     }
 
-    public void test이전_버전의_로그인을_이어_쓴다() {
+    public void testKeepsTheLoginOfThePreviousVersion() {
         LoginStore store = new LoginStore("Confluence");
-        store.set("login", "", "{\"site\":\"team.atlassian.net\",\"email\":\"me@example.com\",\"token\":\"T\",\"api\":\"team.atlassian.net\"}");
+        store.set("login", "",
+                "{\"site\":\"team.atlassian.net\",\"email\":\"me@example.com\",\"token\":\"T\",\"api\":\"team.atlassian.net\"}");
         answer();
         connected();
         signOut();
@@ -276,7 +290,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertTrue(new ConfluenceSource().logins().isEmpty());
     }
 
-    public void test다른_사이트로는_토큰을_보내지_않는다() throws Exception {
+    public void testDoesNotSendTheTokenToAnotherSite() throws Exception {
         connected();
         requests.clear();
         assertThrows(IOException.class, () -> new ConfluenceSource().read("evil.atlassian.net/123/" + ID));
@@ -291,7 +305,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertEquals(List.of(), requests);
     }
 
-    public void test읽을_수_없는_표는_연결하지_않는다() throws Exception {
+    public void testDoesNotLinkUnreadableTables() throws Exception {
         connected();
         ConfluenceSource source = new ConfluenceSource();
         String location = "team.atlassian.net/123/" + ID, page = storage;
@@ -306,7 +320,7 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         assertThrows(IOException.class, () -> source.read(location));
     }
 
-    public void test표의_id가_없거나_바뀌어도_찾는다() throws Exception {
+    public void testFindsTablesWithMissingOrChangedIds() throws Exception {
         connected();
         ConfluenceSource source = new ConfluenceSource();
         storage = storage.replace(ID, "00000000-0000");
@@ -314,14 +328,16 @@ public class ConfluenceSourceTest extends BasePlatformTestCase {
         storage = storage + HEAD.replace(" ac:local-id=\"" + ID + "\"", "") + "<tr><td>쿠폰</td><td>Coupon</td><td /></tr></tbody></table>";
         assertEquals("Coupon", source.read("team.atlassian.net/123/n2").rows().get(1).get(1));
         assertEquals("Member", source.read("team.atlassian.net/123/n1").rows().get(1).get(1));
-        // 어느 표인지 알 수 없으면 엉뚱한 표를 가져오지 않는다
+        // Does not fetch a wrong table when it is unclear which one is meant
         assertThrows(IOException.class, () -> source.read("team.atlassian.net/123/" + ID));
         assertThrows(IOException.class, () -> source.read("team.atlassian.net/123/n3"));
     }
 
-    public void test매크로와_링크는_화면에_보이는_글로_읽는다() throws Exception {
-        String cell = "<ac:structured-macro ac:name=\"status\"><ac:parameter ac:name=\"title\">완료</ac:parameter><ac:parameter ac:name=\"colour\">Green</ac:parameter></ac:structured-macro>"
-                + "<ac:link><ri:page ri:content-title=\"회원 &amp; 등급\" /></ac:link><br /><ac:link><ri:page ri:content-title=\"숨김\" /><ac:plain-text-link-body><![CDATA[보임]]></ac:plain-text-link-body></ac:link>"
+    public void testReadsMacrosAndLinksAsVisibleText() throws Exception {
+        String cell = "<ac:structured-macro ac:name=\"status\"><ac:parameter ac:name=\"title\">완료</ac:parameter><ac:parameter "
+                + "ac:name=\"colour\">Green</ac:parameter></ac:structured-macro>"
+                + "<ac:link><ri:page ri:content-title=\"회원 &amp; 등급\" /></ac:link><br /><ac:link><ri:page ri:content-title=\"숨김\" "
+                + "/><ac:plain-text-link-body><![CDATA[보임]]></ac:plain-text-link-body></ac:link>"
                 + "<ul><li>하나</li>\n  <li>둘 &#9733;&frac12;&unknown;</li></ul>";
         StorageTable table = StorageTable.parse("<table><tbody><tr><td>" + cell + "</td></tr></tbody></table>").getFirst();
         assertEquals("완료회원 & 등급\n보임\n하나\n둘 ★½&unknown;", table.rows().getFirst().cells().getFirst().text());

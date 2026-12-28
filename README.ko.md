@@ -68,12 +68,11 @@ IDE 밖에서 실행한 에이전트는 Settings > Tools > MCP Server를 켜고 
 ### 확인하지 않은 원본
 
 구글 시트와 Confluence는 실제 계정으로 확인하지 않아 목록에서 숨긴다. 시험하려면 `Help > Find Action > Registry...`에서 `ubiquitous.language.experimental.sources`를 켠다. 이미 연결한 프로젝트에서는 켜지 않아도 보인다.
-확인이 끝나면 `GlossarySource.experimental()`의 재정의를 지운다. 사용 방법은 [시험 중인 원본](docs/experimental-sources.ko.md)에 있다.
+사용 방법은 [시험 중인 원본](docs/experimental-sources.ko.md)에 있다.
 
 ### 구글 시트
 
-구글 앱은 빌드할 때 넣는다. Google Cloud에서 Sheets API와 Picker API를 켜고 데스크톱 앱 유형의 OAuth 클라이언트를 만든 뒤, 저장소 루트에 `google-oauth.properties`를 만들어 `clientId`와 `clientSecret`을 적는다. 이 파일은 커밋하지 않는다.
-구글 시트를 아직 공개하지 않으므로 기본 빌드에는 앱을 넣지 않는다. 시험할 때는 `./gradlew buildPlugin -PgoogleApp`처럼 넘긴다. 앱이 없는 빌드에서는 구글 시트를 쓸 수 없다.
+구글 앱을 넣어 빌드한 플러그인에서만 쓸 수 있다. 빌드 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있다.
 
 ### Confluence와 노션
 
@@ -82,10 +81,6 @@ IDE 밖에서 실행한 에이전트는 Settings > Tools > MCP Server를 켜고 
 - **Confluence**: `.atlassian.net`의 페이지에 있는 표 하나를 원본으로 쓴다. 권한 범위를 정한 토큰이라면 `read:page:confluence`와 `write:page:confluence`가 필요하다. 바뀐 칸만 고치고 페이지의 나머지는 그대로 둔다. 합친 칸이 있는 표는 쓰지 못한다.
 - **노션**: 데이터베이스 하나를 원본으로 쓴다. 행마다 따로 저장되므로 도중에 실패하면 앞서 저장한 행을 되돌린다. 한 번에 1만 행까지만 읽을 수 있다.
 
-### 새 원본
-
-새 원본은 `GlossarySource`를 구현하고 `glossarySource` 확장으로 등록한다.
-
 ## 화면 언어
 
 한국어와 영어를 지원한다. 기본은 IDE나 운영체제가 한국어이면 한국어, 아니면 영어이고 Settings > Tools > Ubiquitous Language에서 고를 수 있다.
@@ -93,21 +88,4 @@ IDE 밖에서 실행한 에이전트는 Settings > Tools > MCP Server를 켜고 
 
 ## 개발
 
-    ./gradlew runIde              # 별도 IDE에서 실행
-    ./gradlew test                # 테스트
-    LIVE_AI=1 ./gradlew test      # 실제 Claude 계정 호출까지 테스트
-    ./gradlew buildPlugin         # build/distributions 에 설치용 zip 생성
-
-JDK 25가 필요하다. `gradle.properties`의 `localIdePath`에 IDE가 있으면 그것으로 빌드하고, 없으면 `ideVersion`을 내려받는다.
-
-## 배포
-
-1. `build.gradle.kts`의 버전과 `plugin.xml`의 `change-notes`를 고친다. 플러그인 ID `io.github.sangcheolme.ubiquitous-language`는 공개한 뒤에 바꿀 수 없다.
-2. 구글 시트를 공개하는 버전이면 `google-oauth.properties`가 있는 컴퓨터에서 `-PgoogleApp`을 넘겨 빌드한다. 그 전에는 넘기지 않는다.
-3. 서명 정보를 환경 변수로 넘기고 서명한다. 결과는 `build/distributions/*-signed.zip`이다.
-
-        CERTIFICATE_CHAIN="$(cat chain.crt)" PRIVATE_KEY="$(cat private.pem)" PRIVATE_KEY_PASSWORD=... ./gradlew test verifyPlugin signPlugin
-
-4. 첫 버전은 JetBrains Marketplace 웹에서 직접 올린다. 다음부터는 `PUBLISH_TOKEN`을 넘겨 `./gradlew publishPlugin`으로 올릴 수 있다.
-
-인증서와 키, 토큰은 저장소에 두지 않는다. `*.pem`, `*.crt`, `*.key`는 커밋에서 제외한다.
+빌드, 테스트, 코드 구조, 새 원본을 더하는 방법, 배포 순서는 [CONTRIBUTING.md](CONTRIBUTING.md)(영어)에 있다.

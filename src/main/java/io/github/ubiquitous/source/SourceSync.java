@@ -18,13 +18,16 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.util.List;
 
-/** 원본을 연결하고, 원본의 내용을 파일로 가져온다. 어떤 원본이든 같은 방식으로 다룬다. */
+/** Links a source and fetches its content into the file. All sources are handled the same way. */
 public final class SourceSync {
 
     private SourceSync() {
     }
 
-    /** 용어 사전의 원본을 바꾼다. source가 null이면 프로젝트의 파일이다. 사용자가 취소하면 그대로 둔다. EDT에서 호출한다. */
+    /**
+     * Changes the source of the glossary. A null {@code source} is the project's file. Nothing changes when the user
+     * cancels. Call this on the EDT.
+     */
     public static void change(Project project, @Nullable GlossarySource source) {
         if (source != null) {
             connect(project, source);
@@ -38,7 +41,7 @@ public final class SourceSync {
         }
     }
 
-    /** 용어 표를 고르게 하고 원본을 source로 연결한다. EDT에서 호출한다. */
+    /** Lets the user choose a glossary table and links {@code source}. Call this on the EDT. */
     public static void connect(Project project, GlossarySource source) {
         try {
             String location = source.connect(project, null);
@@ -48,11 +51,14 @@ public final class SourceSync {
         }
     }
 
-    /** 고른 용어 표의 위치와 그 안에 있는 용어의 수. */
+    /** The location of the chosen glossary table and the number of terms in it. */
     public record Selection(String location, int terms) {
     }
 
-    /** 연결하지 않고 용어 표만 고르게 한다. 취소하거나 읽지 못하면 null이다. EDT에서 호출한다. */
+    /**
+     * Lets the user choose a glossary table without linking it. Returns null when cancelled or unreadable. Call this on
+     * the EDT.
+     */
     public static @Nullable Selection choose(Project project, GlossarySource source) {
         try {
             String location = source.connect(project, null);
@@ -65,7 +71,7 @@ public final class SourceSync {
         }
     }
 
-    /** 고른 용어 표로 연결한다. 파일에서 없어질 내용이 있으면 먼저 묻는다. EDT에서 호출한다. */
+    /** Links the chosen glossary table. Asks first if content would disappear from the file. Call this on the EDT. */
     public static void connect(Project project, GlossarySource source, String location) {
         GlossaryService glossary = GlossaryService.getInstance(project);
         SourceDiff confirmed = null;
@@ -80,7 +86,8 @@ public final class SourceSync {
                             ? glossary.upload(source, location, table, diff.newTerms()) : table.rows());
                     return;
                 }
-                // 묻는 동안 원본이 바뀌었을 수 있으므로 다시 읽어서, 확인한 것과 다르면 또 묻는다
+                // The source may have changed while the user was asked, so read again and ask again if it differs from
+                // what was confirmed
                 ConnectDialog.Answer answer = ConnectDialog.ask(project, source, diff, glossary::title);
                 if (answer == ConnectDialog.Answer.CANCEL) return;
                 upload = answer == ConnectDialog.Answer.UPLOAD;
@@ -98,8 +105,8 @@ public final class SourceSync {
     }
 
     /**
-     * 연결된 원본의 내용을 백그라운드에서 가져온다. asked는 사용자가 직접 눌렀다는 뜻이다.
-     * 직접 누르지 않았으면 로그인을 시키거나 창을 띄우지 않는다.
+     * Fetches the linked source in the background. {@code asked} means the user requested it; otherwise no sign-in or
+     * window is shown.
      */
     public static void sync(Project project, boolean asked) {
         GlossaryService glossary = GlossaryService.getInstance(project);
@@ -132,7 +139,7 @@ public final class SourceSync {
                     if (error != null) throw error;
                     if (rows == null) return;
                     glossary.refresh(false);
-                    // 기다리는 동안 브랜치를 바꾸거나 원본을 바꿨을 수 있다
+                    // The branch or the source may have changed while waiting
                     if (!link.sameAs(glossary.link())) return;
                     if (glossary.copyEdited() && !confirmOverwrite(project, source, asked)) return;
                     glossary.pull(source, link.location(), rows);
@@ -164,6 +171,7 @@ public final class SourceSync {
     }
 
     public static void warn(Project project, String message) {
-        ApplicationManager.getApplication().invokeLater(() -> Notices.create(message, NotificationType.WARNING).notify(project), project.getDisposed());
+        ApplicationManager.getApplication().invokeLater(() -> Notices.create(message, NotificationType.WARNING).notify(project),
+                project.getDisposed());
     }
 }

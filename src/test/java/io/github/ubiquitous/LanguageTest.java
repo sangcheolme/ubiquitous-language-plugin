@@ -21,7 +21,7 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-/** 한국어가 아닌 용어 사전과 영어 화면을 확인한다. */
+/** Checks glossaries in other languages than Korean, and the English UI. */
 public class LanguageTest extends BasePlatformTestCase {
 
     private static final String JAPANESE = """
@@ -37,29 +37,30 @@ public class LanguageTest extends BasePlatformTestCase {
             | Sales order | A confirmed purchase |
             """;
 
-    public void test여러_언어의_머리글을_알아본다() {
+    public void testRecognizesHeadersInManyLanguages() {
         assertEquals(List.of("会員", "受講申込"), GlossaryMarkdown.parse(JAPANESE).stream().map(Term::word).toList());
         assertEquals("User", GlossaryMarkdown.parse(JAPANESE).getFirst().get("非推奨"));
-        for (String header : List.of("Deutsch | Code", "German | English", "독일어 | 영어", "Begriff | Englisch", "français | code", "中文 | 英文", "术语 | 代码")) {
+        for (String header : List.of("Deutsch | Code", "German | English", "독일어 | 영어", "Begriff | Englisch", "français | code",
+                "中文 | 英文", "术语 | 代码")) {
             assertEquals(header, List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE),
                     GlossaryMarkdown.columnNames(List.of(header.split(" \\| "))));
         }
         assertEquals("用語", GlossaryMarkdown.titles(JAPANESE).get(GlossaryMarkdown.TERM));
-        // 언어 열이 여러 개면 첫 열이 용어이고 나머지는 자유로운 열이다
+        // With several language columns, the first is the term and the others are free columns
         assertEquals(List.of(GlossaryMarkdown.TERM, "日本語", GlossaryMarkdown.CODE),
                 GlossaryMarkdown.columnNames(List.of("한국어", "日本語", "영어")));
     }
 
-    public void test영어_용어는_코드_이름이_없어도_된다() throws Exception {
+    public void testEnglishTermsNeedNoCodeName() throws Exception {
         assertEquals(List.of("Member", "SalesOrder"), GlossaryMarkdown.parse(ENGLISH).stream().map(Term::code).toList());
-        // 영어가 아닌 용어가 있으면 코드 이름을 알 수 없으므로 용어 표로 보지 않는다
+        // The code name of a term that is not English is unknown, so this is not a glossary table
         assertEquals(0, GlossaryMarkdown.parse("| 용어 | 설명 |\n|---|---|\n| 회원 | 가입한 사람 |\n").size());
 
         var file = myFixture.addFileToProject("glossary.md", ENGLISH).getVirtualFile();
         GlossaryService service = GlossaryService.getInstance(getProject());
         service.add(List.of(new Term("Coupon", "", "A discount")));
         assertEquals(ENGLISH + "| Coupon | A discount |\n", VfsUtilCore.loadText(file));
-        // 만든 이름과 다른 코드 이름을 적으면 그때 열을 더한다
+        // The column is added once a code name differs from the generated one
         service.update(service.terms().getLast(), GlossaryMarkdown.CODE, "Voucher");
         assertEquals("""
                 | Term | Definition | Code |
@@ -71,7 +72,7 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals(List.of("Member", "SalesOrder", "Voucher"), service.terms().stream().map(Term::code).toList());
     }
 
-    public void test영어_화면의_새_사전에는_필요할_때만_코드_열이_생긴다() throws Exception {
+    public void testNewEnglishGlossaryGetsACodeColumnOnlyWhenNeeded() throws Exception {
         AiSettings.getInstance().getState().language = "en";
         try {
             GlossaryService service = GlossaryService.getInstance(getProject());
@@ -79,7 +80,7 @@ public class LanguageTest extends BasePlatformTestCase {
             assertEquals("glossary.md", service.findFile().getName());
             String text = VfsUtilCore.loadText(service.findFile());
             assertTrue(text, text.endsWith("| Type | Term | Description |\n|---|---|---|\n|  | Sales order | A confirmed purchase |\n"));
-            // 용어를 모두 지워도 같은 표에 이어서 적는다
+            // After all terms are deleted, new ones go into the same table
             service.delete(service.terms());
             service.add(List.of(new Term("Customer", "Party", "")));
             text = VfsUtilCore.loadText(service.findFile());
@@ -89,7 +90,7 @@ public class LanguageTest extends BasePlatformTestCase {
         }
     }
 
-    public void test띄어_쓰지_않는_언어의_용어를_찾는다() {
+    public void testFindsTermsInLanguagesWithoutSpaces() {
         List<Term> terms = new ArrayList<>(GlossaryMarkdown.parse(JAPANESE));
         for (int i = 0; i < 300; i++) terms.add(new Term("項目" + (char) ('一' + i * 7), "Item" + (char) ('A' + i % 26) + "x", ""));
         terms.add(new Term("Bestellübersicht", "OrderSummary", ""));
@@ -103,7 +104,7 @@ public class LanguageTest extends BasePlatformTestCase {
         return new NamingRequest("method", "", "", "Java", "A.java", code, code);
     }
 
-    public void test남겨_둘_표기가_있을_때만_알린다() {
+    public void testMentionsTheOtherSpellingOnlyWhenThereIsOne() {
         Term korean = new Term("거래처", "Vendor", "");
         assertEquals(new TermChange("Vendor", "Party", "거래처"),
                 TermChange.of(korean, GlossaryMarkdown.CODE, "Party", new Term("거래처", "Party", "")));
@@ -118,16 +119,18 @@ public class LanguageTest extends BasePlatformTestCase {
         assertFalse(german.matcher("Prüfübung").find());
     }
 
-    public void test영어_파일을_가져온다() {
-        Sheet sheet = new Sheet("a", List.of(List.of("Term", "Definition"), List.of("Sales order", "New"), List.of("Gift card", ""), List.of("쿠폰", "")));
+    public void testImportsAnEnglishFile() {
+        Sheet sheet = new Sheet("a", List.of(List.of("Term", "Definition"), List.of("Sales order", "New"), List.of("Gift card", ""),
+                List.of("쿠폰", "")));
         assertTrue(sheet.hasGlossary());
-        ImportPlan plan = ImportPlan.of(GlossaryMarkdown.parse(ENGLISH), sheet, List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.DESCRIPTION), true);
+        ImportPlan plan = ImportPlan.of(GlossaryMarkdown.parse(ENGLISH), sheet,
+                List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.DESCRIPTION), true);
         assertEquals(List.of(ImportPlan.Status.CHANGE, ImportPlan.Status.ADD, ImportPlan.Status.SKIP),
                 plan.rows().stream().map(ImportPlan.Row::status).toList());
         assertEquals("GiftCard", plan.newTerms().getFirst().code());
     }
 
-    public void test영어_화면에서는_영어_사전을_만든다() throws Exception {
+    public void testCreatesAnEnglishGlossaryInTheEnglishUi() throws Exception {
         AiSettings.getInstance().getState().language = "en";
         GlossaryService service = GlossaryService.getInstance(getProject());
         assertEquals("Term", service.title(GlossaryMarkdown.TERM));
@@ -138,10 +141,11 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals("Add", ImportPlan.Status.ADD.toString());
     }
 
-    public void test날짜도_화면_언어를_따른다() {
-        var date = java.util.Date.from(java.time.LocalDateTime.of(2026, 12, 28, 14, 49).atZone(java.time.ZoneId.systemDefault()).toInstant());
+    public void testDatesFollowTheUiLanguage() {
+        var date = java.util.Date.from(java.time.LocalDateTime.of(2026, 12, 28, 14, 49).atZone(java.time.ZoneId.systemDefault())
+                .toInstant());
         AiSettings.getInstance().getState().language = "en";
-        // Java의 버전에 따라 PM 앞의 공백이 다르다
+        // The space before PM depends on the Java version
         assertEquals("Dec 28, 2026, 2:49 PM", Texts.dateTime(date).replace('\u202f', ' '));
         assertEquals("Dec 28, 2026", Texts.date(date));
         AiSettings.getInstance().getState().language = "ko";
@@ -149,26 +153,28 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals("2026. 12. 28.", Texts.date(date));
     }
 
-    /** 언어마다 키와 넣을 값의 자리가 같고, 코드에서 쓰는 키가 모두 있어야 한다. */
-    public void test빠진_문구가_없다() throws Exception {
+    /** Every language must have the same keys and placeholders, and every key used in the code must exist. */
+    public void testNoTextIsMissing() throws Exception {
         var english = Texts.bundle("en");
         var korean = Texts.bundle("ko");
         assertEquals(new TreeSet<>(english.keySet()), new TreeSet<>(korean.keySet()));
         for (String key : english.keySet()) {
             assertEquals(key, slots(english.getString(key)), slots(korean.getString(key)));
-            // MessageFormat을 쓰지 않으므로 따옴표를 겹쳐 적으면 화면에 두 개가 나온다
+            // MessageFormat is not used, so a doubled quote would show up as two
             for (var bundle : List.of(english, korean)) assertFalse(key, bundle.getString(key).contains("''"));
             if (!key.startsWith("guide.text")) assertFalse(key, english.getString(key).matches("(?s).*[가-힣].*"));
         }
         try (Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
             for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
                 String source = Files.readString(file);
-                // 터키어 환경에서는 I가 ı로 바뀌어 문구의 키를 찾지 못한다
-                assertFalse(file.toString(), Pattern.compile("(to(Lower|Upper)Case\\(\\)|String::to(Lower|Upper)Case)").matcher(source).find());
+                // In a Turkish locale I becomes ı, and keys of texts are not found
+                assertFalse(file.toString(), Pattern.compile("(to(Lower|Upper)Case\\(\\)|String::to(Lower|Upper)Case)").matcher(source)
+                        .find());
                 Pattern.compile("Texts\\.get\\(\"([a-zA-Z.]+)\"").matcher(source).results()
                         .filter(match -> !match.group(1).endsWith("."))
                         .forEach(match -> assertTrue(file + ": " + match.group(1), english.containsKey(match.group(1))));
-                // 화면 문구를 코드에 직접 적으면 번역되지 않는다. 사전 머리글과 파일 이름을 찾는 목록, 설정의 언어 이름만 예외다
+                // UI text written directly in the code is not translated. Only the lists that recognize glossary
+                // headers and file names, and the language names in the settings, are exceptions
                 if (Set.of("GlossaryMarkdown.java", "GlossaryService.java", "AiConfigurable.java", "ClaudeStandby.java")
                         .contains(file.getFileName().toString())) continue;
                 source.lines().filter(line -> !line.strip().matches("(?s)(//|\\*|/\\*).*"))

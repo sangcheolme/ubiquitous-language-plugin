@@ -12,20 +12,23 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
-/** 노션 데이터베이스의 열 하나와, 그 열의 값을 글자로 바꾸는 규칙. */
+/** One column of a Notion database, and the rules for converting its values to text. */
 record NotionProperty(String name, String kind) {
 
-    /** 글자로 보여 줄 수 있는 종류. 다른 칸을 고치면 바뀌는 수식과 수정 시각, 번호만 들어 있는 관계형은 가져오지 않는다. */
+    /**
+     * Kinds that can be shown as text. Formulas and edit times change when other cells are edited, and relations hold
+     * only ids, so they are not read.
+     */
     private static final Set<String> READABLE = Set.of("title", "rich_text", "select", "multi_select", "status", "url", "email",
             "phone_number", "number", "checkbox", "date", "people", "unique_id");
-    /** 글 한 조각에 적을 수 있는 글자 수. */
+    /** The number of characters allowed in one piece of text. */
     private static final int CHUNK = 2000;
 
     boolean readable() {
         return READABLE.contains(kind);
     }
 
-    /** value는 행에 들어 있는 속성 값이다. */
+    /** {@code value} is the property value in a row. */
     static String text(@Nullable JsonObject value) {
         if (value == null) return "";
         String kind = value.get("type").getAsString();
@@ -36,7 +39,8 @@ record NotionProperty(String name, String kind) {
             case "multi_select", "people" -> join(content, "name", ", ");
             case "select", "status" -> string(content.getAsJsonObject(), "name");
             case "date" -> string(content.getAsJsonObject(), "start");
-            case "unique_id" -> (string(content.getAsJsonObject(), "prefix") + "-" + string(content.getAsJsonObject(), "number")).replaceFirst("^-", "");
+            case "unique_id" -> (string(content.getAsJsonObject(), "prefix") + "-" + string(content.getAsJsonObject(), "number"))
+                    .replaceFirst("^-", "");
             default -> content.getAsString();
         };
     }
@@ -51,14 +55,14 @@ record NotionProperty(String name, String kind) {
         return value == null || value.isJsonNull() ? "" : value.getAsString();
     }
 
-    /** 노션에 저장할 값. 글자로 고칠 수 없는 종류이면 null이다. */
+    /** The value to save to Notion, or null for a kind that cannot be edited as text. */
     @Nullable JsonObject value(String text) {
         JsonElement content = switch (kind) {
             case "title", "rich_text" -> {
                 JsonArray parts = new JsonArray();
                 for (int start = 0; start < text.length(); ) {
                     int end = Math.min(text.length(), start + CHUNK);
-                    // 두 글자로 이루어진 이모지를 가운데서 자르지 않는다
+                    // Do not cut an emoji made of two chars in the middle
                     if (end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) end--;
                     parts.add(part(text.substring(start, end)));
                     start = end;
@@ -77,7 +81,7 @@ record NotionProperty(String name, String kind) {
         return content == null ? null : wrap(kind, content);
     }
 
-    /** 읽은 값을 그대로 되돌리는 값. 글자의 꾸밈과 링크도 남긴다. */
+    /** A value that restores what was read, including formatting and links. */
     static JsonObject restore(JsonObject value) {
         String kind = value.get("type").getAsString();
         JsonElement content = value.get(kind);

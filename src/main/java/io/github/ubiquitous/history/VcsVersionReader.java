@@ -30,11 +30,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** IDE의 파일 이력 기능으로 읽으므로 Git이 아닌 버전 관리에서도 쓸 수 있다. vcs.xml에서 등록한다. */
+/**
+ * Reads versions with the IDE's file history, so it works with version control other than Git. Registered in vcs.xml.
+ */
 final class VcsVersionReader implements VersionReader {
 
     private final Project project;
-    /** 커밋의 내용은 바뀌지 않으므로 다시 읽지 않는다. 메모리가 모자라면 비워진다. */
+    /** The content of a commit never changes, so it is not read again. Cleared when memory runs low. */
     private final Map<String, String> contents = Collections.synchronizedMap(ContainerUtil.createSoftValueMap());
 
     VcsVersionReader(Project project) {
@@ -69,7 +71,7 @@ final class VcsVersionReader implements VersionReader {
         byte[] load() throws IOException, VcsException;
     }
 
-    /** 파일을 지웠던 커밋이면 빈 문자열이다. */
+    /** Empty when the commit deleted the file. */
     private String content(VirtualFile file, String revision, Loader loader) throws IOException, VcsException {
         String key = file.getPath() + "\n" + file.getCharset() + "\n" + revision, text = contents.get(key);
         if (text == null) {
@@ -81,16 +83,19 @@ final class VcsVersionReader implements VersionReader {
     }
 
     /**
-     * 파일 이력은 여러 브랜치의 커밋을 날짜순으로 섞어 준다. 합친 적이 있으면 커밋마다 실제로 고친 앞 버전을 찾아 둔다.
-     * 찾지 못한 커밋은 그대로 두어 목록의 다음 버전과 비교하게 한다.
+     * File history mixes the commits of several branches by date. If there was a merge, this finds the versions each
+     * commit really changed. Commits without a result are left as they are and compared with the next version in the
+     * list.
      */
-    private List<TermHistory.Version> connect(VirtualFile file, List<TermHistory.Version> versions, ProgressIndicator indicator) throws VcsException {
+    private List<TermHistory.Version> connect(VirtualFile file, List<TermHistory.Version> versions,
+            ProgressIndicator indicator) throws VcsException {
         VirtualFile root = ProjectLevelVcsManager.getInstance(project).getVcsRootFor(file);
         VcsLogProvider log = root == null ? null : VcsProjectLog.getLogProviders(project).get(root);
         List<String> revisions = versions.stream().map(TermHistory.Version::revision).toList();
         if (log == null || log.getDiffHandler() == null || revisions.isEmpty() || revisions.contains("")) return versions;
         Map<String, List<String>> parents = new HashMap<>();
-        log.readMetadata(root, revisions, commit -> parents.put(commit.getId().asString(), commit.getParents().stream().map(Hash::asString).toList()));
+        log.readMetadata(root, revisions, commit -> parents.put(commit.getId().asString(),
+                commit.getParents().stream().map(Hash::asString).toList()));
         if (parents.values().stream().allMatch(list -> list.size() < 2)) return versions;
         List<TermHistory.Version> connected = new ArrayList<>();
         for (int i = 0; i < versions.size(); i++) {
@@ -98,15 +103,20 @@ final class VcsVersionReader implements VersionReader {
             TermHistory.Version version = versions.get(i);
             List<String> before = new ArrayList<>();
             for (String parent : parents.getOrDefault(version.revision(), List.of())) {
-                String found = revisions.contains(parent) ? parent : same(log.getDiffHandler(), file, parent, versions.subList(i + 1, versions.size()));
+                String found = revisions.contains(parent) ? parent
+                        : same(log.getDiffHandler(), file, parent, versions.subList(i + 1, versions.size()));
                 if (found != null) before.add(found);
             }
-            connected.add(new TermHistory.Version(version.markdown(), version.date(), version.author(), version.message(), version.revision(), List.copyOf(before)));
+            connected.add(new TermHistory.Version(version.markdown(), version.date(), version.author(), version.message(),
+                    version.revision(), List.copyOf(before)));
         }
         return connected;
     }
 
-    /** 부모 커밋이 이 파일을 고치지 않았으면 목록에 없으므로, 부모 커밋에 있던 내용과 같은 버전을 찾는다. */
+    /**
+     * A parent commit that did not touch this file is not in the list, so find the version with the same content as in
+     * the parent.
+     */
     private @Nullable String same(VcsLogDiffHandler log, VirtualFile file, String parent, List<TermHistory.Version> older) {
         try {
             String text = content(file, parent, () -> {
@@ -114,14 +124,15 @@ final class VcsVersionReader implements VersionReader {
                 String content = revision == null ? null : revision.getContent();
                 return content == null ? null : content.getBytes(file.getCharset());
             });
-            return older.stream().filter(version -> version.markdown().equals(text)).map(TermHistory.Version::revision).findFirst().orElse(null);
+            return older.stream().filter(version -> version.markdown().equals(text)).map(TermHistory.Version::revision).findFirst()
+                    .orElse(null);
         } catch (IOException | VcsException e) {
-            // 그 커밋에서는 파일의 이름이 달랐다
+            // The file had another name in that commit
             return null;
         }
     }
 
-    /** Git Log에서 찾을 수 있는 것은 Git과 같은 방식의 커밋 번호뿐이다. */
+    /** The Git Log can only find revisions that look like Git hashes. */
     private static String hash(String revision) {
         return revision.matches("[0-9a-f]{40}|[0-9a-f]{64}") ? revision : "";
     }

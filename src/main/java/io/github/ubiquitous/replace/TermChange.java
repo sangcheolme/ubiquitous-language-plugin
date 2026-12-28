@@ -8,23 +8,27 @@ import java.util.Locale;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
-/** 사전에서 고친 표기 하나. other는 같은 용어의 바뀌지 않은 다른 표기이며, 그대로 둘 표기가 없으면 빈 문자열이다. */
+/**
+ * One spelling edited in the glossary. {@code other} is the unchanged other spelling of the same term, or empty when
+ * there is none to keep.
+ */
 public record TermChange(String from, String to, String other) {
 
     private static final Pattern WORD = Pattern.compile("\\p{Lo}[\\p{Lo}\\p{Lm}\\p{M}]*|\\p{Lu}+(?!\\p{Ll})|\\p{Lu}?\\p{Ll}+|[0-9]+");
 
-    /** 용어의 한 표기를 value로 고친 변경. now는 고친 뒤 사전에서 다시 읽은 용어다. */
+    /** The change of one spelling of a term to {@code value}. {@code now} is the term read again after the edit. */
     public static TermChange of(Term term, String column, String value, Term now) {
         String other = column.equals(GlossaryMarkdown.TERM) ? GlossaryMarkdown.CODE : GlossaryMarkdown.TERM;
         TermChange change = new TermChange(term.get(column), value, "");
-        // 영어만 쓰는 사전은 용어와 코드 이름이 같은 말이라, 남겨 둘 다른 표기가 없다
+        // In an English-only glossary the term and the code name are the same word, so there is no other spelling to
+        // keep
         boolean keep = term.get(other).equals(now.get(other)) && !change.pattern().matcher(term.get(other)).find();
         return keep ? new TermChange(change.from, value, term.get(other)) : change;
     }
 
     /**
-     * 표기법과 복수형이 달라도 이전 용어를 찾는다. SalesOrder는 salesOrders, SALES_ORDER, sales-order에 모두 맞는다.
-     * order를 찾을 때 border나 orderly처럼 다른 단어의 일부인 곳은 제외한다.
+     * Finds the old term in any naming style and in the plural. SalesOrder matches salesOrders, SALES_ORDER and
+     * sales-order. When looking for order, parts of other words such as border and orderly are left out.
      */
     public Pattern pattern() {
         List<String> words = WORD.matcher(from).results().map(MatchResult::group).toList();
@@ -38,7 +42,7 @@ public record TermChange(String from, String to, String other) {
             String lower = word.toLowerCase(Locale.ROOT);
             mixed.append(mixed.isEmpty() ? "" : "[_\\-. ]?");
             char first = lower.charAt(0);
-            // 소문자 바로 뒤에서 시작하려면 대문자여야 새 단어다
+            // Right after a lowercase letter, only an uppercase letter starts a new word
             mixed.append(mixed.isEmpty() ? "(?:" + Character.toUpperCase(first) + "|(?<!\\p{L})" + first + ")"
                     : "[" + Character.toUpperCase(first) + first + "]").append(lower.substring(1));
         }

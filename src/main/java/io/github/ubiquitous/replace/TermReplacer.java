@@ -21,18 +21,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** 사전에서 용어를 고치면 프로젝트에도 반영할지 묻고, 승인하면 AI가 고친 결과를 보여 준 뒤 적용한다. */
+/**
+ * When a term is edited in the glossary, asks whether to apply it to the project. If the user agrees, shows what the AI
+ * edited and applies it.
+ */
 public final class TermReplacer {
 
-    /** 이보다 많으면 한 번에 고치다가 빠뜨리는 곳이 생기기 쉽다. */
+    /** With more files than this, the AI is likely to miss places in one run. */
     private static final int MAX_FILES = 100;
-    /** AI가 빠뜨린 곳을 다시 고치게 하는 횟수. */
+    /** How often the AI is asked to fix places it missed. */
     private static final int RETRIES = 2;
 
     private TermReplacer() {
     }
 
-    /** 용어와 코드 이름을 함께 고쳤으면 하나를 끝낸 뒤 다음을 묻는다. 같은 파일을 동시에 고치지 않게 하려는 것이다. */
+    /**
+     * If the term and the code name were both edited, asks about the second after the first is done, so that the same
+     * file is not edited by both at once.
+     */
     public static void offer(Project project, List<TermChange> changes) {
         if (changes.isEmpty()) return;
         offer(project, changes.getFirst(), () -> offer(project, changes.subList(1, changes.size())));
@@ -54,11 +60,13 @@ public final class TermReplacer {
                     return;
                 }
                 if (sources.size() > MAX_FILES) {
-                    TermReplacer.notify(project, Texts.get("replace.too.many", change.from(), sources.size(), MAX_FILES), NotificationType.WARNING);
+                    TermReplacer.notify(project, Texts.get("replace.too.many", change.from(), sources.size(), MAX_FILES),
+                            NotificationType.WARNING);
                     next.run();
                     return;
                 }
-                if (Messages.showYesNoDialog(project, question(change, sources), Texts.get("replace.title"), Texts.get("replace.yes"), Texts.get("replace.no"),
+                if (Messages.showYesNoDialog(project, question(change, sources), Texts.get("replace.title"), Texts.get("replace.yes"),
+                        Texts.get("replace.no"),
                         Messages.getQuestionIcon()) == Messages.YES) edit(project, change, sources, next);
                 else next.run();
             }
@@ -95,7 +103,7 @@ public final class TermReplacer {
         }.queue();
     }
 
-    /** 사본에서 AI를 실행하고 달라진 내용을 돌려준다. 프로젝트는 바꾸지 않는다. */
+    /** Runs the AI on a copy and returns the differences. The project is not changed. */
     static ProjectCopy.Result run(TermChange change, Map<String, ProjectCopy.Source> sources, List<Term> terms,
                                   ProgressIndicator indicator) throws ExecutionException, IOException {
         try (ProjectCopy copy = ProjectCopy.create(sources)) {
@@ -104,8 +112,10 @@ public final class TermReplacer {
             for (int i = 0; i < RETRIES; i++) {
                 List<String> left = copy.leftovers(change.pattern());
                 if (left.isEmpty()) break;
-                copy.answer(AiClient.edit(copy.dir(), prompt + "\nThe old term is still in the places below after the previous pass. Check them against the declarations "
-                        + "you already changed, fix what was missed now, and list what you left on purpose in skipped.\n" + String.join("\n", left) + "\n", indicator));
+                copy.answer(AiClient.edit(copy.dir(), prompt
+                        + "\nThe old term is still in the places below after the previous pass. Check them against the declarations "
+                        + "you already changed, fix what was missed now, and list what you left on purpose in skipped.\n"
+                        + String.join("\n", left) + "\n", indicator));
             }
             return copy.result(change.pattern());
         }
@@ -113,7 +123,7 @@ public final class TermReplacer {
 
     private static String prompt(TermChange change, List<String> paths, List<Term> terms) {
         Pattern pattern = change.pattern();
-        // '주문'을 바꿀 때 사전에 따로 있는 '주문 상품'까지 바꾸지 않게 한다
+        // When changing 'order', keeps 'order item', a separate term in the glossary, from being changed too
         String separate = String.join("\n", terms.stream()
                 .filter(term -> pattern.matcher(term.word()).find() || pattern.matcher(term.code()).find())
                 .filter(term -> !term.word().equals(change.to()) && !term.code().equals(change.to()))

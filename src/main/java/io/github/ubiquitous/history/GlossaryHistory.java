@@ -15,14 +15,20 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 지금의 용어 사전과 그 변경 이력. versions의 첫 번째가 지금의 내용이고, branch는 이력을 읽은 브랜치다. */
+/**
+ * The current glossary and its history. The first of {@code versions} is the current content, and {@code branch} is the
+ * branch the history was read from.
+ */
 public record GlossaryHistory(List<TermHistory.Version> versions, List<Term> terms, List<TermHistory.Change> changes, boolean complete,
                               String branch) {
 
-    /** 버전마다 파일을 읽으므로 오래 걸리지 않을 만큼만 읽는다. */
+    /** Every version means reading a file, so the number is limited to keep this fast. */
     public static final int LIMIT = 300;
 
-    /** 백그라운드에서 부른다. 앞서 읽은 last와 버전이 같으면 다시 비교하지 않고 last를 돌려준다. */
+    /**
+     * Call this in the background. If the versions are the same as in {@code last}, returns {@code last} without
+     * comparing again.
+     */
     public static GlossaryHistory read(Project project, @Nullable GlossaryHistory last, ProgressIndicator indicator) throws IOException {
         VirtualFile file = ReadAction.computeBlocking(() -> GlossaryService.getInstance(project).findFile());
         if (file == null) throw new IOException(Texts.get("history.empty"));
@@ -30,7 +36,7 @@ public record GlossaryHistory(List<TermHistory.Version> versions, List<Term> ter
         if (reader == null) throw new IOException(Texts.get("history.no.vcs"));
         String current = ReadAction.computeBlocking(() -> FileDocumentManager.getInstance().getDocument(file).getText());
         List<TermHistory.Version> versions = new ArrayList<>(List.of(new TermHistory.Version(current, null, "", "")));
-        // 더 오래된 버전이 있는지 알 수 있게 하나 더 읽는다
+        // Read one more to know whether older versions exist
         versions.addAll(reader.read(file, LIMIT + 1, indicator));
         String branch = reader.branch(file);
         if (last != null && last.versions.equals(versions) && last.branch.equals(branch)) return last;
@@ -38,10 +44,14 @@ public record GlossaryHistory(List<TermHistory.Version> versions, List<Term> ter
     }
 
     public static GlossaryHistory of(List<TermHistory.Version> versions, boolean complete, String branch) {
-        return new GlossaryHistory(List.copyOf(versions), GlossaryMarkdown.parse(versions.getFirst().markdown()), TermHistory.of(versions, complete), complete, branch);
+        return new GlossaryHistory(List.copyOf(versions), GlossaryMarkdown.parse(versions.getFirst().markdown()),
+                TermHistory.of(versions, complete), complete, branch);
     }
 
-    /** 이력을 읽을 때 알아야 할 점. source는 원본의 이름이며, 파일이 원본이면 null이다. */
+    /**
+     * What the user should know about this history. {@code source} is the name of the source, or null when the file is
+     * the source.
+     */
     public String note(@Nullable String source) {
         List<String> notes = new ArrayList<>();
         if (committed() && !branch.isEmpty()) notes.add(Texts.get("history.note.branch", branch));
@@ -51,17 +61,17 @@ public record GlossaryHistory(List<TermHistory.Version> versions, List<Term> ter
         return String.join("\n", notes);
     }
 
-    /** 파일을 한 번도 커밋하지 않았으면 false다. 이때 모든 용어는 커밋 전에 추가한 것으로 나온다. */
+    /** False when the file was never committed. All terms then appear as added before the commit. */
     public boolean committed() {
         return versions.size() > 1;
     }
 
-    /** 지금 있는 용어의 번호. 읽은 뒤에 사전이 바뀌어 찾을 수 없으면 -1이다. */
+    /** The id of a current term, or -1 when it cannot be found because the glossary changed after reading. */
     public int id(Term term) {
         return terms.indexOf(term);
     }
 
-    /** 용어 하나의 변경을 최신순으로 돌려준다. */
+    /** The changes of one term, newest first. */
     public List<TermHistory.Change> of(int id) {
         return changes.stream().filter(change -> change.id() == id).toList();
     }

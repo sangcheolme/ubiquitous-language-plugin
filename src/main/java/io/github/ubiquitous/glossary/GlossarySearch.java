@@ -15,21 +15,22 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 /**
- * 대상과 글자가 겹치는 용어를 찾는다. 드문 단어가 겹칠수록, 용어 이름 전체가 겹칠수록 점수가 높다.
- * 한국어는 조사와 어미가 붙고 일본어와 중국어는 띄어 쓰지 않으므로, 대소문자가 없는 글자는 두 글자씩 나누어 비교한다.
+ * Finds terms that share text with the target. Rare shared words and fully matched term names score higher. Korean
+ * attaches particles and endings, and Japanese and Chinese have no spaces, so text without letter case is compared in
+ * pairs of characters.
  */
 final class GlossarySearch {
 
     private static final double DESCRIPTION = 0.35;
     private static final double CODE = 0.3;
     private static final Pattern WORD = Pattern.compile("\\p{Lo}[\\p{Lo}\\p{Lm}\\p{M}]*|\\p{Lu}+(?!\\p{Ll})|\\p{Lu}?\\p{Ll}+");
-    /** 어느 코드에나 나와 대상을 구별해 주지 못하는 예약어. */
+    /** Keywords that appear in any code and say nothing about the target. */
     private static final Set<String> KEYWORDS = Set.of("abstract", "boolean", "class", "const", "def", "double",
             "else", "enum", "extend", "extends", "final", "float", "for", "fun", "function", "if", "implements",
             "import", "int", "interface", "let", "long", "new", "null", "override", "package", "private",
             "protected", "public", "return", "static", "string", "this", "val", "var", "void");
 
-    /** 용어의 이름과 설명 중 하나. total은 모두 겹쳤을 때의 점수다. */
+    /** The name or the description of a term. {@code total} is the score when everything matches. */
     private record Field(int term, boolean description, double total) {
     }
 
@@ -73,7 +74,7 @@ final class GlossarySearch {
         all.addAll(found);
     }
 
-    /** 관련이 큰 순서로 돌려준다. matchedOnly가 false면 겹치지 않는 용어로도 개수를 채운다. */
+    /** Returns the most relevant first. Without {@code matchedOnly}, fills up with terms that do not match. */
     List<Term> find(NamingRequest request, int limit, boolean matchedOnly) {
         Map<String, Double> query = new HashMap<>();
         Set<String> code = tokens(request.code(), true);
@@ -94,7 +95,7 @@ final class GlossarySearch {
         for (int f = 0; f < matched.length; f++) {
             if (matched[f] == 0) continue;
             Field field = fields.get(f);
-            // 이름은 일부만 겹치는 복합어보다 전체가 겹치는 용어를 앞에 둔다
+            // A name that matches fully comes before a compound that matches in part
             scores[field.term] += field.description ? DESCRIPTION * matched[f] : matched[f] * matched[f] / field.total;
         }
         return IntStream.range(0, scores.length).filter(term -> !matchedOnly || scores[term] > 0).boxed()
@@ -106,7 +107,10 @@ final class GlossarySearch {
         for (String token : tokens) query.merge(token, weight, Math::max);
     }
 
-    /** query가 true면 '팀을'에서 한 글자 용어 '팀'도 찾을 수 있도록 첫 글자를 더한다. */
+    /**
+     * With {@code query}, adds first characters so that '팀을' (team + particle) also finds the one-character term '팀'
+     * (team).
+     */
     private static Set<String> tokens(String text, boolean query) {
         Set<String> result = new HashSet<>();
         WORD.matcher(text).results().forEach(match -> {

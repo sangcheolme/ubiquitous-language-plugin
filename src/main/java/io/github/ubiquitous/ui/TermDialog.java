@@ -17,13 +17,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 
-/** 용어 표의 열마다 입력란을 보여 준다. 용어와 코드 이름만 필수이고, 영어로 적은 용어는 코드 이름도 비워 둘 수 있다. */
+/**
+ * Shows a field for each column of the glossary table. Only the term and the code name are required, and English terms
+ * can leave the code name empty.
+ */
 final class TermDialog extends DialogWrapper {
 
     private final TermFields fields;
     private final UnaryOperator<String> titles;
 
-    /** titles는 열을 화면에 보여 줄 제목으로 바꾼다. */
+    /** {@code titles} converts columns to the titles shown. */
     TermDialog(Project project, List<String> columns, UnaryOperator<String> titles, List<String> types) {
         super(project);
         this.titles = titles;
@@ -44,7 +47,7 @@ final class TermDialog extends DialogWrapper {
         return form.getPanel();
     }
 
-    /** 긴 설명을 적어도 창이 커지지 않게 한다. */
+    /** Keeps the dialog from growing with a long description. */
     private static JBScrollPane scroll(JComponent field) {
         field.setBorder(JBUI.Borders.empty(4, 6));
         return new JBScrollPane(field);

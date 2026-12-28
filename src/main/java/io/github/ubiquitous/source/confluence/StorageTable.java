@@ -18,24 +18,27 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Confluence 페이지의 저장 형식에 있는 표 하나. 저장 형식은 매크로를 섞은 XML이다.
- * 페이지의 다른 내용을 한 글자도 바꾸지 않도록, 다시 만들지 않고 고칠 자리의 번호만 기억한다.
+ * One table in the storage format of a Confluence page, which is XML mixed with macros. To leave every other character
+ * of the page unchanged, it is not rebuilt; only the positions to edit are remembered.
  */
 record StorageTable(String id, List<Row> rows, int columnsEnd) {
 
-    /** end는 행 다음의 자리이고, cellsEnd는 마지막 칸 다음의 자리다. */
+    /** {@code end} is the position after the row, and {@code cellsEnd} the position after its last cell. */
     record Row(List<Cell> cells, int start, int cellsEnd, int end) {
     }
 
-    /** open은 여는 태그다. from과 to 사이에 칸의 내용이 있으며, 칸 전체는 start와 end 사이다. */
+    /**
+     * {@code open} is the start tag. The content is between {@code from} and {@code to}, and the whole cell between
+     * {@code start} and {@code end}.
+     */
     record Cell(String tag, String open, String text, boolean merged, int start, int from, int to, int end) {
     }
 
-    /** start와 end 사이를 text로 바꾼다. */
+    /** Replaces what is between {@code start} and {@code end} with {@code text}. */
     record Edit(int start, int end, String text) {
     }
 
-    /** 태그 하나. 글자는 children에 text 노드로 넣으며 name이 비어 있다. */
+    /** One tag. Text is stored as text nodes in {@code children}, with an empty {@code name}. */
     private static final class Node {
         final String name, attributes;
         final int start, from;
@@ -57,12 +60,14 @@ record StorageTable(String id, List<Row> rows, int columnsEnd) {
     }
 
     private static final Pattern TOKEN = Pattern.compile("<!--.*?-->|<!\\[CDATA\\[(?<data>.*?)]]>"
-            + "|<(?<close>/?)(?<name>[A-Za-z][\\w:.-]*)(?<attributes>(?:[^>\"'/]++|\"[^\"]*+\"|'[^']*+'|/(?!>))*+)(?<empty>/?)>", Pattern.DOTALL);
+            + "|<(?<close>/?)(?<name>[A-Za-z][\\w:.-]*)(?<attributes>(?:[^>\"'/]++|\"[^\"]*+\"|'[^']*+'|/(?!>))*+)(?<empty>/?)>",
+            Pattern.DOTALL);
     private static final Pattern ENTITY = Pattern.compile("&(#x[0-9A-Fa-f]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]*);");
-    private static final List<String> BLOCKS = List.of("p", "div", "li", "br", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote");
+    private static final List<String> BLOCKS = List.of("p", "div", "li", "br", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre",
+            "blockquote");
     private static final Properties ENTITIES = entities();
 
-    /** 다른 표의 칸 안에 있는 표는 뺀다. */
+    /** Leaves out tables inside a cell of another table. */
     static List<StorageTable> parse(String storage) throws IOException {
         List<StorageTable> tables = new ArrayList<>();
         collect(tree(storage), storage, tables);
@@ -85,7 +90,8 @@ record StorageTable(String id, List<Row> rows, int columnsEnd) {
                 for (Node cell : row.children) {
                     if (!cell.name.equals("td") && !cell.name.equals("th")) continue;
                     cells.add(new Cell(cell.name, storage.substring(cell.start, cell.from), text(cell),
-                            merged(cell.attribute("rowspan")) || merged(cell.attribute("colspan")), cell.start, cell.from, cell.to, cell.end));
+                            merged(cell.attribute("rowspan")) || merged(cell.attribute("colspan")), cell.start, cell.from, cell.to,
+                            cell.end));
                 }
                 rows.add(new Row(cells, row.start, row.to, row.end));
             }
@@ -103,7 +109,7 @@ record StorageTable(String id, List<Row> rows, int columnsEnd) {
         Matcher matcher = TOKEN.matcher(storage);
         int last = 0;
         while (matcher.find()) {
-            // 줄바꿈은 태그를 보기 좋게 늘어놓은 것일 뿐이다
+            // Line breaks only format the markup
             addText(open.peek(), decode(storage.substring(last, matcher.start())).replaceAll("[ \\t\\r\\n]+", " "));
             last = matcher.end();
             if (matcher.group("data") != null) {
@@ -131,7 +137,7 @@ record StorageTable(String id, List<Row> rows, int columnsEnd) {
         parent.children.add(node);
     }
 
-    /** 칸에 보이는 글. 문단과 줄바꿈은 새 줄로 바꾼다. */
+    /** The visible text of a cell. Paragraphs and line breaks become new lines. */
     private static String text(Node cell) {
         StringBuilder text = new StringBuilder();
         append(cell, "", text);
@@ -141,12 +147,12 @@ record StorageTable(String id, List<Row> rows, int columnsEnd) {
     private static void append(Node node, String macro, StringBuilder text) {
         boolean block = BLOCKS.contains(node.name);
         switch (node.name) {
-            // 매크로의 설정값은 화면에 보이지 않는다. 상태 매크로의 제목만 글자로 보인다
+            // Macro parameters are not visible. Only the title of a status macro is shown as text
             case "ac:parameter" -> {
                 if (!macro.equals("status") || !node.attribute("ac:name").equals("title")) return;
             }
             case "ac:structured-macro" -> macro = node.attribute("ac:name");
-            // 링크에 따로 적은 글이 없으면 페이지의 제목이 보인다
+            // A link without its own text shows the title of the page
             case "ri:page" -> text.append(node.attribute("ri:content-title"));
             case "time" -> text.append(node.attribute("datetime"));
             default -> { }
@@ -162,10 +168,12 @@ record StorageTable(String id, List<Row> rows, int columnsEnd) {
         return ENTITY.matcher(text).replaceAll(match -> {
             String name = match.group(1);
             try {
-                int code = name.startsWith("#x") ? Integer.parseInt(name.substring(2), 16) : name.startsWith("#") ? Integer.parseInt(name.substring(1))
+                int code = name.startsWith("#x") ? Integer.parseInt(name.substring(2), 16) : name.startsWith("#")
+                        ? Integer.parseInt(name.substring(1))
                         : Integer.parseInt(ENTITIES.getProperty(name, "-1"));
-                // 줄바꿈하지 않는 공백은 눈에 보이지 않아 이름을 비교할 때 방해가 된다
-                return Matcher.quoteReplacement(code == 0xA0 ? " " : Character.isValidCodePoint(code) ? Character.toString(code) : match.group());
+                // Non-breaking spaces are invisible and get in the way when comparing names
+                return Matcher.quoteReplacement(code == 0xA0 ? " " : Character.isValidCodePoint(code)
+                        ? Character.toString(code) : match.group());
             } catch (NumberFormatException e) {
                 return Matcher.quoteReplacement(match.group());
             }
@@ -182,7 +190,7 @@ record StorageTable(String id, List<Row> rows, int columnsEnd) {
         return entities;
     }
 
-    /** 칸의 색 같은 속성은 남기고 내용만 바꾼다. */
+    /** Replaces only the content and keeps attributes such as the cell color. */
     static Edit replace(Cell cell, String value) {
         String open = cell.open.endsWith("/>") ? cell.open.substring(0, cell.open.length() - 2).stripTrailing() + ">" : cell.open;
         return new Edit(cell.start, cell.end, open + content(value) + "</" + cell.tag + ">");
@@ -198,7 +206,7 @@ record StorageTable(String id, List<Row> rows, int columnsEnd) {
                 .collect(Collectors.joining());
     }
 
-    /** 앞에서부터 바꾸면 뒤의 자리가 밀리므로 뒤에서부터 바꾼다. */
+    /** Replacing from the front would shift later positions, so this goes from the back. */
     static String apply(String storage, List<Edit> edits) {
         StringBuilder result = new StringBuilder(storage);
         for (Edit edit : edits.stream().sorted(Comparator.comparingInt(Edit::start).reversed()).toList()) {

@@ -40,7 +40,10 @@ import java.awt.event.MouseEvent;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/** Git Log처럼 변경을 한 줄씩 늘어놓고, 고른 변경의 자세한 내용을 옆이나 아래에 보여 준다. 커밋을 누르면 Git Log에서 연다. */
+/**
+ * Lists changes one per line like the Git Log, with the details of the selected change beside or below. Clicking a
+ * commit opens it in the Git Log.
+ */
 final class HistoryView extends JPanel {
 
     private enum Column {
@@ -64,7 +67,10 @@ final class HistoryView extends JPanel {
     private final Hint note = new Hint("", 300);
     private List<Change> shown = List.of();
 
-    /** wide이면 여러 용어를 함께 보여 주는 넓은 창이다. 아니면 한 용어의 이력을 좁은 창에 보여 준다. */
+    /**
+     * With {@code wide}, a wide view shows several terms together; otherwise a narrow one shows the history of one
+     * term.
+     */
     HistoryView(Project project, boolean wide) {
         super(new BorderLayout());
         this.project = project;
@@ -77,7 +83,7 @@ final class HistoryView extends JPanel {
         table.setDefaultRenderer(Object.class, new Renderer());
         for (int i = 0; i < columns.size(); i++) {
             Column column = columns.get(i);
-            // 좁은 창에서는 바뀐 내용이 먼저 줄어들지 않게 날짜를 짧게 적는다
+            // In a narrow view, write the date short so that the change itself keeps its width
             int width = JBUI.scale(!wide && column == Column.DATE ? 95 : column.width);
             table.getColumnModel().getColumn(i).setPreferredWidth(width);
             if (column == Column.COMMIT || !wide && column != Column.CHANGE) table.getColumnModel().getColumn(i).setMaxWidth(width * 3 / 2);
@@ -98,7 +104,7 @@ final class HistoryView extends JPanel {
         note.setBorder(JBUI.Borders.empty(4, 8));
         add(note, BorderLayout.SOUTH);
         if (!wide) {
-            // 창이 넓으면 Git Log처럼 옆에 놓는다
+            // In a wide window, place it beside the list like the Git Log
             addComponentListener(new ComponentAdapter() {
                 @Override
                 public void componentResized(ComponentEvent event) {
@@ -139,7 +145,7 @@ final class HistoryView extends JPanel {
         });
     }
 
-    /** 같은 변경을 다시 받으면 고른 줄을 그대로 둔다. */
+    /** Keeps the selected line when the same changes arrive again. */
     void show(List<Change> changes, String text) {
         note.setText(text);
         note.setVisible(!text.isBlank());
@@ -171,14 +177,16 @@ final class HistoryView extends JPanel {
         TermHistory.Version version = change.version();
         StringBuilder html = new StringBuilder("<b>").append(TermDetailPanel.escape(term.word())).append("</b> = ")
                 .append(TermDetailPanel.escape(term.codeInNames())).append("<br>").append(TermDetailPanel.escape(summary(change, "\n")));
-        if (change.kind() != TermHistory.Kind.EDITED && !term.description().isEmpty()) html.append("<br>").append(TermDetailPanel.escape(term.description()));
-        html.append("<br><br>").append(TermDetailPanel.gray(TermDetailPanel.escape(version.date() == null ? date(change) : version.author() + " · " + date(change))));
+        if (change.kind() != TermHistory.Kind.EDITED && !term.description().isEmpty())
+            html.append("<br>").append(TermDetailPanel.escape(term.description()));
+        html.append("<br><br>").append(TermDetailPanel.gray(TermDetailPanel.escape(version.date() == null
+                ? date(change) : version.author() + " · " + date(change))));
         if (!version.revision().isEmpty()) html.append("&nbsp;&nbsp;").append(link(version));
         if (!version.message().isEmpty()) html.append("<br><br>").append(TermDetailPanel.escape(version.message()));
         return html.toString();
     }
 
-    /** 누르면 {@link #openCommit}으로 여는 커밋 번호. 열 수 없으면 빈 문자열이다. */
+    /** The revision to open with {@link #openCommit} on click, or an empty string when it cannot be opened. */
     static String link(TermHistory.Version version) {
         String revision = StringUtil.escapeXmlEntities(version.revision());
         return revision.isEmpty() ? "" : "<a href=\"" + revision + "\">" + brief(version.revision()) + "</a>";
@@ -250,8 +258,10 @@ final class HistoryView extends JPanel {
             Column kind = columns.get(table.convertColumnIndexToModel(column));
             setBorder(JBUI.Borders.empty(0, 6));
             setBackground(RenderingUtil.getBackground(table, selected));
-            setForeground(selected ? RenderingUtil.getForeground(table, true) : kind == Column.COMMIT ? JBUI.CurrentTheme.Link.Foreground.ENABLED
-                    : kind == Column.AUTHOR || kind == Column.DATE ? UIUtil.getContextHelpForeground() : RenderingUtil.getForeground(table, false));
+            setForeground(selected ? RenderingUtil.getForeground(table, true) : kind == Column.COMMIT
+                    ? JBUI.CurrentTheme.Link.Foreground.ENABLED
+                    : kind == Column.AUTHOR || kind == Column.DATE
+                    ? UIUtil.getContextHelpForeground() : RenderingUtil.getForeground(table, false));
             setToolTipText(kind == Column.COMMIT && !getText().isEmpty() ? Texts.get("history.open")
                     : kind == Column.DATE ? date(shown.get(row)) : null);
             return this;

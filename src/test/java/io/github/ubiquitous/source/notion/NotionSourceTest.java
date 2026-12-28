@@ -30,7 +30,7 @@ import java.util.Set;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 노션을 흉내 내는 서버로 로그인부터 행 저장까지 확인한다. 실제 계정은 쓰지 않는다. */
+/** Checks everything from sign-in to saving rows with a server that imitates Notion. No real account is used. */
 public class NotionSourceTest extends BasePlatformTestCase {
 
     private static final String DATABASE = "195de9221179449fab8075a27c979105";
@@ -42,10 +42,10 @@ public class NotionSourceTest extends BasePlatformTestCase {
     private final List<JsonObject> pages = new ArrayList<>();
     private HttpServer server;
     private int next = 9, busy;
-    /** 이 번째 저장 요청부터 실패한다. */
+    /** Fails from this save request on. */
     private int failFrom = Integer.MAX_VALUE, failTo = Integer.MAX_VALUE, writes;
     private boolean incomplete;
-    /** 토큰과 그 봇의 번호. allowed만 데이터베이스를 열 수 있다. */
+    /** Tokens and the ids of their bots. Only {@code allowed} can open the database. */
     private final Map<String, String> bots = new HashMap<>(Map.of("T", "company", "P", "home"));
     private final List<String> used = new ArrayList<>();
     private String allowed = "T";
@@ -53,7 +53,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
     @Override
     protected void setUp() throws Exception {
         super.setUp();
-        // 만든 시각이 같으면 ID의 순서로 읽는다
+        // With equal creation times, reads in the order of ids
         page("b", "강의", "Course", "", null);
         page("a", "회원", "Member", "가입한 사람", "개념");
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -67,7 +67,8 @@ public class NotionSourceTest extends BasePlatformTestCase {
                 String token = String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")).replace("Bearer ", "");
                 used.add(token);
                 if (path.equals("/users/me") && bots.containsKey(token)) {
-                    answer = "{\"id\":\"" + bots.get(token) + "\",\"name\":\"용어\",\"bot\":{\"workspace_name\":\"" + bots.get(token) + " 팀\"}}";
+                    answer = "{\"id\":\"" + bots.get(token) + "\",\"name\":\"용어\",\"bot\":{\"workspace_name\":\"" + bots.get(token)
+                            + " 팀\"}}";
                 } else if (bots.containsKey(token) && !token.equals(allowed)) {
                     status = 404;
                     answer = "{}";
@@ -97,7 +98,8 @@ public class NotionSourceTest extends BasePlatformTestCase {
         server.start();
         signOut();
         NotionClient.getInstance().replaceForTest("http://127.0.0.1:" + server.getAddress().getPort() + "/");
-        TestDialogManager.setTestInputDialog(message -> "https://www.notion.so/team/Terms-" + DATABASE + "?v=00000000000000000000000000000000");
+        TestDialogManager.setTestInputDialog(message -> "https://www.notion.so/team/Terms-" + DATABASE
+                + "?v=00000000000000000000000000000000");
         TestDialogManager.setTestDialog(message -> {
             messages.add(message);
             return Messages.OK;
@@ -164,7 +166,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
         return value;
     }
 
-    /** 노션처럼 저장한 글에 plain_text를 붙인다. */
+    /** Adds plain_text to saved text like Notion does. */
     private void put(JsonObject values, String name, JsonObject written) {
         if (!schema.has(name)) throw new IllegalStateException("400");
         String type = schema.getAsJsonObject(name).get("type").getAsString();
@@ -187,7 +189,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
         if (path.equals("/data_sources/ds-1") && method.equals("GET")) return NotionProperty.wrap("properties", schema).toString();
         if (path.equals("/data_sources/ds-1/query")) {
             List<JsonObject> found = pages.stream().filter(page -> !page.get("in_trash").getAsBoolean()).toList();
-            // 한 번에 하나씩만 돌려준다
+            // Returns only one at a time
             int start = body.has("start_cursor") ? body.get("start_cursor").getAsInt() : 0;
             JsonObject answer = new JsonObject();
             JsonArray results = new JsonArray();
@@ -211,7 +213,8 @@ public class NotionSourceTest extends BasePlatformTestCase {
         if (path.equals("/pages")) {
             assertEquals("{\"type\":\"data_source_id\",\"data_source_id\":\"ds-1\"}", body.get("parent").toString());
             JsonObject page = page("p" + next--, "", "", "", null);
-            body.getAsJsonObject("properties").entrySet().forEach(entry -> put(page.getAsJsonObject("properties"), entry.getKey(), entry.getValue().getAsJsonObject()));
+            body.getAsJsonObject("properties").entrySet().forEach(entry ->
+                    put(page.getAsJsonObject("properties"), entry.getKey(), entry.getValue().getAsJsonObject()));
             return page.toString();
         }
         JsonObject page = pages.stream().filter(other -> path.equals("/pages/" + other.get("id").getAsString())).findFirst().orElseThrow();
@@ -236,14 +239,15 @@ public class NotionSourceTest extends BasePlatformTestCase {
 
     private List<String> live() {
         return pages.stream().filter(page -> !page.get("in_trash").getAsBoolean()).map(page -> page.getAsJsonObject("properties"))
-                .map(values -> NotionProperty.text(values.getAsJsonObject("이름")) + "=" + NotionProperty.text(values.getAsJsonObject("코드"))).toList();
+                .map(values -> NotionProperty.text(values.getAsJsonObject("이름")) + "="
+                        + NotionProperty.text(values.getAsJsonObject("코드"))).toList();
     }
 
-    public void test데이터베이스를_연결하면_표로_가져온다() throws Exception {
+    public void testLinkingADatabaseFetchesATable() throws Exception {
         String text = VfsUtilCore.loadText(connected());
         assertTrue(text, text.contains("source=notion location=" + LOCATION + " hash="));
         assertTrue(text, text.contains("(https://www.notion.so/" + DATABASE + ")"));
-        // 제목 열을 용어로 읽고, 고칠 때마다 바뀌는 열은 가져오지 않는다
+        // Reads the title column as the term and leaves out columns that change with every edit
         assertTrue(text, text.contains("""
                 | 이름 (term) | 코드 | 설명 | 분류 | 담당 |
                 | --- | --- | --- | --- | --- |
@@ -254,7 +258,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals(List.of(), messages);
     }
 
-    public void test창에서_고치면_행마다_저장한다() throws Exception {
+    public void testEditsInTheWindowAreSavedRowByRow() throws Exception {
         connected();
         service().update(service().terms().getLast(), Map.of("@code", "Lecture", "@description", "가".repeat(1999) + "😀나", "@type", "개념"));
         assertEquals(1, requests.stream().filter(request -> request.startsWith("PATCH")).count());
@@ -263,7 +267,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals("개념", lecture.get("@type"));
         assertTrue(lecture.description().endsWith("😀나"));
 
-        // 노션에서 정한 순서가 달라도 잘못 저장됐다고 알리지 않는다
+        // Does not report a wrong save when Notion uses another order
         service().merge(Map.of(), List.of(new Term("쿠폰", "Coupon", ""), new Term("후기", "Review", "평가", -1, Map.of("비고", "새 열"))));
         assertEquals(List.of("강의=Lecture", "회원=Member", "쿠폰=Coupon", "후기=Review"), live());
         assertEquals("새 열", service().terms().stream().filter(term -> term.word().equals("후기")).findFirst().orElseThrow().get("비고"));
@@ -274,7 +278,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals(List.of(), warnings);
     }
 
-    public void test도중에_실패하면_앞서_저장한_것을_되돌린다() throws Exception {
+    public void testUndoesEarlierSavesWhenOneFails() throws Exception {
         VirtualFile file = connected();
         String before = VfsUtilCore.loadText(file);
         List<String> rows = live();
@@ -293,7 +297,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals(before, VfsUtilCore.loadText(file));
     }
 
-    public void test예상하지_못한_오류에도_되돌린다() {
+    public void testUndoesOnUnexpectedErrorsToo() {
         List<String> done = new ArrayList<>();
         assertThrows(IllegalStateException.class, () -> NotionSource.run(List.of(
                 new NotionSource.Step(() -> done.add("저장"), () -> done.add("되돌림")),
@@ -303,7 +307,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals(List.of("저장", "되돌림"), done);
     }
 
-    public void test토큰에_다른_글자가_섞여도_토큰을_보여_주지_않는다() {
+    public void testDoesNotShowATokenWithInvalidCharacters() {
         try {
             NotionClient.getInstance().signIn("ntn_비밀", null);
             fail();
@@ -315,35 +319,37 @@ public class NotionSourceTest extends BasePlatformTestCase {
         }
     }
 
-    public void test되돌리지도_못하면_알리고_사본을_지금의_내용과_맞춘다() {
+    public void testReportsAFailedUndoAndUpdatesTheCopy() {
         connected();
         failFrom = 2;
-        assertThrows(IOException.class, "되돌리지 못했습니다", () -> service().merge(Map.of(), List.of(new Term("쿠폰", "Coupon", ""), new Term("후기", "Review", ""))));
+        assertThrows(IOException.class, "되돌리지 못했습니다",
+                () -> service().merge(Map.of(), List.of(new Term("쿠폰", "Coupon", ""), new Term("후기", "Review", ""))));
         assertEquals(List.of("강의=Course", "회원=Member", "쿠폰=Coupon"), live());
         assertEquals(3, service().terms().size());
         assertFalse(service().copyEdited());
     }
 
-    public void test고칠_수_없는_열이면_아무것도_보내지_않는다() {
+    public void testSendsNothingForAnUneditableColumn() {
         connected();
-        assertThrows(IOException.class, "담당 열은", () -> service().merge(Map.of(service().terms().getFirst(), Map.of("담당", "나")), List.of(new Term("쿠폰", "Coupon", ""))));
+        assertThrows(IOException.class, "담당 열은", () -> service()
+                .merge(Map.of(service().terms().getFirst(), Map.of("담당", "나")), List.of(new Term("쿠폰", "Coupon", ""))));
         assertEquals(0, writes);
     }
 
-    public void test요청이_많다고_하면_기다렸다가_다시_보낸다() throws Exception {
+    public void testWaitsAndRetriesWhenRateLimited() throws Exception {
         connected();
         busy = 1;
         service().add(List.of(new Term("쿠폰", "Coupon", "")));
         assertEquals(3, live().size());
     }
 
-    public void test일부만_읽었으면_사본을_바꾸지_않는다() {
+    public void testKeepsTheCopyWhenOnlyPartWasRead() {
         connected();
         incomplete = true;
         assertThrows(IOException.class, "10,000행", () -> new NotionSource().read(LOCATION));
     }
 
-    public void test토큰이_틀리면_다시_묻고_취소하면_그만둔다() throws Exception {
+    public void testAsksAgainForAWrongTokenAndStopsOnCancel() throws Exception {
         answer("wrong", "T");
         connected();
         assertEquals(1, messages.size());
@@ -355,14 +361,14 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertFalse(new NotionSource().ready(LOCATION));
     }
 
-    public void test열_수_있는_로그인을_골라_기억한다() throws Exception {
+    public void testRemembersTheLoginThatWorks() throws Exception {
         NotionSource source = new NotionSource();
         source.signIn(null);
         answer("P");
         source.signIn(null);
         assertEquals(Map.of("company", "company 팀 / 용어", "home", "home 팀 / 용어"), source.logins());
 
-        // 나중에 로그인한 것부터 열어 보고, 다음부터는 열린 것만 쓴다
+        // Tries the newest login first, and from then on uses only the one that works
         answer();
         connected();
         assertEquals(List.of(), messages);
@@ -370,20 +376,20 @@ public class NotionSourceTest extends BasePlatformTestCase {
         source.read(LOCATION);
         assertEquals(Set.of("T"), Set.copyOf(used));
 
-        // 다른 데이터베이스를 여는 로그인은 로그아웃해도 남는다
+        // Signing out keeps logins that open other databases
         source.signOut("home");
         assertEquals(Set.of("company"), source.logins().keySet());
         source.read(LOCATION);
     }
 
-    public void test열_수_없는_계정이면_저장하지_않고_다시_묻는다() throws Exception {
+    public void testAsksAgainInsteadOfStoringAnAccountWithoutAccess() throws Exception {
         answer("P", "T");
         connected();
         assertEquals(1, messages.size());
         assertEquals(Set.of("company"), new NotionSource().logins().keySet());
     }
 
-    public void test토큰을_바꾸면_앞의_로그인을_대신한다() throws Exception {
+    public void testANewTokenReplacesThePreviousLogin() throws Exception {
         connected();
         bots.remove("T");
         bots.put("T2", "company-2");
@@ -396,29 +402,29 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals(3, source.read(LOCATION).rows().size());
     }
 
-    public void test쓰던_로그인이_거절되면_추가한_계정으로_연다() throws Exception {
+    public void testUsesAnAddedAccountWhenTheLoginInUseIsRejected() throws Exception {
         connected();
         bots.put("T2", "company-2");
         NotionSource source = new NotionSource();
         answer("T2");
         source.signIn(null);
-        // 토큰이 만료되었다
+        // The token has expired
         bots.remove("T");
         allowed = "T2";
         assertEquals(3, source.read(LOCATION).rows().size());
-        // 다음부터는 열린 것만 쓴다. 사용자가 지우지 않은 로그인은 남긴다
+        // From then on uses only the one that works. Logins the user did not remove stay
         used.clear();
         source.read(LOCATION);
         assertEquals(Set.of("T2"), Set.copyOf(used));
         assertEquals(Set.of("company", "company-2"), source.logins().keySet());
 
-        // 어느 것으로도 열 수 없으면 쓰던 로그인의 오류를 알린다
+        // If none works, reports the error of the login used so far
         allowed = "없음";
         bots.remove("T2");
         assertThrows(IOException.class, "토큰을 받지 않았습니다", () -> source.read(LOCATION));
     }
 
-    public void test이전_버전의_로그인을_이어_쓴다() throws Exception {
+    public void testKeepsTheLoginOfThePreviousVersion() throws Exception {
         LoginStore store = new LoginStore("Notion");
         store.set("token", "", "T");
         answer();
@@ -427,7 +433,7 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals(3, new NotionSource().read(LOCATION).rows().size());
     }
 
-    public void test되돌릴_때_꾸밈과_링크를_남긴다() {
+    public void testUndoKeepsFormattingAndLinks() {
         JsonObject read = JsonParser.parseString("""
                 {"id":"x","type":"rich_text","rich_text":[{"type":"text","text":{"content":"굵게","link":{"url":"https://a"}},"annotations":{"bold":true},"plain_text":"굵게","href":"https://a"},
                 {"type":"mention","mention":{},"annotations":{"bold":false},"plain_text":"@나"}]}""").getAsJsonObject();

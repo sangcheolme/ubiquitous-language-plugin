@@ -9,7 +9,7 @@ import java.util.List;
 
 public class ImportDialogTest extends BasePlatformTestCase {
 
-    public void test사전에_없는_분류와_축약어_열도_이어_준다() throws Exception {
+    public void testMapsTypeAndAbbreviationColumnsMissingFromTheGlossary() throws Exception {
         var file = myFixture.addFileToProject("glossary.md", "| 명칭 | 영문명 | 설명 |\n|---|---|---|\n| 회원 | Member | 고객 |\n").getVirtualFile();
         GlossaryService glossary = GlossaryService.getInstance(getProject());
         Sheet sheet = new Sheet("용어", List.of(List.of("분류", "명칭", "전체 영문명", "축약어", "설명", "담당"),

@@ -14,7 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** 파일의 행마다 무엇을 할지 정한 결과. 사용자가 확인한 뒤 사전에 반영한다. */
+/** What to do with each row of a file. Applied to the glossary after the user confirms. */
 public record ImportPlan(List<Row> rows) {
 
     public enum Status {
@@ -26,13 +26,17 @@ public record ImportPlan(List<Row> rows) {
         }
     }
 
-    /** number는 파일에서 보이는 1부터의 행 번호다. existing과 changes는 겹치는 용어가 있을 때만, reason은 건너뛸 때만 채운다. */
+    /**
+     * {@code number} is the row number in the file, starting at 1. {@code existing} and {@code changes} are set only
+     * when a term already exists, {@code reason} only when the row is skipped.
+     */
     public record Row(int number, Status status, Term term, Term existing, Map<String, String> changes, String reason) {
     }
 
     /**
-     * mapping은 파일의 열마다 연결한 사전의 열이며, 가져오지 않는 열은 빈 문자열이다.
-     * overwrite가 false면 이미 있는 용어는 그대로 둔다. true여도 파일의 빈 칸으로 기존 값을 지우지 않는다.
+     * {@code mapping} gives the glossary column for each file column, or an empty string for one that is not imported.
+     * Without {@code overwrite}, existing terms stay as they are. Even with it, empty cells in the file do not erase
+     * existing values.
      */
     public static ImportPlan of(List<Term> glossary, Sheet sheet, List<String> mapping, boolean overwrite) {
         Map<String, List<Term>> byPair = new HashMap<>(), byWord = new HashMap<>(), byCode = new HashMap<>();
@@ -98,13 +102,13 @@ public record ImportPlan(List<Row> rows) {
                 values.getOrDefault(GlossaryMarkdown.DESCRIPTION, ""), -1, extras);
     }
 
-    /** 마크다운 표에서 다시 읽었을 때와 같은 모양으로 맞춘다. */
+    /** Gives the text the form it will have when read back from a Markdown table. */
     public static String clean(String text) {
         return Normalizer.normalize(text, Normalizer.Form.NFC).replace("**", "").replace("`", "")
                 .replaceAll("[\\s\\u00A0]+", " ").strip();
     }
 
-    /** 여러 줄로 적는 열은 줄바꿈을 지킨다. */
+    /** Keeps line breaks in columns that allow several lines. */
     public static String clean(String column, String text) {
         return GlossaryMarkdown.isMultiline(column) ? String.join("\n", text.strip().lines().map(ImportPlan::clean).toList()) : clean(text);
     }

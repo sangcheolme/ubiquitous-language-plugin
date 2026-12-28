@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class GlossaryToolWindowTest extends BasePlatformTestCase {
 
-    public void test언어를_바꾸면_열린_창이_바로_바뀐다() {
+    public void testOpenWindowsFollowALanguageChange() {
         String before = AiSettings.getInstance().getState().language;
         AiSettings.getInstance().getState().language = "ko";
         try {
@@ -37,7 +37,7 @@ public class GlossaryToolWindowTest extends BasePlatformTestCase {
             assertEquals("Details", tab(panel(toolWindow)));
             assertEquals(1, toolWindow.getContentManager().getContentCount());
 
-            // 고치던 내용이 있으면 묻고, 계속 고치겠다고 하면 창을 그대로 둔다
+            // Asks when there are unsaved edits, and keeps the window when the user wants to continue
             JComponent editing = panel(toolWindow);
             UIUtil.findComponentOfType(editing, JBTable.class).setRowSelectionInterval(0, 0);
             UIUtil.findComponentOfType(editing, TermDetailPanel.class).edit(GlossaryMarkdown.DESCRIPTION);
@@ -64,18 +64,19 @@ public class GlossaryToolWindowTest extends BasePlatformTestCase {
     }
 
     private static String tab(JComponent panel) {
-        // 상세는 용어를 처음 고를 때 붙는다
+        // The details are attached when a term is first selected
         UIUtil.findComponentOfType(panel, JBTable.class).setRowSelectionInterval(0, 0);
         return UIUtil.findComponentOfType(panel, TermDetailPanel.class).getTitleAt(0);
     }
 
-    /** 설정 화면에서 언어를 고르고 저장한다. 0은 자동, 1은 한국어, 2는 영어다. */
+    /** Chooses and saves a language on the settings page. 0 is automatic, 1 Korean and 2 English. */
     private static void choose(int index) {
         AiConfigurable settings = new AiConfigurable();
         JComponent component = settings.createComponent();
         settings.reset();
         UIUtil.findComponentsOfType(component, JComboBox.class).stream()
-                .filter(box -> String.valueOf(box.getItemAt(box.getItemCount() - 1)).equals("English")).findFirst().orElseThrow().setSelectedIndex(index);
+                .filter(box -> String.valueOf(box.getItemAt(box.getItemCount() - 1)).equals("English")).findFirst().orElseThrow()
+                .setSelectedIndex(index);
         settings.apply();
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
     }

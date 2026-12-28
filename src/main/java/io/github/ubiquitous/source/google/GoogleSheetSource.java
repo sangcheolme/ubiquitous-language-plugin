@@ -24,7 +24,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
-/** 구글 시트의 탭 하나. 위치는 '스프레드시트 ID/탭 번호'다. */
+/** One tab of a Google sheet. The location is 'spreadsheet id/tab id'. */
 public final class GoogleSheetSource implements GlossarySource {
 
     private record Tab(int id, String title, int columns) {
@@ -58,7 +58,8 @@ public final class GoogleSheetSource implements GlossarySource {
 
     @Override
     public boolean accepts(String location) {
-        return location.matches("[A-Za-z0-9_-]+/\\d{1,10}") && Long.parseLong(location.substring(location.lastIndexOf('/') + 1)) <= Integer.MAX_VALUE;
+        return location.matches("[A-Za-z0-9_-]+/\\d{1,10}")
+                && Long.parseLong(location.substring(location.lastIndexOf('/') + 1)) <= Integer.MAX_VALUE;
     }
 
     @Override
@@ -112,7 +113,7 @@ public final class GoogleSheetSource implements GlossarySource {
     @Override
     public Table read(String location) throws IOException {
         String id = ApiRequest.encode(spreadsheet(location));
-        // 탭 이름은 바뀔 수 있으므로 번호로 찾는다
+        // Tab names can change, so find it by id
         Tab tab = tabs(spreadsheet(location)).stream().filter(other -> other.id == tabId(location)).findFirst()
                 .orElseThrow(() -> new IOException(Texts.get("sheet.no.tab")));
         JsonObject answer = GoogleClient.getInstance().get(id + "/values/" + ApiRequest.encode("'" + tab.title.replace("'", "''") + "'"));
@@ -130,7 +131,7 @@ public final class GoogleSheetSource implements GlossarySource {
         SourceTable table = ((SheetTable) before).source;
         int tab = ((SheetTable) before).tab.id;
         JsonArray requests = new JsonArray();
-        // 표 오른쪽에 적어 둔 메모를 덮지 않도록 내용이 있는 마지막 열 다음에 더한다
+        // Add after the last column with content so that notes to the right of the table are not overwritten
         List<Integer> columns = new ArrayList<>(table.columns());
         for (int i = 0; i < change.newColumns().size(); i++) columns.add(table.width() + i);
         int shortage = table.width() + change.newColumns().size() - ((SheetTable) before).tab.columns;
@@ -155,7 +156,7 @@ public final class GoogleSheetSource implements GlossarySource {
             }
             requests.add(request("appendCells", object("sheetId", tab, "rows", rows, "fields", "userEnteredValue")));
         }
-        // 위에서부터 지우면 아래 행의 번호가 바뀐다
+        // Deleting from the top would change the numbers of the rows below
         for (int row : change.deletedRows().stream().sorted(Comparator.reverseOrder()).toList()) {
             int line = table.lines().get(row);
             requests.add(request("deleteDimension", object("range", object("sheetId", tab, "dimension", "ROWS",
@@ -172,7 +173,7 @@ public final class GoogleSheetSource implements GlossarySource {
                 "rows", rows, "fields", "userEnteredValue"));
     }
 
-    /** 글자로 적으므로 =로 시작해도 수식이 되지 않는다. 값이 없으면 칸을 비운다. */
+    /** Written as a string, so text starting with = does not become a formula. An empty value clears the cell. */
     private static JsonObject cell(String value) {
         return value.isEmpty() ? new JsonObject() : object("userEnteredValue", object("stringValue", value));
     }
@@ -200,7 +201,7 @@ public final class GoogleSheetSource implements GlossarySource {
         List<Tab> tabs = new ArrayList<>();
         for (JsonElement sheet : array(answer, "sheets")) {
             JsonObject properties = sheet.getAsJsonObject().getAsJsonObject("properties");
-            // 차트만 있는 탭에는 읽을 칸이 없다
+            // A tab with only a chart has no cells to read
             if (!properties.has("gridProperties")) continue;
             tabs.add(new Tab(properties.has("sheetId") ? properties.get("sheetId").getAsInt() : 0, properties.get("title").getAsString(),
                     properties.getAsJsonObject("gridProperties").get("columnCount").getAsInt()));

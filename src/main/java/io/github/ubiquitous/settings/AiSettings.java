@@ -13,12 +13,12 @@ import org.jetbrains.annotations.NotNull;
 import java.util.ArrayList;
 import java.util.List;
 
-/** CLI의 경로와, 코드를 보내도 된다는 답은 컴퓨터마다 다르므로 설정 동기화로 옮기지 않는다. */
+/** The path of the CLI and the consent to send code differ per computer, so they are left out of settings sync. */
 @Service(Service.Level.APP)
 @State(name = "UbiquitousLanguageAi", storages = @Storage(value = "ubiquitousLanguageAi.xml", roamingType = RoamingType.DISABLED))
 public final class AiSettings implements PersistentStateComponent<AiSettings.Data> {
 
-    /** 화면 언어를 바꿨다. 이미 열린 창은 이것을 듣고 다시 그린다. */
+    /** The UI language was changed. Open windows listen to this and redraw. */
     @Topic.AppLevel
     public static final Topic<Runnable> LANGUAGE = new Topic<>("Ubiquitous Language display language", Runnable.class);
 
@@ -28,18 +28,18 @@ public final class AiSettings implements PersistentStateComponent<AiSettings.Dat
         public String claudeModel = "sonnet";
         public String codexPath = "";
         public String codexModel = "";
-        /** 화면 언어. 비어 있으면 IDE와 운영체제를 따른다. */
+        /** The UI language. Empty follows the IDE and the operating system. */
         public String language = "";
-        /** Rename(⇧F6)을 할 때마다 AI를 호출한다. */
+        /** Calls the AI on every Rename (⇧F6). */
         public boolean renameAi = false;
-        /** renameAi를 켤지 사용자가 이미 정했다. */
+        /** The user has already decided about {@link #renameAi}. */
         public boolean renameAiAnswered = false;
-        /** 추천을 기다리지 않도록 AI를 미리 켜 둔다. */
+        /** Starts the AI in advance so that suggestions do not wait for it. */
         public boolean standby = true;
-        /** 코드와 용어를 보내도 된다고 사용자가 답한 AI. */
+        /** The AIs the user agreed to send code and terms to. */
         public List<Provider> agreed = new ArrayList<>();
 
-        /** 지금 고른 AI에 코드를 보내도 된다. */
+        /** Whether code may be sent to the AI selected now. */
         public boolean agreed() {
             return agreed.contains(provider);
         }
@@ -63,7 +63,7 @@ public final class AiSettings implements PersistentStateComponent<AiSettings.Dat
     @Override
     public void loadState(@NotNull Data state) {
         data = state;
-        // 0.20 이전에는 Rename을 켤 때 받은 동의를 따로 적어 두지 않았다
+        // Before 0.20, the consent given when turning on Rename was not stored separately
         if (data.renameAi && data.agreed.isEmpty()) data.agree();
     }
 }

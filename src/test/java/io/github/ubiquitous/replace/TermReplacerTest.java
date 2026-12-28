@@ -22,9 +22,10 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
     private static final TermChange CHANGE = new TermChange("Vendor", "Party", "거래처");
     private static final List<Term> TERMS = List.of(new Term("거래처", "Party", "함께 일하는 회사"));
 
-    public void test표기법과_복수형이_달라도_찾고_다른_단어는_제외한다() {
+    public void testFindsStylesAndPluralsButNotOtherWords() {
         var order = new TermChange("SalesOrder", "x", "").pattern();
-        for (String text : List.of("SalesOrder", "getSalesOrders", "salesOrderId", "SALES_ORDER", "SALES_ORDERS", "sales-order", "sales_order"))
+        for (String text : List.of("SalesOrder", "getSalesOrders", "salesOrderId", "SALES_ORDER", "SALES_ORDERS", "sales-order",
+                "sales_order"))
             assertTrue(text, order.matcher(text).find());
         var word = new TermChange("Order", "x", "").pattern();
         for (String text : List.of("border", "BORDER", "Orderly", "reorder")) assertFalse(text, word.matcher(text).find());
@@ -42,7 +43,7 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         return ProjectCopy.find(getProject(), CHANGE);
     }
 
-    public void test사본만_고치고_적용한_뒤_되돌린다() throws Exception {
+    public void testEditsOnlyTheCopyAndUndoesAfterApplying() throws Exception {
         Map<String, ProjectCopy.Source> sources = project();
         assertEquals(Set.of("app/Vendor.java", "app/Shop.java"), sources.keySet());
         AiSettings.Data settings = AiSettings.getInstance().getState();
@@ -56,7 +57,7 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         ProjectCopy.Result result = TermReplacer.run(CHANGE, sources, TERMS, new EmptyProgressIndicator());
         assertEquals(2, result.changes().size());
         assertEquals(List.of("db/a.sql: r"), result.skipped());
-        // 새 이름이 잘못된 파일은 이름을 바꾸지 않으므로 확인 대상이 아니다
+        // A file with an invalid new name is not renamed, so it is not checked
         assertEquals(List.of(), result.leftovers());
         assertEquals("Vendor.java", sources.get("app/Vendor.java").file().getName());
 
@@ -77,7 +78,7 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals("package app;\nclass Shop { Vendor vendor; }\n", VfsUtilCore.loadText(shop));
     }
 
-    public void test빠뜨린_곳은_다시_시키고_그래도_남으면_알린다() throws Exception {
+    public void testRetriesMissedPlacesAndReportsTheRest() throws Exception {
         Map<String, ProjectCopy.Source> sources = project();
         AiSettings.Data settings = AiSettings.getInstance().getState();
         settings.provider = Provider.CLAUDE;
@@ -99,35 +100,36 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(2, fixed.changes().size());
     }
 
-    public void test일부러_남긴_줄만_확인에서_뺀다() throws Exception {
+    public void testSkipsOnlyLinesLeftOnPurpose() throws Exception {
         myFixture.addFileToProject("Shop.java", "class Shop {\n    Vendor a;\n    Vendor b;\n}\n");
         myFixture.addFileToProject("V1.sql", "create table vendor (id int);\n");
         try (ProjectCopy copy = ProjectCopy.create(ProjectCopy.find(getProject(), CHANGE))) {
             copy.answer("""
                     {"renames":[],"skipped":[{"file":"Shop.java","text":"Vendor a;","reason":"r"},{"file":"V1.sql","text":"","reason":"m"}]}""");
             assertEquals(List.of("Shop.java:3: Vendor b;"), copy.leftovers(CHANGE.pattern()));
-            // 고친 파일은 줄마다 이유가 있어야 한다
+            // An edited file needs a reason for each line
             Files.writeString(copy.dir().resolve("V1.sql"), "create table vendor (id bigint);\n");
             assertEquals(2, copy.leftovers(CHANGE.pattern()).size());
         }
     }
 
-    public void test비밀_파일은_보내지_않는다() {
-        for (String name : List.of(".env.local", "credentials.json", "client_secret_1.json", "application-secret.yml", ".npmrc", "server.PEM", "prod.tfvars"))
+    public void testDoesNotSendSecretFiles() {
+        for (String name : List.of(".env.local", "credentials.json", "client_secret_1.json", "application-secret.yml", ".npmrc",
+                "server.PEM", "prod.tfvars"))
             assertTrue(name, ProjectFiles.isSecret(name));
         for (String name : List.of("SecretService.java", "secrets.ts", "application.yml", "Environment.java", "monkey.json"))
             assertFalse(name, ProjectFiles.isSecret(name));
     }
 
-    public void test그사이_바뀐_파일은_건너뛴다() {
+    public void testSkipsFilesChangedInTheMeantime() {
         var file = myFixture.addFileToProject("A.java", "class A {}").getVirtualFile();
         var change = new ProjectCopy.Change(file, "A.java", "class Old {}", "class B {}", "B.java");
         assertEquals(1, ProjectCopy.apply(getProject(), List.of(change)).size());
         assertEquals("A.java", file.getName());
     }
 
-    /** LIVE_AI=1 일 때만 로그인된 Claude 계정을 실제로 호출한다. */
-    public void test실제_Claude가_용어를_바꾼다() throws Exception {
+    /** Calls the signed-in Claude account for real, only with LIVE_AI=1. */
+    public void testLiveClaudeReplacesATerm() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
         myFixture.addFileToProject("app/Vendor.java", """
                 package app;
@@ -164,11 +166,11 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
             assertTrue(change.newName().startsWith("Party"));
             assertTrue(change.after().contains("getPartyName"));
         }
-        // 영어만 바꿨으므로 한국어 표기는 그대로여야 한다
+        // Only the English was changed, so the Korean must stay
         assertTrue(result.changes().stream().anyMatch(change -> change.after().contains("거래처(party) 정보")));
     }
 
-    public void test실제_Claude가_한국어_표기만_바꾼다() throws Exception {
+    public void testLiveClaudeReplacesOnlyTheKoreanSpelling() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
         myFixture.addFileToProject("app/VendorService.java", """
                 package app;

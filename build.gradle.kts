@@ -8,9 +8,9 @@ plugins {
 }
 
 group = "io.github.sangcheolme"
-version = "0.21.1"
+version = "0.21.2"
 
-// 이 경로에 IDE가 없는 컴퓨터와 CI에서는 ideVersion을 내려받는다
+// Computers without an IDE at this path, and CI, download ideVersion
 val localIde = providers.gradleProperty("localIdePath").filter { file(it).exists() }
 val ideVersion = providers.gradleProperty("ideVersion")
 
@@ -54,7 +54,7 @@ intellijPlatform {
             untilBuild = provider { null }
         }
     }
-    // 배포할 때만 환경 변수로 넘긴다. 인증서와 키는 저장소에 두지 않는다
+    // Passed as environment variables only when releasing. Certificates and keys stay out of the repository
     signing {
         certificateChain = providers.environmentVariable("CERTIFICATE_CHAIN")
         privateKey = providers.environmentVariable("PRIVATE_KEY")
@@ -63,20 +63,20 @@ intellijPlatform {
     publishing { token = providers.environmentVariable("PUBLISH_TOKEN") }
 }
 
-// 설정 검색에 넣을 문구를 영어로 만든다. 빌드하는 컴퓨터의 언어를 따르지 않게 한다
+// Index the settings search in English, whatever the language of the building computer is
 tasks.buildSearchableOptions { systemProperty("user.language", "en") }
 tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
-// 구글 앱의 clientId와 clientSecret을 적은 파일. 저장소에 올리지 않는다.
-// 구글 시트를 아직 공개하지 않으므로 -PgoogleApp을 넘긴 빌드에만 넣는다
+// The file with the clientId and clientSecret of the Google app. Never commit it.
+// Google Sheets is not released yet, so it is bundled only in builds with -PgoogleApp
 if (providers.gradleProperty("googleApp").isPresent) {
     val googleOauth = layout.projectDirectory.file("google-oauth.properties").asFile
-    require(googleOauth.exists()) { "google-oauth.properties가 없다" }
+    require(googleOauth.exists()) { "google-oauth.properties is missing" }
     tasks.processResources { from(googleOauth) { into("oauth") } }
 }
 tasks.test {
-    // 테스트의 기대값은 한국어 화면을 기준으로 적었다
+    // The tests expect the Korean UI
     jvmArgs("-Duser.language=ko")
-    // 실제 Claude 계정을 호출하는 테스트는 LIVE_AI=1 일 때만 실행된다
+    // Tests that call a real Claude account run only with LIVE_AI=1
     environment("LIVE_AI", providers.environmentVariable("LIVE_AI").getOrElse(""))
     testLogging { events("passed", "failed", "skipped"); showStandardStreams = false }
 }

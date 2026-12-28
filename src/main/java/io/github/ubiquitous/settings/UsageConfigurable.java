@@ -7,7 +7,7 @@ import javax.swing.JComponent;
 import javax.swing.JPanel;
 import java.awt.BorderLayout;
 
-/** 토큰 사용량을 보여 주는 설정 화면. 저장할 값은 없다. */
+/** The settings page that shows token usage. It has nothing to save. */
 public final class UsageConfigurable implements Configurable {
 
     private UsagePanel usage;

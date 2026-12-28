@@ -5,7 +5,10 @@ import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.util.text.StringUtil;
 
-/** 알림. IDE는 알림의 글을 HTML로 읽으므로, 용어나 AI의 답에 든 List<String> 같은 글자가 사라지지 않게 바꿔 넣는다. */
+/**
+ * Notifications. The IDE reads their text as HTML, so characters such as {@code List<String>} in a term or an AI answer
+ * are escaped to keep them visible.
+ */
 public final class Notices {
 
     private Notices() {

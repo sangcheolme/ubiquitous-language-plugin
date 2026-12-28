@@ -49,7 +49,7 @@ public class TermUsagesTest extends BasePlatformTestCase {
         return names().in(name).stream().map(Term::word).toList();
     }
 
-    public void test이름_속의_용어를_찾는다() {
+    public void testFindsTermsInsideNames() {
         myFixture.addFileToProject("glossary.md", GLOSSARY);
         assertEquals(List.of("주문"), in("OrderService"));
         assertEquals(List.of("조회", "주문"), in("findOrders"));
@@ -58,7 +58,7 @@ public class TermUsagesTest extends BasePlatformTestCase {
         assertEquals(List.of("부가 가치세"), in("vatRate"));
         assertEquals(List.of("주문 상품"), in("주문상품"));
         assertEquals(List.of(), in("border"));
-        // 동사는 메서드의 첫 단어에서만 찾는다
+        // Verbs are found only as the first word of a method
         assertEquals(List.of(), in("FindBar"));
         assertEquals(List.of(), in("canFind"));
         assertEquals(List.of(), new Glossary(List.of()).inNames().in("order"));
@@ -66,17 +66,18 @@ public class TermUsagesTest extends BasePlatformTestCase {
 
     private List<String> declarations(String word) {
         List<Term> terms = GlossaryService.getInstance(getProject()).terms().stream().filter(term -> term.word().equals(word)).toList();
-        return background(() -> TermUsages.find(getProject(), terms)).stream().map(pointer -> pointer.getElement()).map(PsiElement::getText).toList();
+        return background(() -> TermUsages.find(getProject(), terms)).stream().map(pointer -> pointer.getElement())
+                .map(PsiElement::getText).toList();
     }
 
     private <T> T background(java.util.concurrent.Callable<T> work) {
         return PlatformTestUtil.waitForFuture(ApplicationManager.getApplication().executeOnPooledThread(work), 20_000);
     }
 
-    public void test용어를_쓴_선언만_찾는다() {
+    public void testFindsOnlyDeclarationsUsingATerm() {
         myFixture.addFileToProject("glossary.md", GLOSSARY);
         myFixture.addFileToProject("OrderService.java", CODE);
-        // 매개변수, 지역 변수, 생성자는 빼고 record의 필드는 넣는다
+        // Leaves out parameters, local variables and constructors, and includes record fields
         assertEquals(List.of("OrderService", "findOrders"), declarations("주문"));
         assertEquals(List.of("orderProducts", "OrderProduct"), declarations("주문 상품"));
         assertEquals(List.of("ACTIVE"), declarations("재직"));
@@ -85,10 +86,10 @@ public class TermUsagesTest extends BasePlatformTestCase {
         assertEquals(List.of(), declarations("쿠폰"));
     }
 
-    public void test코드에_없는_용어를_찾는다() {
+    public void testFindsTermsMissingFromTheCode() {
         myFixture.addFileToProject("glossary.md", GLOSSARY);
         myFixture.addFileToProject("OrderService.java", CODE);
-        // 주석에만 나온 쿠폰과 예약어 class뿐인 반이 남는다
+        // What remains is 쿠폰 (coupon), found only in comments, and 반 (class), found only as the keyword class
         assertEquals(List.of("반", "쿠폰"), background(() -> TermUsages.unused(getProject())).stream().map(Term::word).toList());
         assertEquals("a \"http://b\"  \n c", TermUsages.withoutComments("a \"http://b\" // x\n c", "java"));
         assertEquals("a // b  \n", TermUsages.withoutComments("a // b # x\n", "py"));
@@ -104,25 +105,27 @@ public class TermUsagesTest extends BasePlatformTestCase {
         return found;
     }
 
-    public void test이름에_용어의_뜻을_붙인다() throws Exception {
+    public void testAddsMeaningsToNames() throws Exception {
         var glossary = myFixture.addFileToProject("glossary.md", GLOSSARY).getVirtualFile();
         myFixture.configureByText("OrderService.java", CODE);
         Map<String, String> tooltips = tooltips();
         assertEquals("<html><b>주문</b> = Order · 엔티티<br>고객이 &lt;b&gt;산&lt;/b&gt; 것</html>", tooltips.get("OrderService"));
         assertTrue(tooltips.get("findOrders"), tooltips.get("findOrders").contains("조회</b> = find · 동사<br>없을 수 있다<br><b>주문"));
         assertFalse(tooltips.toString(), tooltips.containsKey("class") || tooltips.containsKey("Coupon") || tooltips.containsKey("text"));
-        com.intellij.openapi.application.WriteAction.run(() -> glossary.setBinaryContent(GLOSSARY.replace("| 주문 |", "| 오더 |").getBytes(glossary.getCharset())));
+        com.intellij.openapi.application.WriteAction.run(() ->
+                glossary.setBinaryContent(GLOSSARY.replace("| 주문 |", "| 오더 |").getBytes(glossary.getCharset())));
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
         assertTrue(tooltips().get("OrderService").contains("오더"));
-        // 글에는 붙이지 않는다
+        // Not added to prose
         myFixture.configureByText("a.txt", "Order");
         assertTrue(tooltips().isEmpty());
     }
 
-    /** 큰 사전에서도 편집기가 느려지지 않아야 한다. */
-    public void test용어_1만_개에서도_이름을_빨리_찾는다() {
+    /** The editor must not slow down even with a large glossary. */
+    public void testFindsNamesQuicklyWithTenThousandTerms() {
         List<Term> terms = new java.util.ArrayList<>();
-        for (int i = 0; i < 10_000; i++) terms.add(new Term("용어" + i, "Order" + (char) ('A' + i % 26) + "x" + (char) ('A' + i / 26 % 26) + "y" + (char) ('A' + i / 676) + "z", ""));
+        for (int i = 0; i < 10_000; i++) terms.add(new Term("용어" + i, "Order" + (char) ('A' + i % 26) + "x" + (char) ('A' + i / 26 % 26)
+                + "y" + (char) ('A' + i / 676) + "z", ""));
         NameTerms names = new Glossary(terms).inNames();
         long start = System.nanoTime();
         for (int i = 0; i < 2_000; i++) names.in("findOrderAxByCz" + i);

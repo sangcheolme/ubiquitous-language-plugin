@@ -28,10 +28,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
-/** 파일의 열을 사전의 열과 연결하고, 사전이 어떻게 바뀔지 미리 보여 준다. */
+/** Maps the columns of a file to glossary columns and previews how the glossary will change. */
 final class ImportDialog extends DialogWrapper {
 
-    /** name이 빈 문자열이면 가져오지 않는다. */
+    /** An empty {@code name} means the column is not imported. */
     private record Target(String name, String label) {
         @Override
         public String toString() {
@@ -91,7 +91,9 @@ final class ImportDialog extends DialogWrapper {
             targets.addItem(new Target("", Texts.get("import.none")));
             for (String column : columns) targets.addItem(new Target(column, titles.apply(column)));
             if (!title.isEmpty() && !columns.contains(title)
-                    && columns.stream().noneMatch(column -> titles.apply(column).equals(title))) targets.addItem(new Target(columns.contains(name) ? title : name, Texts.get("import.new.column", title)));
+                    && columns.stream().noneMatch(column -> titles.apply(column)
+                            .equals(title))) targets.addItem(new Target(columns.contains(name) ? title : name,
+                    Texts.get("import.new.column", title)));
             for (int j = 1; j < targets.getItemCount(); j++) {
                 if (targets.getItemAt(j).name().equals(name) && used.add(name)) targets.setSelectedIndex(j);
             }
@@ -122,7 +124,8 @@ final class ImportDialog extends DialogWrapper {
                 model.addRow(new Object[]{row.number(), row.status(), row.term().word(), row.term().code(), detail(row, titles)});
             }
             List<String> counts = new ArrayList<>();
-            for (Status status : Status.values()) if (plan.count(status) > 0) counts.add(Texts.get("import.count", status, plan.count(status)));
+            for (Status status : Status.values()) if (plan.count(status) > 0)
+                counts.add(Texts.get("import.count", status, plan.count(status)));
             summary.setText(counts.isEmpty() ? Texts.get("import.empty") : String.join(", ", counts));
         }
         setOKActionEnabled(plan != null && plan.count(Status.ADD) + plan.count(Status.CHANGE) > 0);
@@ -141,7 +144,7 @@ final class ImportDialog extends DialogWrapper {
 
     private String problem() {
         List<String> names = names().stream().filter(name -> !name.isEmpty()).toList();
-        // 코드 이름은 영어로 적은 용어에서 만들 수 있으므로, 없으면 행마다 판단한다
+        // Code names can be made from English terms, so without that column each row is judged on its own
         if (!names.contains(GlossaryMarkdown.TERM)) return Texts.get("import.choose", titles.apply(GlossaryMarkdown.TERM));
         Set<String> seen = new HashSet<>();
         for (String name : names) if (!seen.add(name)) return Texts.get("import.twice", titles.apply(name));

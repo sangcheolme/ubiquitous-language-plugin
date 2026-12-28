@@ -34,12 +34,12 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Confluence Cloud 페이지의 표 하나. 위치는 '사이트/페이지 번호/표'다.
- * 표는 Confluence가 붙인 id로 찾고, id가 없는 예전 표는 용어 표 가운데 몇 번째인지를 n1처럼 적는다.
+ * One table on a Confluence Cloud page. The location is 'site/page id/table'. A table is found by the id Confluence
+ * gave it; for an old table without one, the location holds its position among the glossary tables, such as n1.
  */
 public final class ConfluenceSource implements GlossarySource {
 
-    /** 토큰을 보낼 곳이므로 Atlassian의 주소만 받는다. */
+    /** The token is sent here, so only Atlassian addresses are accepted. */
     private static final Pattern SITE = Pattern.compile("(?:https://)?([a-z0-9-]+\\.atlassian\\.net)(?:/.*)?", Pattern.CASE_INSENSITIVE);
     private static final Pattern PAGE = Pattern.compile("/pages/(?:[a-z][\\w-]*/)?(\\d+)|[?&]pageId=(\\d+)");
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9-]{8,}");
@@ -51,7 +51,7 @@ public final class ConfluenceSource implements GlossarySource {
         }
     }
 
-    /** 표를 고르는 목록에 보여 줄 이름. */
+    /** The name shown in the list of tables. */
     private record Choice(String key, String label) {
         @Override
         public String toString() {
@@ -93,7 +93,8 @@ public final class ConfluenceSource implements GlossarySource {
     @Override
     public Map<String, String> logins() {
         Map<String, String> logins = new LinkedHashMap<>();
-        for (ConfluenceClient.Login login : ConfluenceClient.getInstance().logins()) logins.put(login.site(), login.site() + " (" + login.email() + ")");
+        for (ConfluenceClient.Login login : ConfluenceClient.getInstance().logins())
+            logins.put(login.site(), login.site() + " (" + login.email() + ")");
         return logins;
     }
 
@@ -112,19 +113,21 @@ public final class ConfluenceSource implements GlossarySource {
         ConfluenceClient.getInstance().signOut(login);
     }
 
-    /** 취소하면 false다. 토큰이 틀리면 다시 묻는다. */
+    /** Returns false when cancelled. Asks again when the token is wrong. */
     private boolean signIn(@Nullable Project project, @Nullable JComponent parent, String wanted) throws IOException {
         String site = wanted, email = "";
         while (true) {
             List<String> answer = SignInDialog.ask(project, parent, Texts.get("token.title", name()), Texts.get("confluence.token.hint"),
-                    "https://id.atlassian.com/manage-profile/security/api-tokens", List.of(new Field(Texts.get("confluence.site"), site, false),
+                    "https://id.atlassian.com/manage-profile/security/api-tokens",
+                    List.of(new Field(Texts.get("confluence.site"), site, false),
                             new Field(Texts.get("confluence.email"), email, false), new Field(Texts.get("token.label"), "", true)));
             if (answer == null) return false;
             site = answer.get(0);
             email = answer.get(1);
             try {
                 String host = site(site);
-                if (!wanted.isEmpty() && !host.equals(wanted)) throw new AccessRequiredException(Texts.get("confluence.other.site", wanted, host));
+                if (!wanted.isEmpty() && !host.equals(wanted))
+                    throw new AccessRequiredException(Texts.get("confluence.other.site", wanted, host));
                 return ModalWork.run(project, parent, Texts.get("token.checking"), () -> {
                     ConfluenceClient.getInstance().signIn(host, answer.get(1), answer.get(2));
                     return null;
@@ -154,7 +157,7 @@ public final class ConfluenceSource implements GlossarySource {
         try {
             choices = wait(project, () -> choices(site, id));
         } catch (AccessRequiredException e) {
-            // 토큰이 만료되었거나 다른 계정에만 권한이 있을 수 있다
+            // The token may have expired, or only another account may have access
             Messages.showErrorDialog(project, e.getMessage(), name());
             if (!signIn(project, null, site)) return null;
             choices = wait(project, () -> choices(site, id));
@@ -175,7 +178,8 @@ public final class ConfluenceSource implements GlossarySource {
         for (StorageTable table : glossaries(storage(ConfluenceClient.getInstance().page(site, id)))) {
             int number = choices.size() + 1;
             List<List<String>> rows = SourceTable.of(texts(table)).rows();
-            choices.add(new Choice(ID.matcher(table.id()).matches() ? table.id() : "n" + number, number + ". " + rows.stream().skip(1).limit(4)
+            choices.add(new Choice(ID.matcher(table.id()).matches() ? table.id() : "n" + number, number + ". "
+                    + rows.stream().skip(1).limit(4)
                     .map(row -> row.stream().filter(cell -> !cell.isBlank()).findFirst().orElse("")).collect(Collectors.joining(", "))));
         }
         return choices;
@@ -199,7 +203,7 @@ public final class ConfluenceSource implements GlossarySource {
         JsonObject page = ConfluenceClient.getInstance().page(parts[0], parts[1]);
         StorageTable table = find(glossaries(storage(page)), parts[2]);
         SourceTable source = SourceTable.of(texts(table));
-        // 합친 칸이 있으면 뒤의 칸이 밀려 다른 열로 읽힌다
+        // Merged cells shift the ones after them, which would be read as other columns
         for (Row row : table.rows().subList(source.lines().getFirst(), table.rows().size())) {
             if (row.cells().stream().anyMatch(Cell::merged)) throw new IOException(Texts.get("confluence.merged"));
         }
@@ -212,7 +216,7 @@ public final class ConfluenceSource implements GlossarySource {
             int number = Integer.parseInt(key.substring(1));
             if (number >= 1 && number <= tables.size()) return tables.get(number - 1);
         }
-        // 표를 복사해 붙이면 id가 바뀐다. 하나뿐이면 헷갈릴 일이 없다
+        // Copying and pasting a table changes its id. With a single table there is no doubt
         if (tables.size() == 1) return tables.getFirst();
         throw new IOException(Texts.get("confluence.no.table"));
     }
@@ -226,9 +230,10 @@ public final class ConfluenceSource implements GlossarySource {
         List<Integer> columns = new ArrayList<>(source.columns());
         for (int i = 0; i < added; i++) columns.add(source.width() + i);
 
-        // 행 번호 → 열 번호 → 새 값
+        // Row number → column number → new value
         Map<Integer, Map<Integer, String>> values = new TreeMap<>();
-        for (int i = 0; i < added; i++) values.computeIfAbsent(header, key -> new TreeMap<>()).put(source.width() + i, change.newColumns().get(i));
+        for (int i = 0; i < added; i++) values.computeIfAbsent(header, key -> new TreeMap<>())
+            .put(source.width() + i, change.newColumns().get(i));
         for (TableChange.Cell cell : change.cells()) {
             values.computeIfAbsent(source.lines().get(cell.row()), key -> new TreeMap<>()).put(columns.get(cell.column()), cell.value());
         }
@@ -238,7 +243,7 @@ public final class ConfluenceSource implements GlossarySource {
             Map<Integer, String> cells = values.getOrDefault(line, Map.of());
             int size = row.cells().size(), width = size;
             for (int column : cells.keySet()) width = Math.max(width, column + 1);
-            // 열을 더하면 모든 행의 칸 수를 맞춘다
+            // When adding a column, give every row the same number of cells
             if (added > 0) width = Math.max(width, source.width() + added);
             StringBuilder missing = new StringBuilder();
             for (int column = size; column < width; column++) {
@@ -254,13 +259,14 @@ public final class ConfluenceSource implements GlossarySource {
         }
         if (!change.newRows().isEmpty()) {
             StringBuilder text = new StringBuilder();
-            // 첫 열이 머리글인 표에서는 새 행의 첫 칸도 머리글로 만든다
+            // In a table whose first column is a header, make the first cell of a new row a header too
             List<Cell> sample = rows.size() - 1 == header ? List.of() : rows.getLast().cells();
             for (List<String> row : change.newRows()) {
                 text.append("<tr>");
                 for (int column = 0; column < source.width() + added; column++) {
                     int index = columns.indexOf(column);
-                    text.append(StorageTable.cell(column < sample.size() ? sample.get(column).tag() : "td", index < 0 ? "" : row.get(index)));
+                    text.append(StorageTable.cell(column < sample.size() ? sample.get(column).tag() : "td", index < 0
+                            ? "" : row.get(index)));
                 }
                 text.append("</tr>");
             }

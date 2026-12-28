@@ -24,7 +24,10 @@ import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
-/** AI에 보낼 수 있는 프로젝트 파일을 읽는다. 사전, 바이너리, VCS가 무시하는 파일, 비밀 설정은 제외한다. */
+/**
+ * Reads the project files that may be sent to the AI. Leaves out the glossary, binaries, files ignored by version
+ * control and secret settings.
+ */
 public final class ProjectFiles {
 
     private static final int MAX_FILE_LENGTH = 1_000_000;
@@ -32,25 +35,30 @@ public final class ProjectFiles {
     private static final Set<String> CODE = Set.of("java", "kt", "kts", "scala", "groovy", "ts", "tsx", "js", "jsx", "vue", "svelte",
             "py", "go", "rb", "php", "cs", "swift", "rs", "dart", "sql");
 
-    private static final Pattern SECRET = Pattern.compile("(?i)\\.env.*|\\.(?:npmrc|pypirc|netrc|pgpass|htpasswd|git-credentials)|credentials"
+    private static final Pattern SECRET =
+            Pattern.compile("(?i)\\.env.*|\\.(?:npmrc|pypirc|netrc|pgpass|htpasswd|git-credentials)|credentials"
             + "|id_(?:rsa|dsa|ecdsa|ed25519)|.*\\.(?:pem|key|p8|p12|pfx|jks|keystore|tfvars|tfstate)|service[._-]?account.*\\.json"
             + "|(?:.*[._-])?(?:credentials?|secrets?)(?:[._-].*)?\\.(?:json|ya?ml|properties|toml|ini|conf|cfg|xml|txt)");
 
     private ProjectFiles() {
     }
 
-    /** 테스트와 생성된 코드를 뺀 소스 파일을 읽는다. 테스트의 이름은 업무 용어가 아니라 상황을 설명하는 경우가 많다. */
+    /**
+     * Reads source files other than tests and generated code. Names in tests usually describe a situation, not a
+     * business term.
+     */
     public static void readCode(Project project, BiConsumer<VirtualFile, String> reader) {
         ProjectFileIndex index = ProjectFileIndex.getInstance(project);
         read(project, file -> file.getExtension() != null && CODE.contains(file.getExtension().toLowerCase(Locale.ROOT))
                 && !index.isInTestSourceContent(file) && !index.isInGeneratedSources(file), reader);
     }
 
-    /** 백그라운드에서 호출한다. wanted와 reader는 읽기 잠금 안에서 부른다. */
+    /** Call this in the background. {@code wanted} and {@code reader} are called inside a read action. */
     public static void read(Project project, Predicate<VirtualFile> wanted, BiConsumer<VirtualFile, String> reader) {
-        // git pull처럼 IDE 밖에서 생긴 파일을 모르면 일부를 빠뜨린다
+        // Files created outside the IDE, for example by git pull, would be missed otherwise
         VfsUtil.markDirtyAndRefresh(false, true, false, ProjectRootManager.getInstance(project).getContentRoots());
-        // 파일이 많으면 오래 걸린다. 사용자가 입력하면 멈췄다가 처음부터 다시 모아 IDE가 멈칫하지 않게 한다
+        // This is slow in a large project. When the user types, it stops and collects again from the start so that the
+        // IDE does not freeze
         List<VirtualFile> files = ReadAction.nonBlocking(() -> {
             List<VirtualFile> found = new ArrayList<>();
             ProjectFileIndex.getInstance(project).iterateContent(file -> {
@@ -73,17 +81,17 @@ public final class ProjectFiles {
         }
     }
 
-    /** 비밀번호나 키가 들어 있을 만한 파일. SecretService.java 같은 코드는 아니다. */
+    /** A file that may hold passwords or keys. Code such as SecretService.java is not one. */
     public static boolean isSecret(String name) {
         return SECRET.matcher(name).matches();
     }
 
-    /** 프로젝트 폴더 기준 경로. */
+    /** The path relative to the project folder. */
     public static String path(Project project, VirtualFile file) {
         VirtualFile root = ProjectUtil.guessProjectDir(project);
         String path = root == null ? null : VfsUtilCore.getRelativePath(file, root);
         if (path != null) return path;
-        // 프로젝트 폴더 밖에 있는 모듈의 파일
+        // A file of a module outside the project folder
         VirtualFile content = ProjectFileIndex.getInstance(project).getContentRootForFile(file);
         String inner = content == null ? null : VfsUtilCore.getRelativePath(file, content);
         return "external/" + (content == null ? "" : Integer.toHexString(content.getPath().hashCode()) + "/")

@@ -11,7 +11,7 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
 
     private static final String TEXT = "| 한국어 | 영어 |\n|---|---|\n| 회원 | Member |\n| 주문 | Order |\n";
 
-    public void test다른_문서가_바뀌어도_입력_중인_칸을_지킨다() throws Exception {
+    public void testKeepsTheEditedCellWhenAnotherDocumentChanges() throws Exception {
         PsiFile glossary = myFixture.addFileToProject("glossary.md", TEXT);
         JBTable table = UIUtil.findComponentOfType(new GlossaryPanel(getProject(), getTestRootDisposable()), JBTable.class);
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
@@ -23,14 +23,15 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         assertTrue(table.isEditing());
         assertEquals(1, table.getSelectedRow());
 
-        // 사전이 바뀌면 전처럼 새 내용을 보여 준다
-        WriteAction.run(() -> glossary.getVirtualFile().setBinaryContent((TEXT + "| 쿠폰 | Coupon |\n").getBytes(glossary.getVirtualFile().getCharset())));
+        // When the glossary changes, shows the new content as before
+        WriteAction.run(() -> glossary.getVirtualFile()
+                .setBinaryContent((TEXT + "| 쿠폰 | Coupon |\n").getBytes(glossary.getVirtualFile().getCharset())));
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
         assertFalse(table.isEditing());
         assertEquals(3, table.getRowCount());
     }
 
-    public void test용어를_고르면_상세를_보여_주고_고친_뒤에도_선택을_지킨다() throws Exception {
+    public void testShowsDetailsAndKeepsTheSelectionAfterEditing() throws Exception {
         PsiFile glossary = myFixture.addFileToProject("glossary.md", TEXT);
         GlossaryPanel panel = new GlossaryPanel(getProject(), getTestRootDisposable());
         JBTable table = UIUtil.findComponentOfType(panel, JBTable.class);
@@ -39,11 +40,15 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         table.setRowSelectionInterval(1, 1);
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
         assertTrue(shown(panel), shown(panel).contains("주문"));
-        // 앞에 행이 생기고 코드 이름이 그대로면 같은 용어를, 이름이 바뀌면 같은 줄을 계속 보여 준다
-        WriteAction.run(() -> glossary.getVirtualFile().setBinaryContent(TEXT.replace("| 회원", "| 쿠폰 | Coupon |\n| 회원").getBytes(glossary.getVirtualFile().getCharset())));
+        // If a row appears above, keeps showing the same term when the code name is unchanged, or the same line when
+        // the name changed
+        WriteAction.run(() -> glossary.getVirtualFile()
+                .setBinaryContent(TEXT.replace("| 회원", "| 쿠폰 | Coupon |\n| 회원").getBytes(glossary.getVirtualFile().getCharset())));
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
         assertEquals(2, table.getSelectedRow());
-        WriteAction.run(() -> glossary.getVirtualFile().setBinaryContent(TEXT.replace("| 회원", "| 쿠폰 | Coupon |\n| 회원").replace("Order", "Purchase").getBytes(glossary.getVirtualFile().getCharset())));
+        WriteAction.run(() -> glossary.getVirtualFile()
+                .setBinaryContent(TEXT.replace("| 회원", "| 쿠폰 | Coupon |\n| 회원").replace("Order", "Purchase")
+                .getBytes(glossary.getVirtualFile().getCharset())));
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
         assertEquals(2, table.getSelectedRow());
         assertTrue(shown(panel), shown(panel).contains("Purchase"));
@@ -56,7 +61,7 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         return page.getDocument().getText(0, page.getDocument().getLength());
     }
 
-    public void test등록자와_수정자를_이력에서_찾는다() {
+    public void testFindsWhoAddedAndEditedATermInTheHistory() {
         String head = "| 한국어 | 영어 | 설명 |\n|---|---|---|\n";
         var history = io.github.ubiquitous.history.GlossaryHistory.of(java.util.List.of(
                 version(head + "| 강의 | Course | <상품> |\n| 쿠폰 | Coupon | |\n", null, "", ""),
@@ -70,10 +75,12 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         assertTrue(coupon, coupon.contains("커밋 전") && !coupon.contains("이기획"));
         String changes = HistoryView.details(history.of(0).getFirst());
         assertTrue(changes, changes.contains("설명: 상품 → &lt;상품&gt;") && changes.contains("뜻을 다듬는다"));
-        // 커밋한 적이 없으면 커밋 전으로, 버전 관리를 쓰지 않으면 상세에는 아무 말 없이 값만 보여 준다
-        var fresh = io.github.ubiquitous.history.GlossaryHistory.of(java.util.List.of(version(head + "| 강의 | Course | |\n", null, "", "")), true, "main");
+        // Without a commit it says so; without version control the details show only the values
+        var fresh = io.github.ubiquitous.history.GlossaryHistory.of(java.util.List.of(version(head + "| 강의 | Course | |\n", null, "",
+                "")), true, "main");
         assertFalse(fresh.committed());
-        String uncommitted = TermDetailPanel.detail(fresh.terms().getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), fresh.of(0), null);
+        String uncommitted = TermDetailPanel.detail(fresh.terms().getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), fresh.of(0),
+                null);
         assertTrue(uncommitted, uncommitted.contains("등록자") && uncommitted.contains("커밋 전"));
         String none = TermDetailPanel.detail(fresh.terms().getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), null, "이유");
         assertFalse(none, none.contains("이유") || none.contains("등록자"));
@@ -81,10 +88,11 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
     }
 
     private static io.github.ubiquitous.history.TermHistory.Version version(String text, Integer date, String author, String message) {
-        return new io.github.ubiquitous.history.TermHistory.Version(text, date == null ? null : new java.util.Date(date * 86_400_000L), author, message);
+        return new io.github.ubiquitous.history.TermHistory.Version(text, date == null ? null : new java.util.Date(date * 86_400_000L),
+                author, message);
     }
 
-    public void test코드에_없는_용어만_보여_준다() {
+    public void testShowsOnlyTermsMissingFromTheCode() {
         myFixture.addFileToProject("glossary.md", TEXT);
         GlossaryPanel panel = new GlossaryPanel(getProject(), getTestRootDisposable());
         JBTable table = UIUtil.findComponentOfType(panel, JBTable.class);
@@ -104,16 +112,17 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
     }
 
     private static void click(GlossaryPanel panel, String text) {
-        UIUtil.findComponentsOfType(panel, javax.swing.JButton.class).stream().filter(button -> text.equals(button.getText())).findFirst().orElseThrow().doClick();
+        UIUtil.findComponentsOfType(panel, javax.swing.JButton.class).stream().filter(button -> text.equals(button.getText())).findFirst()
+                .orElseThrow().doClick();
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
     }
 
-    public void test상세에서_여러_줄_설명을_고친다() throws Exception {
+    public void testEditsAMultilineDescriptionInTheDetails() throws Exception {
         var glossary = myFixture.addFileToProject("glossary.md", LONG_TEXT).getVirtualFile();
         GlossaryPanel panel = new GlossaryPanel(getProject(), getTestRootDisposable());
         JBTable table = UIUtil.findComponentOfType(panel, JBTable.class);
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
-        // 표에서는 한 줄로 보여 주고, 줄바꿈을 잃지 않도록 칸에서는 고치지 않는다
+        // Shown as one line in the table, and not editable in the cell so that line breaks are not lost
         assertEquals("첫 줄 둘째 줄", table.getValueAt(0, 2));
         assertFalse(table.isCellEditable(0, 2));
         assertTrue(table.isCellEditable(1, 2));
@@ -122,8 +131,9 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         detail.edit("@description");
         assertEquals("첫 줄\n둘째 줄", area(panel).getText());
         area(panel).setText("첫 줄\n\n셋째 줄");
-        // 고치는 동안 다른 줄이 바뀌거나 검색해도 입력을 지킨다
-        WriteAction.run(() -> glossary.setBinaryContent(LONG_TEXT.replace("| 회원", "| 쿠폰 | Coupon | |\n| 회원").getBytes(glossary.getCharset())));
+        // Input survives when another row changes or the user searches
+        WriteAction.run(() -> glossary.setBinaryContent(LONG_TEXT.replace("| 회원", "| 쿠폰 | Coupon | |\n| 회원")
+                .getBytes(glossary.getCharset())));
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
         UIUtil.findComponentOfType(panel, com.intellij.ui.SearchTextField.class).setText("쿠폰");
         assertEquals("첫 줄\n\n셋째 줄", area(panel).getText());
@@ -134,7 +144,7 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         assertNull(area(panel));
     }
 
-    public void test고치던_중에_다른_용어를_고르면_묻는다() throws Exception {
+    public void testAsksWhenAnotherTermIsSelectedWhileEditing() throws Exception {
         var glossary = myFixture.addFileToProject("glossary.md", LONG_TEXT).getVirtualFile();
         GlossaryPanel panel = new GlossaryPanel(getProject(), getTestRootDisposable());
         JBTable table = UIUtil.findComponentOfType(panel, JBTable.class);
@@ -143,7 +153,7 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         com.intellij.openapi.ui.TestDialogManager.setTestDialog(message -> { asked[0]++; return answer[0]; }, getTestRootDisposable());
         table.setRowSelectionInterval(0, 0);
         UIUtil.findComponentOfType(panel, TermDetailPanel.class).edit("@description");
-        // 고친 것이 없으면 묻지 않는다
+        // Does not ask when nothing was edited
         table.setRowSelectionInterval(1, 1);
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
         assertEquals(0, asked[0]);
@@ -165,7 +175,7 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         assertTrue(shown(panel), shown(panel).contains("Order"));
     }
 
-    public void test같은_칸이_밖에서_바뀌면_덮어쓰지_않는다() throws Exception {
+    public void testDoesNotOverwriteAFieldChangedOutside() throws Exception {
         var glossary = myFixture.addFileToProject("glossary.md", LONG_TEXT).getVirtualFile();
         GlossaryPanel panel = new GlossaryPanel(getProject(), getTestRootDisposable());
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
@@ -182,10 +192,10 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         assertTrue(new String(glossary.contentsToByteArray(), glossary.getCharset()).contains("남이 고친"));
     }
 
-    public void test긴_이름_규칙은_저장하지_않는다() {
+    public void testDoesNotSaveRulesThatAreTooLong() {
         for (int length : new int[]{1998, 1999}) {
             RulesDialog dialog = new RulesDialog(getProject(), "a".repeat(length));
-            // 저장할 때 붙는 "- "까지 센다
+            // Counts the "- " added when saving too
             assertEquals(length > 1998, dialog.doValidate() != null);
             com.intellij.openapi.util.Disposer.dispose(dialog.getDisposable());
         }

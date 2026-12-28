@@ -36,14 +36,17 @@ import java.util.regex.Pattern;
 
 import static io.github.ubiquitous.source.notion.NotionProperty.wrap;
 
-/** 노션 데이터베이스 하나. 위치는 '데이터베이스 ID/데이터 원본 ID'다. 한 데이터베이스에 데이터 원본이 여럿일 수 있다. */
+/**
+ * One Notion database. The location is 'database id/data source id', because a database can have several data sources.
+ */
 public final class NotionSource implements GlossarySource {
 
-    private static final Pattern ID = Pattern.compile("(?<![0-9a-f])[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])");
+    private static final Pattern ID =
+            Pattern.compile("(?<![0-9a-f])[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])");
     private static final List<String> ROLES = List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, GlossaryMarkdown.DESCRIPTION,
             GlossaryMarkdown.TYPE, GlossaryMarkdown.ABBREVIATION);
 
-    /** pages의 첫 번째는 머리글 자리이며 비어 있다. */
+    /** The first of {@code pages} stands for the header and is null. */
     private record NotionTable(SourceTable source, List<NotionProperty> properties, List<JsonObject> pages) implements Table {
         @Override
         public List<List<String>> rows() {
@@ -58,7 +61,7 @@ public final class NotionSource implements GlossarySource {
         }
     }
 
-    /** 요청 하나와, 뒤의 요청이 실패했을 때 되돌리는 방법. */
+    /** One request, and how to undo it if a later one fails. */
     record Step(Request send, Request undo) {
     }
 
@@ -113,7 +116,7 @@ public final class NotionSource implements GlossarySource {
         NotionClient.getInstance().signOut(login);
     }
 
-    /** 취소하면 false다. 토큰이 틀리면 다시 묻는다. */
+    /** Returns false when cancelled. Asks again when the token is wrong. */
     private boolean signIn(@Nullable Project project, @Nullable JComponent parent, @Nullable String database) throws IOException {
         while (true) {
             List<String> answer = SignInDialog.ask(project, parent, Texts.get("token.title", name()), Texts.get("notion.token.hint"),
@@ -141,7 +144,7 @@ public final class NotionSource implements GlossarySource {
         try {
             choices = wait(project, () -> choices(id));
         } catch (AccessRequiredException e) {
-            // 토큰이 만료되었거나 다른 계정에만 권한이 있을 수 있다
+            // The token may have expired, or only another account may have access
             Messages.showErrorDialog(project, e.getMessage(), name());
             if (!signIn(project, null, id)) return null;
             choices = wait(project, () -> choices(id));
@@ -153,7 +156,10 @@ public final class NotionSource implements GlossarySource {
         return id + "/" + box.getItem().id;
     }
 
-    /** 주소의 물음표 뒤에는 보기의 번호가 있으므로 그 앞에서 찾는다. 제목이 앞에 붙으므로 마지막 것이 번호다. */
+    /**
+     * The id of a view follows the question mark, so search before it. The title comes first, so the last match is the
+     * id.
+     */
     private static String databaseId(String address) throws IOException {
         Matcher matcher = ID.matcher(address.strip().split("[?#]")[0].toLowerCase(Locale.ROOT));
         String id = null;
@@ -196,7 +202,7 @@ public final class NotionSource implements GlossarySource {
         return new NotionTable(SourceTable.of(all), properties, pages);
     }
 
-    /** 노션은 열의 순서를 알려 주지 않으므로, 읽을 때마다 같도록 역할과 이름으로 정한다. */
+    /** Notion does not report the column order, so it is decided by role and name to be the same on every read. */
     private static List<NotionProperty> properties(Session session, String dataSource) throws IOException {
         List<NotionProperty> properties = new ArrayList<>();
         for (Map.Entry<String, JsonElement> entry : session.get("data_sources/" + dataSource).getAsJsonObject("properties").entrySet()) {
@@ -206,19 +212,25 @@ public final class NotionSource implements GlossarySource {
         properties.sort(Comparator.comparing(NotionProperty::name));
         List<String> roles = GlossaryMarkdown.columnNames(header(properties));
         Map<NotionProperty, Integer> order = new LinkedHashMap<>();
-        for (int i = 0; i < roles.size(); i++) order.put(properties.get(i), ROLES.contains(roles.get(i)) ? ROLES.indexOf(roles.get(i)) : ROLES.size());
+        for (int i = 0; i < roles.size(); i++) order.put(properties.get(i), ROLES.contains(roles.get(i))
+                ? ROLES.indexOf(roles.get(i)) : ROLES.size());
         properties.sort(Comparator.comparing(order::get));
         return properties;
     }
 
-    /** 노션이 처음 만드는 제목 열의 이름은 '이름'이다. 용어 열이 따로 없으면 제목 열을 용어로 읽게 한다. */
+    /**
+     * Notion calls the first title column 'Name'. Without a separate term column, the title column is read as the term.
+     */
     private static List<String> header(List<NotionProperty> properties) {
         List<String> names = properties.stream().map(NotionProperty::name).toList();
         if (GlossaryMarkdown.columnNames(names).contains(GlossaryMarkdown.TERM)) return names;
         return properties.stream().map(property -> property.name() + (property.kind().equals("title") ? " (term)" : "")).toList();
     }
 
-    /** 만든 순서로 읽는다. 만든 시각은 분까지만 있어 같을 수 있으므로 ID로 한 번 더 정한다. */
+    /**
+     * Reads in order of creation. Creation times are only precise to the minute and can be equal, so the id breaks
+     * ties.
+     */
     private static List<JsonObject> pages(Session session, String dataSource) throws IOException {
         List<JsonObject> pages = new ArrayList<>();
         JsonObject query = new JsonObject(), sort = new JsonObject();
@@ -232,20 +244,21 @@ public final class NotionSource implements GlossarySource {
             JsonObject answer = session.post("data_sources/" + dataSource + "/query", query);
             for (JsonElement page : answer.getAsJsonArray("results")) pages.add(page.getAsJsonObject());
             JsonElement status = answer.get("request_status");
-            // 일부만 읽은 표를 가져오면 나머지 용어가 사라진 것으로 보인다
+            // With a partly read table, the remaining terms would look deleted
             if (status != null && status.isJsonObject() && "incomplete".equals(status.getAsJsonObject().get("type").getAsString())) {
                 throw new IOException(Texts.get("notion.too.many"));
             }
             if (!answer.get("has_more").getAsBoolean()) break;
             query.add("start_cursor", answer.get("next_cursor"));
         }
-        pages.sort(Comparator.comparing((JsonObject page) -> page.get("created_time").getAsString()).thenComparing(page -> page.get("id").getAsString()));
+        pages.sort(Comparator.comparing((JsonObject page) -> page.get("created_time").getAsString())
+                .thenComparing(page -> page.get("id").getAsString()));
         return pages;
     }
 
     /**
-     * 노션은 행을 하나씩만 저장한다. 보낼 요청을 모두 만들어 본 뒤에 보내고, 도중에 실패하면 앞의 요청을 거꾸로 되돌린다.
-     * 새로 만든 열은 비어 있어도 해가 없으므로 되돌리지 않는다.
+     * Notion saves one row at a time. All requests are built before any is sent, and if one fails, the earlier ones are
+     * undone in reverse order. New columns are not undone, because empty ones do no harm.
      */
     @Override
     public void write(String location, Table before, TableChange change) throws IOException {
@@ -273,7 +286,8 @@ public final class NotionSource implements GlossarySource {
         }
         for (List<String> row : change.newRows()) {
             JsonObject values = new JsonObject(), parent = new JsonObject(), page = new JsonObject(), created = new JsonObject();
-            for (int i = 0; i < columns.size(); i++) if (!row.get(i).isEmpty()) values.add(columns.get(i).name(), value(columns.get(i), row.get(i)));
+            for (int i = 0; i < columns.size(); i++) if (!row.get(i).isEmpty())
+                values.add(columns.get(i).name(), value(columns.get(i), row.get(i)));
             parent.addProperty("type", "data_source_id");
             parent.addProperty("data_source_id", dataSource);
             page.add("parent", parent);
@@ -298,7 +312,7 @@ public final class NotionSource implements GlossarySource {
                 done++;
             }
         } catch (IOException | RuntimeException e) {
-            // 답을 읽지 못했거나 취소했을 때도 일부만 저장된 채로 두지 않는다
+            // Do not leave a partial save when the answer is unreadable or the user cancels either
             try {
                 for (Step step : steps.subList(0, done).reversed()) step.undo.run();
             } catch (IOException | RuntimeException undo) {

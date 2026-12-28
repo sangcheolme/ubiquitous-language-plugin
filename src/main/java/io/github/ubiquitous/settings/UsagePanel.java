@@ -23,12 +23,13 @@ import java.awt.Dimension;
 import java.time.LocalDate;
 import java.util.List;
 
-/** 기능별 토큰 사용량. 설정값이 아니므로 Apply와 상관없이 바로 보여 주고 지운다. */
+/** Token usage by feature. It is not a setting, so it is shown and cleared at once, without Apply. */
 final class UsagePanel extends JPanel {
 
     private static final int WIDTH = 380;
 
-    private final ComboBox<String> period = new ComboBox<>(new String[]{Texts.get("tokens.today"), Texts.get("tokens.month", UsageLog.DAYS)});
+    private final ComboBox<String> period = new ComboBox<>(new String[]{Texts.get("tokens.today"),
+            Texts.get("tokens.month", UsageLog.DAYS)});
     private final DefaultTableModel model = new DefaultTableModel(new Object[]{Texts.get("tokens.feature"), Texts.get("tokens.calls"),
             Texts.get("tokens.input"), Texts.get("tokens.cache"), Texts.get("tokens.output")}, 0) {
         @Override
@@ -46,9 +47,10 @@ final class UsagePanel extends JPanel {
         DefaultTableCellRenderer right = new DefaultTableCellRenderer();
         right.setHorizontalAlignment(SwingConstants.RIGHT);
         for (int i = 1; i < table.getColumnCount(); i++) table.getColumnModel().getColumn(i).setCellRenderer(right);
-        // 좁은 설정 창에도 들어가게 작게 시작하고, 남는 폭은 열의 비율대로 나눠 갖는다
-        for (int i = 0; i < table.getColumnCount(); i++) table.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(i == 0 ? 140 : 60));
-        // 숫자의 제목도 숫자처럼 오른쪽에 맞춘다
+        // Start small to fit a narrow settings window, and share the remaining width in proportion
+        for (int i = 0; i < table.getColumnCount(); i++)
+            table.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(i == 0 ? 140 : 60));
+        // Align the titles of numbers to the right, like the numbers
         TableCellRenderer header = table.getTableHeader().getDefaultRenderer();
         table.getTableHeader().setDefaultRenderer((owner, value, selected, focused, row, column) -> {
             Component cell = header.getTableCellRendererComponent(owner, value, selected, focused, row, column);

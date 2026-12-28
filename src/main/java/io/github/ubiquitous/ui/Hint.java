@@ -6,7 +6,7 @@ import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import java.awt.Dimension;
 
-/** 창 폭에 맞춰 줄을 바꾸는 안내문. 글이 길어도 설정 창을 넓히지 않는다. */
+/** A hint that wraps to the width of the window. Long text does not widen the settings window. */
 public final class Hint extends JTextArea {
 
     private final int preferred;
@@ -34,7 +34,7 @@ public final class Hint extends JTextArea {
         return new Dimension(0, super.getPreferredSize().height);
     }
 
-    /** 필요한 높이는 폭이 정해져야 알 수 있다. */
+    /** The required height is known only once the width is set. */
     @Override
     public void setBounds(int x, int y, int width, int height) {
         boolean resized = width != getWidth();

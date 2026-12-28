@@ -25,8 +25,9 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 코딩 에이전트가 요청한 추가와 수정을 사용자에게 확인받고 사전의 원본에 저장한다.
- * 원본을 읽고 사용자를 기다리므로 백그라운드에서 부른다. 에이전트에게 알릴 오류는 IOException으로 던진다.
+ * Has the user approve additions and edits requested by a coding agent, and saves them to the glossary's source. It
+ * reads the source and waits for the user, so call it in the background. Errors for the agent are thrown as
+ * IOException.
  */
 final class GlossaryEdits {
 
@@ -36,30 +37,32 @@ final class GlossaryEdits {
     record Addition(List<NewTerm> terms) {
     }
 
-    /** term은 고칠 용어이고, 나머지는 새 값이다. null이면 그대로 둔다. */
+    /** {@code term} is the term to edit and the rest are new values. Null leaves a value as it is. */
     record Update(String term, String word, String code, String description, String type, String abbreviation) {
     }
 
-    /** 바뀔 내용을 보여 주고 사용자가 승인한 행만 돌려준다. EDT에서 부른다. */
+    /** Shows the changes and returns only the rows the user approved. Called on the EDT. */
     interface Approval {
         List<Row> ask(Project project, List<Row> rows);
     }
 
     private static final List<String> COLUMNS = List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE,
             GlossaryMarkdown.DESCRIPTION, GlossaryMarkdown.TYPE, GlossaryMarkdown.ABBREVIATION);
-    private static final String DECLINED = "The user declined in the IDE, so nothing was saved. Do not try again or edit the glossary file unless the user asks.";
+    private static final String DECLINED =
+            "The user declined in the IDE, so nothing was saved. Do not try again or edit the glossary file unless the user asks.";
 
     private GlossaryEdits() {
     }
 
     static String add(Project project, Addition request, Approval approval) throws IOException {
-        List<NewTerm> wanted = request == null || request.terms == null ? List.of() : request.terms.stream().filter(Objects::nonNull).toList();
+        List<NewTerm> wanted = request == null || request.terms == null
+                ? List.of() : request.terms.stream().filter(Objects::nonNull).toList();
         if (wanted.isEmpty()) throw new IOException("Give at least one term.");
         readLatest(project);
         return onEdt(() -> {
             GlossaryService glossary = GlossaryService.getInstance(project);
             List<Term> terms = glossary.terms();
-            // 분류 열이 없는 사전에 용어를 더하면서 열까지 만들지는 않는다
+            // Adding a term should not create a type column in a glossary that has none
             boolean typed = glossary.newTermColumns().contains(GlossaryMarkdown.TYPE);
             List<List<String>> rows = new ArrayList<>(List.of(COLUMNS));
             for (NewTerm term : wanted) {
@@ -118,28 +121,34 @@ final class GlossaryEdits {
             boolean renamed = !term.isVerb() && (word != null || changes.containsKey(GlossaryMarkdown.CODE));
             return "Saved. " + label(term) + " is now " + changes.getOrDefault(GlossaryMarkdown.TERM, term.word()) + " = "
                     + changes.getOrDefault(GlossaryMarkdown.CODE, term.code()) + "." + (renamed
-                    ? " Only the glossary changed. Names and comments in the code may still use the old term, so ask the user whether to update them." : "");
+                    ? " Only the glossary changed. Names and comments in the code may still use the old term, so ask the user whether to "
+                    + "update them." : "");
         });
     }
 
     private static void change(Map<String, String> changes, Term term, String column, String value) {
-        if (value != null && !text(column, value).equals(ImportPlan.clean(column, term.get(column)))) changes.put(column, text(column, value));
+        if (value != null && !text(column, value).equals(ImportPlan.clean(column, term.get(column))))
+            changes.put(column, text(column, value));
     }
 
-    /** 용어로 먼저 찾고, 없으면 코드 이름으로 찾는다. */
+    /** Looks up by term first, then by code name. */
     private static Term find(List<Term> terms, String wanted) throws IOException {
         String name = text(wanted);
         List<Term> found = terms.stream().filter(term -> ImportPlan.clean(term.word()).equalsIgnoreCase(name)).toList();
         if (found.isEmpty()) found = terms.stream().filter(term -> ImportPlan.clean(term.code()).equalsIgnoreCase(name)).toList();
         if (found.isEmpty()) throw new IOException("No term is called " + name + ". Look it up with find_glossary_terms first.");
         if (found.size() > 1) {
-            throw new IOException(found.size() + " terms match " + name + ": " + String.join(", ", found.stream().map(GlossaryEdits::label).toList())
+            throw new IOException(found.size() + " terms match " + name + ": "
+                    + String.join(", ", found.stream().map(GlossaryEdits::label).toList())
                     + ". Ask the user to edit it in the glossary tool window.");
         }
         return found.getFirst();
     }
 
-    /** 원본이 다른 곳에 있으면 중복을 지금의 내용으로 확인하도록 먼저 가져온다. 로그인 창은 띄우지 않는다. */
+    /**
+     * If the source is elsewhere, fetches it first so that duplicates are checked against the current content. Never
+     * opens a sign-in window.
+     */
     private static void readLatest(Project project) throws IOException {
         GlossaryService glossary = GlossaryService.getInstance(project);
         SourceLink link = onEdt(() -> {
@@ -162,7 +171,7 @@ final class GlossaryEdits {
         });
     }
 
-    /** 다른 대화상자가 떠 있으면 닫힐 때까지 기다린다. */
+    /** Waits until any other dialog is closed. */
     private static <T> T onEdt(ThrowableComputable<T, IOException> work) throws IOException {
         Ref<T> result = new Ref<>();
         Ref<IOException> error = new Ref<>();
