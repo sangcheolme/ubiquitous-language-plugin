@@ -29,14 +29,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 
 /** One tab of a Google sheet. The location is 'spreadsheet id/tab id'. */
 public final class GoogleSheetSource implements GlossarySource {
 
     private static final Logger LOG = Logger.getInstance(GoogleSheetSource.class);
-    /** Google limits the total length of marks in a sheet. Edits of more rows are sent by row number. */
-    private static final int MAX_MARKED = 200;
+    /** Google limits the total length of marks in a sheet. Changes to more rows are sent by row number. */
+    private static final int MAX_MARKED = 500;
 
     private record Tab(int id, String title, int columns) {
         @Override
@@ -140,10 +143,17 @@ public final class GoogleSheetSource implements GlossarySource {
     @Override
     public void write(String location, Table before, TableChange change) throws IOException {
         SourceTable table = ((SheetTable) before).source;
-        long edited = change.cells().stream().map(TableChange.Cell::row).distinct().count();
-        if (edited > 0 && edited <= MAX_MARKED && change.newColumns().isEmpty() && change.newRows().isEmpty()) {
-            editMarked(location, (SheetTable) before, change.cells());
-            return;
+        if (change.newColumns().isEmpty() && change.newRows().isEmpty()) {
+            Set<Integer> edited = change.cells().stream().map(TableChange.Cell::row).collect(Collectors.toCollection(TreeSet::new));
+            Set<Integer> deleted = new TreeSet<>(change.deletedRows());
+            if (deleted.isEmpty() && !edited.isEmpty() && edited.size() <= MAX_MARKED) {
+                editMarked(new Marks(location, (SheetTable) before, edited), change.cells());
+                return;
+            }
+            if (edited.isEmpty() && !deleted.isEmpty() && deleted.size() <= MAX_MARKED) {
+                deleteMarked(new Marks(location, (SheetTable) before, deleted));
+                return;
+            }
         }
         // Everything else is sent as one request, so that it is saved completely or not at all
         int tab = ((SheetTable) before).tab.id;
@@ -183,74 +193,158 @@ public final class GoogleSheetSource implements GlossarySource {
     }
 
     /**
-     * Google Sheets saves by row number, so a row that someone inserts or moves in the meantime would make the edit land
-     * on another term. Marks the rows first, checks that the marked rows are the ones to edit, and saves to the marks,
-     * which follow their rows.
+     * Invisible marks on rows of a sheet. Google Sheets saves by row number, so a row that someone inserts or moves in the
+     * meantime would make a change land on another term. Marks follow their rows and disappear with them.
      */
-    private static void editMarked(String location, SheetTable before, List<TableChange.Cell> cells) throws IOException {
-        SourceTable table = before.source;
-        String id = ApiRequest.encode(spreadsheet(location)), key = "ubiquitous-language-" + UUID.randomUUID().toString().substring(0, 8);
+    private static final class Marks {
+
+        private final String id, key = "ubiquitous-language-" + UUID.randomUUID().toString().substring(0, 8);
+        private final SheetTable before;
+        private final Set<Integer> rows;
+        /** The mark of table row r has the id {@code firstId + r}. */
+        private final int firstId;
+
+        Marks(String location, SheetTable before, Set<Integer> rows) {
+            id = ApiRequest.encode(spreadsheet(location));
+            this.before = before;
+            this.rows = rows;
+            firstId = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE - before.source.rows().size());
+        }
+
+        JsonObject range(int row) {
+            int line = before.source.lines().get(row);
+            return object("sheetId", before.tab.id, "dimension", "ROWS", "startIndex", line, "endIndex", line + 1);
+        }
+
+        JsonObject create(int row, JsonObject location) {
+            return request("createDeveloperMetadata", object("developerMetadata", object("metadataId", firstId + row,
+                    "metadataKey", key, "metadataValue", String.valueOf(row), "visibility", "PROJECT", "location", location)));
+        }
+
+        JsonObject filter(int row) {
+            return object("developerMetadataLookup", object("metadataKey", key, "metadataValue", String.valueOf(row)));
+        }
+
+        JsonObject post(String method, Object... body) throws IOException {
+            return GoogleClient.getInstance().post(id + method, object(body));
+        }
+
+        /** Marks the rows, checks that they still hold the values that were read, and runs {@code change}. */
+        void use(Change change) throws IOException {
+            JsonArray requests = new JsonArray();
+            for (int row : rows) requests.add(create(row, object("dimensionRange", range(row))));
+            post(":batchUpdate", "requests", requests);
+            try {
+                if (!unchanged().equals(rows)) throw new IOException(Texts.get("sheet.moved"));
+                change.run();
+            } finally {
+                JsonArray cleanup = new JsonArray();
+                cleanup.add(request("deleteDeveloperMetadata", object("dataFilter",
+                        object("developerMetadataLookup", object("metadataKey", key)))));
+                try {
+                    post(":batchUpdate", "requests", cleanup);
+                } catch (IOException e) {
+                    // A mark that stays is invisible and never used again, so the result of the save still counts
+                    LOG.info("Could not remove the row marks", e);
+                }
+            }
+        }
+
+        /** The marked rows that hold the values that were read before. */
+        private Set<Integer> unchanged() throws IOException {
+            SourceTable table = before.source;
+            Set<Integer> same = new HashSet<>();
+            for (Map.Entry<Integer, JsonObject> entry : read().entrySet()) {
+                JsonArray values = array(entry.getValue(), "values");
+                List<String> cells = new ArrayList<>();
+                if (!values.isEmpty()) {
+                    for (JsonElement cell : values.get(0).getAsJsonArray()) cells.add(cell.isJsonNull() ? "" : cell.getAsString());
+                }
+                List<String> found = table.columns().stream().map(column -> column < cells.size() ? cells.get(column) : "").toList();
+                if (found.equals(table.rows().get(entry.getKey()))) same.add(entry.getKey());
+            }
+            return same;
+        }
+
+        /** Whether a marked row is no longer where it was read. */
+        boolean moved() throws IOException {
+            for (Map.Entry<Integer, JsonObject> entry : read().entrySet()) {
+                // The range looks like 'Tab 1'!A5:D5
+                String range = entry.getValue().get("range").getAsString();
+                String line = range.substring(range.lastIndexOf('!') + 1).replaceFirst(":.*", "").replaceAll("\\D", "");
+                if (!line.equals(String.valueOf(before.source.lines().get(entry.getKey()) + 1))) return true;
+            }
+            return false;
+        }
+
+        /** The value ranges of the marked rows, by table row. */
+        private Map<Integer, JsonObject> read() throws IOException {
+            JsonArray filters = new JsonArray();
+            for (int row : rows) filters.add(filter(row));
+            Map<Integer, JsonObject> found = new LinkedHashMap<>();
+            for (JsonElement element : array(post("/values:batchGetByDataFilter", "dataFilters", filters, "majorDimension", "ROWS"),
+                    "valueRanges")) {
+                JsonObject match = element.getAsJsonObject();
+                for (JsonElement filter : array(match, "dataFilters")) {
+                    // Read only the number, because Google may add other fields to the filter
+                    int row = Integer.parseInt(filter.getAsJsonObject().getAsJsonObject("developerMetadataLookup")
+                            .get("metadataValue").getAsString());
+                    if (rows.contains(row)) found.put(row, match.getAsJsonObject("valueRange"));
+                }
+            }
+            return found;
+        }
+    }
+
+    private interface Change {
+        void run() throws IOException;
+    }
+
+    private static void editMarked(Marks marks, List<TableChange.Cell> cells) throws IOException {
         Map<Integer, List<TableChange.Cell>> rows = new LinkedHashMap<>();
         for (TableChange.Cell cell : cells) rows.computeIfAbsent(cell.row(), row -> new ArrayList<>()).add(cell);
-        JsonArray marks = new JsonArray(), filters = new JsonArray(), data = new JsonArray();
+        JsonArray data = new JsonArray();
         rows.forEach((row, edits) -> {
-            int line = table.lines().get(row);
-            JsonObject range = object("sheetId", before.tab.id, "dimension", "ROWS", "startIndex", line, "endIndex", line + 1);
-            marks.add(request("createDeveloperMetadata", object("developerMetadata", object("metadataKey", key,
-                    "metadataValue", String.valueOf(row), "visibility", "PROJECT", "location", object("dimensionRange", range)))));
-            JsonObject filter = mark(key, row);
-            filters.add(filter);
             // A null keeps the cell as it is, and an empty string clears it
             JsonArray values = new JsonArray(), lines = new JsonArray();
             for (TableChange.Cell edit : edits) {
-                int column = table.columns().get(edit.column());
+                int column = marks.before.source.columns().get(edit.column());
                 while (values.size() <= column) values.add(JsonNull.INSTANCE);
                 values.set(column, new JsonPrimitive(edit.value()));
             }
             lines.add(values);
-            data.add(object("dataFilter", filter, "majorDimension", "ROWS", "values", lines));
+            data.add(object("dataFilter", marks.filter(row), "majorDimension", "ROWS", "values", lines));
         });
-        GoogleClient client = GoogleClient.getInstance();
-        client.post(id + ":batchUpdate", object("requests", marks));
-        try {
-            checkMarked(client.post(id + "/values:batchGetByDataFilter", object("dataFilters", filters, "majorDimension", "ROWS")),
-                    table, rows.keySet());
-            // RAW keeps text starting with = from becoming a formula
-            client.post(id + "/values:batchUpdateByDataFilter", object("valueInputOption", "RAW", "data", data));
-        } finally {
-            JsonArray requests = new JsonArray();
-            requests.add(request("deleteDeveloperMetadata", object("dataFilter",
-                    object("developerMetadataLookup", object("metadataKey", key)))));
+        // RAW keeps text starting with = from becoming a formula
+        marks.use(() -> marks.post("/values:batchUpdateByDataFilter", "valueInputOption", "RAW", "data", data));
+    }
+
+    /**
+     * Rows can only be deleted by number. Therefore the same request creates every mark again with the same id. Deleting
+     * the right rows removes their marks, so the ids are free. If another row was deleted, an id is still in use, and
+     * Google rejects the whole request, including the deletion.
+     */
+    private static void deleteMarked(Marks marks) throws IOException {
+        JsonArray requests = new JsonArray();
+        // Deleting from the top would change the numbers of the rows below
+        for (int row : marks.rows.stream().sorted(Comparator.reverseOrder()).toList()) {
+            requests.add(request("deleteDimension", object("range", marks.range(row))));
+        }
+        for (int row : marks.rows) requests.add(marks.create(row, object("spreadsheet", true)));
+        marks.use(() -> {
             try {
-                client.post(id + ":batchUpdate", object("requests", requests));
+                marks.post(":batchUpdate", "requests", requests);
             } catch (IOException e) {
-                // A mark that stays is invisible and never used again, so the save still counts
-                LOG.info("Could not remove the row marks", e);
+                boolean moved = false;
+                try {
+                    moved = marks.moved();
+                } catch (IOException again) {
+                    e.addSuppressed(again);
+                }
+                if (moved) throw new IOException(Texts.get("sheet.moved"), e);
+                throw e;
             }
-        }
-    }
-
-    private static JsonObject mark(String key, int row) {
-        return object("developerMetadataLookup", object("metadataKey", key, "metadataValue", String.valueOf(row)));
-    }
-
-    /** Throws when a marked row does not hold the values that were read before. */
-    private static void checkMarked(JsonObject answer, SourceTable table, Set<Integer> rows) throws IOException {
-        Set<Integer> same = new HashSet<>();
-        for (JsonElement element : array(answer, "valueRanges")) {
-            JsonObject match = element.getAsJsonObject();
-            JsonArray values = array(match.getAsJsonObject("valueRange"), "values");
-            List<String> cells = new ArrayList<>();
-            if (!values.isEmpty()) values.get(0).getAsJsonArray().forEach(cell -> cells.add(cell.isJsonNull() ? "" : cell.getAsString()));
-            List<String> found = table.columns().stream().map(column -> column < cells.size() ? cells.get(column) : "").toList();
-            for (JsonElement filter : array(match, "dataFilters")) {
-                // Compare only the number, because Google may add other fields to the filter
-                int row = Integer.parseInt(filter.getAsJsonObject().getAsJsonObject("developerMetadataLookup")
-                        .get("metadataValue").getAsString());
-                if (rows.contains(row) && found.equals(table.rows().get(row))) same.add(row);
-            }
-        }
-        if (!same.equals(rows)) throw new IOException(Texts.get("sheet.moved"));
+        });
     }
 
     private static JsonObject update(int tab, int row, int column, String value) {
@@ -277,6 +371,7 @@ public final class GoogleSheetSource implements GlossarySource {
             switch (pairs[i + 1]) {
                 case JsonElement element -> object.add(name, element);
                 case Number number -> object.addProperty(name, number);
+                case Boolean flag -> object.addProperty(name, flag);
                 default -> object.addProperty(name, (String) pairs[i + 1]);
             }
         }

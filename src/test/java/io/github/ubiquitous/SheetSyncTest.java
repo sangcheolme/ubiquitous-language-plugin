@@ -35,6 +35,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 
@@ -88,8 +89,18 @@ public class SheetSyncTest extends BasePlatformTestCase {
                 answer = "{\"error\":{\"message\":\"막힘\"}}";
             } else if (path.endsWith(":batchUpdate")) {
                 shift(body);
-                if (writeStatus == 200) values = FakeSheet.apply(values, body, marks);
                 status = writeStatus;
+                if (status == 200) {
+                    // Google applies all requests or none
+                    Map<String, Integer> changed = new HashMap<>(marks);
+                    try {
+                        values = FakeSheet.apply(values, body, changed);
+                        marks.clear();
+                        marks.putAll(changed);
+                    } catch (IllegalStateException e) {
+                        status = 400;
+                    }
+                }
                 answer = "{}";
             } else if (path.contains("/values:")) {
                 shift(path);
@@ -257,9 +268,8 @@ public class SheetSyncTest extends BasePlatformTestCase {
         service().update(service().terms().getLast(), "담당", "콘텐츠");
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
         assertEquals(List.of(), warnings);
-        // Deleting still uses row numbers
-        shiftBefore = "deleteDimension";
-        service().delete(List.of(service().terms().getLast()));
+        shiftBefore = "appendCells";
+        service().add(List.of(new Term("후기", "Review", "")));
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
         assertEquals(1, warnings.size());
         assertTrue(warnings.getFirst(), warnings.getFirst().contains("맞는 용어에 저장됐는지"));
@@ -293,6 +303,36 @@ public class SheetSyncTest extends BasePlatformTestCase {
         // An empty value clears the cell, and the untitled column stays
         service().update(service().terms().stream().filter(term -> term.word().equals("회원")).findFirst().orElseThrow(), "담당", "");
         assertTrue(values, values.contains("[\"회원\",\"Member\",\"x\"]"));
+    }
+
+    public void testDeletesNoOtherTermWhenRowsMove() throws Exception {
+        connected();
+        service().add(List.of(new Term("후기", "Review", ""), new Term("쿠폰", "Coupon", "")));
+        String inserted = "[\"수료\",\"Completion\"],";
+        // Before the row is marked, and between the check and the deletion
+        for (String moment : List.of("createDeveloperMetadata", "deleteDimension")) {
+            String before = values;
+            shiftBefore = moment;
+            List<Term> middle = service().terms().stream().filter(term -> Set.of("Member", "Review").contains(term.code())).toList();
+            assertEquals(2, middle.size());
+            try {
+                service().delete(middle);
+                fail(moment);
+            } catch (IOException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("그사이"));
+            }
+            assertEquals("none", shiftBefore);
+            assertEquals(before.replace("[\"회원\"", inserted + "[\"회원\""), values);
+            assertTrue(marks.toString(), marks.isEmpty());
+            values = before;
+            SourceSync.sync(getProject(), true);
+        }
+
+        // Without a move, only the chosen terms disappear
+        service().delete(service().terms().stream().filter(term -> Set.of("Member", "Review").contains(term.code())).toList());
+        assertEquals(List.of("Course", "Coupon"), service().terms().stream().map(Term::code).toList());
+        assertFalse(values, values.contains("Member") || values.contains("Review"));
+        assertTrue(marks.toString(), marks.isEmpty());
     }
 
     public void testDoesNotAddATermSomeoneElseJustAdded() throws Exception {

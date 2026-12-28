@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Imitates batchUpdate of Google Sheets. {@code marks} holds the marked rows by the value of the mark. Handles only the requests this plugin sends. */
+/** Imitates batchUpdate of Google Sheets. {@code marks} holds the marked rows by the value and by the id of the mark. Handles only the requests this plugin sends. */
 final class FakeSheet {
 
     private FakeSheet() {
@@ -35,12 +35,20 @@ final class FakeSheet {
                         rows.add(cells);
                     }
                 }
-                case "deleteDimension" -> rows.remove(request.getAsJsonObject("range").get("startIndex").getAsInt());
+                case "deleteDimension" -> {
+                    int line = request.getAsJsonObject("range").get("startIndex").getAsInt();
+                    rows.remove(line);
+                    // Marks disappear with their row
+                    marks.values().removeIf(marked -> marked == line);
+                    marks.replaceAll((mark, marked) -> marked > line ? marked - 1 : marked);
+                }
                 case "appendDimension" -> { }
                 case "createDeveloperMetadata" -> {
-                    JsonObject mark = request.getAsJsonObject("developerMetadata");
-                    marks.put(mark.get("metadataValue").getAsString(),
-                            mark.getAsJsonObject("location").getAsJsonObject("dimensionRange").get("startIndex").getAsInt());
+                    JsonObject mark = request.getAsJsonObject("developerMetadata"), location = mark.getAsJsonObject("location");
+                    int line = location.has("spreadsheet") ? -1
+                            : location.getAsJsonObject("dimensionRange").get("startIndex").getAsInt();
+                    if (marks.putIfAbsent("id " + mark.get("metadataId"), line) != null) throw new IllegalStateException("id in use");
+                    marks.put(mark.get("metadataValue").getAsString(), line);
                 }
                 case "deleteDeveloperMetadata" -> marks.clear();
                 default -> throw new IllegalArgumentException(name);
@@ -70,6 +78,7 @@ final class FakeSheet {
             JsonObject range = new JsonObject(), match = new JsonObject();
             JsonArray rows = new JsonArray(), filters = new JsonArray();
             rows.add(sheet.get(marks.get(value(filter.getAsJsonObject()))));
+            range.addProperty("range", "'팀''s 용어'!A" + (marks.get(value(filter.getAsJsonObject())) + 1) + ":D9");
             range.add("values", rows);
             filters.add(filter);
             match.add("valueRange", range);
