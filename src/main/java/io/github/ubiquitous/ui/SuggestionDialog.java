@@ -16,6 +16,7 @@ import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.render.RenderingUtil;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
+import com.intellij.util.ui.NamedColorUtil;
 import io.github.ubiquitous.Texts;
 import io.github.ubiquitous.ai.NamingRequest;
 import io.github.ubiquitous.ai.Suggestion;
@@ -49,6 +50,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -122,7 +124,10 @@ public final class SuggestionDialog extends DialogWrapper {
         nameTable.setExpandableItemsEnabled(false);
         nameTable.getEmptyText().setText("");
         nameTable.setDefaultRenderer(Object.class, new NameRenderer());
-        nameTable.getSelectionModel().addListSelectionListener(event -> showMismatch());
+        nameTable.getSelectionModel().addListSelectionListener(event -> {
+            showMismatch();
+            termTable.repaint();
+        });
         // In a table Enter moves to the next row, but here it applies the selected name
         nameTable.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ENTER"), "apply");
         nameTable.getActionMap().put("apply", new AbstractAction() {
@@ -166,6 +171,7 @@ public final class SuggestionDialog extends DialogWrapper {
         termTable.setRowHeight(Math.max(JBUI.scale(28), renderer.getPreferredSize().height));
         termTable.setExpandableItemsEnabled(false);
         termTable.getEmptyText().setText("");
+        termTable.setDefaultRenderer(Object.class, new TermRenderer());
         // Keep the edited value when a button is clicked while a cell is being edited
         termTable.putClientProperty("terminateEditOnFocusLost", true);
         if (button == 4) widths(termTable, 120, 160, 70, 330, 120);
@@ -295,6 +301,7 @@ public final class SuggestionDialog extends DialogWrapper {
     private void namesChanged() {
         if (!names.isEmpty()) nameModel.fireTableRowsUpdated(0, names.size() - 1);
         showMismatch();
+        termTable.repaint();
     }
 
     /** Saving directly in a Swing event cannot get the write lock, so it is postponed once. */
@@ -331,9 +338,19 @@ public final class SuggestionDialog extends DialogWrapper {
                 row.values.get(GlossaryMarkdown.TERM), row.values.get(GlossaryMarkdown.CODE), row.values.get(GlossaryMarkdown.DESCRIPTION));
     }
 
-    /** The new terms the selected name is based on. */
+    /** The new terms a name is based on. The name itself is checked too, because the AI can leave a term out. */
     private List<Row> rowsOf(@Nullable Suggestion.Name name) {
-        return name == null ? List.of() : rows.stream().filter(row -> name.terms().contains(row.proposal.word())).toList();
+        if (name == null) return List.of();
+        List<Term> found = NameTerms.in(name.name(), rows.stream().map(this::term).toList());
+        return rows.stream().filter(row -> name.terms().contains(row.proposal.word()) || found.contains(term(row))).toList();
+    }
+
+    /** The words to show for a name: terms in the glossary or in the table below, whether or not the AI listed them. */
+    private List<String> wordsOf(Suggestion.Name name) {
+        Set<String> words = new LinkedHashSet<>(name.terms());
+        words.removeIf(word -> !known.contains(word) && proposed(word) == null);
+        rowsOf(name).forEach(row -> words.add(row.proposal.word()));
+        return List.copyOf(words);
     }
 
     /**
@@ -436,7 +453,7 @@ public final class SuggestionDialog extends DialogWrapper {
             Suggestion.Name name = names.get(row);
             return switch (column) {
                 case 0 -> name.name();
-                case 1 -> name.terms().stream().filter(word -> known.contains(word) || proposed(word) != null)
+                case 1 -> wordsOf(name).stream()
                         .map(word -> isNew(word) ? "+" + shown(word) : shown(word)).collect(Collectors.joining(", "));
                 default -> name.reason();
             };
@@ -506,13 +523,25 @@ public final class SuggestionDialog extends DialogWrapper {
                 return;
             }
             String separator = "";
-            for (String word : names.get(row).terms()) {
-                if (!known.contains(word) && proposed(word) == null) continue;
+            for (String word : wordsOf(names.get(row))) {
                 append(separator);
                 if (isNew(word)) append("+" + shown(word), NEW);
                 else append(shown(word));
                 separator = ", ";
             }
+        }
+    }
+
+    /** Grays out terms the selected name does not use. They stay in place and can still be edited and added. */
+    private final class TermRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focused, int row, int column) {
+            super.getTableCellRendererComponent(table, value, selected, focused, row, column);
+            boolean used = rowsOf(selected()).contains(rows.get(row));
+            // Gray text is hard to read on the selection color
+            setForeground(used || selected ? RenderingUtil.getForeground(table, selected) : NamedColorUtil.getInactiveTextColor());
+            setToolTipText(used ? null : Texts.get("dialog.unused"));
+            return this;
         }
     }
 

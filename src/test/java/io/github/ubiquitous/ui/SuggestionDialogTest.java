@@ -4,6 +4,7 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.ui.components.ActionLink;
+import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
 import io.github.ubiquitous.ai.NamingRequest;
 import io.github.ubiquitous.ai.Suggestion;
@@ -105,6 +106,43 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
         align.doClick();
         assertEquals("MarginRate", terms.getValueAt(0, 1));
         assertFalse(align.isVisible());
+    }
+
+    public void testGraysOutTermsTheSelectedNameDoesNotUse() throws Exception {
+        dialog.showNames(new Suggestion(List.of(new Suggestion.Name("calculateSettlementAmount", "", List.of("정산")),
+                new Suggestion.Name("calculatePayoutAmount", "", List.of())), List.of(
+                new Suggestion.NewTerm("", "정산", "Settlement", "", ""), new Suggestion.NewTerm("", "지급", "Payout", "", ""))),
+                List.of(), false);
+        assertFalse(isGray(0));
+        assertTrue(isGray(1));
+        panel.setSize(panel.getPreferredSize());
+        layout(panel);
+        BufferedImage image = new BufferedImage(panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_RGB);
+        panel.printAll(image.getGraphics());
+        ImageIO.write(image, "png", new File(System.getProperty("java.io.tmpdir"), "suggestion-dialog-gray.png"));
+
+        // The AI did not list 지급 for this name, but the name uses it
+        names.setRowSelectionInterval(1, 1);
+        assertEquals("+지급", names.getValueAt(1, 1));
+        assertEquals(List.of("지급"), dialog.missingTerms().stream().map(Term::word).toList());
+        assertTrue(isGray(0));
+        assertFalse(isGray(1));
+        assertTrue(terms.isCellEditable(0, 0));
+
+        // An edited English name counts at once
+        terms.setValueAt("Payment", 1, 1);
+        terms.setValueAt("Amount", 0, 1);
+        assertFalse(isGray(0));
+        assertEquals("+정산", names.getValueAt(1, 1));
+
+        // Words that only start alike are not the same term
+        terms.setValueAt("Payo", 1, 1);
+        assertTrue(isGray(1));
+    }
+
+    private boolean isGray(int row) {
+        Component cell = terms.prepareRenderer(terms.getCellRenderer(row, 0), row, 0);
+        return NamedColorUtil.getInactiveTextColor().equals(cell.getForeground());
     }
 
     private void press(int column) {

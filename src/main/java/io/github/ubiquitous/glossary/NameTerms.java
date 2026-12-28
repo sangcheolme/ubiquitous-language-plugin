@@ -58,6 +58,11 @@ public final class NameTerms {
         return List.copyOf(found);
     }
 
+    /** The terms whose words appear as they are in a name. Stricter than {@link #uses}, so settings is not Settlement. */
+    public static List<Term> in(String name, List<Term> terms) {
+        return new NameTerms(terms).in(name);
+    }
+
     /** Whether a name uses this term. A verb form counts too, such as settleMonth for Settlement. */
     public static boolean uses(String name, Term term) {
         if (!new NameTerms(List.of(term)).in(name).isEmpty()) return true;

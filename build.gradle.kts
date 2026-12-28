@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "io.github.sangcheolme"
-version = "0.21.2"
+version = "0.21.3"
 
 // Computers without an IDE at this path, and CI, download ideVersion
 val localIde = providers.gradleProperty("localIdePath").filter { file(it).exists() }
