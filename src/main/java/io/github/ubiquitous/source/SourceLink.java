@@ -21,6 +21,14 @@ public record SourceLink(String sourceId, String location, String hash) {
     /** The marker and the notice right below it. */
     private static final Pattern INTRO = Pattern.compile(MARK.pattern() + "\\n(> [^\\n]*\\n)?\\n?");
 
+    /** Left by git where a merge could not be resolved. */
+    private static final Pattern CONFLICT = Pattern.compile("^(<{7}|>{7})( .*)?$", Pattern.MULTILINE);
+
+    /** Two branches that fetched the source at different times conflict on the hash. */
+    public static boolean conflicted(String markdown) {
+        return CONFLICT.matcher(markdown).find();
+    }
+
     public static @Nullable SourceLink of(String markdown) {
         Matcher matcher = MARK.matcher(markdown);
         return matcher.find() ? new SourceLink(matcher.group(1), matcher.group(2), matcher.group(3)) : null;

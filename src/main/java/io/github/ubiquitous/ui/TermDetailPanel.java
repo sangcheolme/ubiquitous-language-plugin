@@ -349,7 +349,8 @@ final class TermDetailPanel extends JBTabbedPane {
         List<Change> own = id < 0 ? null : history.of(id);
         String note = history == null ? "" : history.note(link == null ? null : GlossaryPanel.sourceName(link));
         fill(detail, term == null ? hint(Texts.get("detail.empty"))
-                : detail(term, glossary.columns(), glossary.columns().stream().map(glossary::title).toList(), own, problem));
+                : detail(term, glossary.columns(), glossary.columns().stream().map(glossary::title).toList(), own, problem,
+                        link == null ? null : GlossaryPanel.sourceName(link)));
         JComponent shown = changes;
         if (own == null) {
             fill(reason, hint(term == null ? Texts.get("detail.empty") : problem == null ? Texts.get("detail.reading") : problem));
@@ -371,9 +372,10 @@ final class TermDetailPanel extends JBTabbedPane {
 
     /**
      * With a null {@code own}, the history is being read or could not be read because of {@code problem}. The reason is
-     * shown only in the history tab.
+     * shown only in the history tab. {@code source} is the name of the source, or null when the file is the source.
      */
-    static String detail(Term term, List<String> columns, List<String> titles, @Nullable List<Change> own, @Nullable String problem) {
+    static String detail(Term term, List<String> columns, List<String> titles, @Nullable List<Change> own,
+                         @Nullable String problem, @Nullable String source) {
         String type = term.get(GlossaryMarkdown.TYPE);
         StringBuilder html = new StringBuilder("<font size=+1><b>").append(escape(term.word())).append("</b></font>&nbsp; ")
                 .append(escape(term.codeInNames())).append(type.isEmpty() ? "" : gray(" · " + escape(type)));
@@ -392,6 +394,7 @@ final class TermDetailPanel extends JBTabbedPane {
         for (StringBuilder rows : List.of(values, authors)) {
             if (!rows.isEmpty()) html.append("<table style='margin-top:8' cellpadding=0 cellspacing=2>").append(rows).append("</table>");
         }
+        if (own != null && source != null) html.append(hint(Texts.get("detail.source", source)));
         if (own == null && problem == null) html.append(hint(Texts.get("detail.reading")));
         return html.toString();
     }

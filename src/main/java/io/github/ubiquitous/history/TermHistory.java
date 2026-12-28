@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -120,12 +121,14 @@ public final class TermHistory {
     private static void compare(Node node, boolean complete, List<Change> changes) {
         if (node.before.isEmpty() && !complete) return;
         Map<String, String> titles = GlossaryMarkdown.titles(node.version.markdown);
+        List<Map<String, String>> renamed = new ArrayList<>();
+        for (int b = 0; b < node.before.size(); b++) renamed.add(renamed(node.before.get(b).terms, node.terms, node.matches.get(b)));
         for (int i = 0; i < node.terms.size(); i++) {
             List<Field> fields = null;
             for (int b = 0; b < node.before.size(); b++) {
                 int match = node.matches.get(b)[i];
                 if (match < 0) continue;
-                List<Field> changed = compare(node.before.get(b).terms.get(match), node.terms.get(i), titles);
+                List<Field> changed = compare(node.before.get(b).terms.get(match), node.terms.get(i), titles, renamed.get(b));
                 if (fields == null) fields = changed;
                 else fields = fields.stream().filter(field -> changed.stream().anyMatch(other -> other.column.equals(field.column)))
                         .toList();
@@ -147,7 +150,7 @@ public final class TermHistory {
 
     /**
      * Pairs the most certain matches first. If both the term and the code name changed, the same description means the
-     * same term.
+     * same term, unless several terms share it, such as a placeholder.
      */
     private static int[] match(List<Term> after, List<Term> before) {
         int[] matches = new int[after.size()];
@@ -157,7 +160,8 @@ public final class TermHistory {
                 (a, b) -> a.word().equals(b.word()) && a.code().equals(b.code()),
                 (a, b) -> a.word().equalsIgnoreCase(b.word()),
                 (a, b) -> a.code().equalsIgnoreCase(b.code()),
-                (a, b) -> !a.description().isEmpty() && a.description().equals(b.description()));
+                (a, b) -> !a.description().isEmpty() && a.description().equals(b.description())
+                        && describedOnce(after, a) && describedOnce(before, b));
         for (BiPredicate<Term, Term> rule : rules) {
             for (int i = 0; i < matches.length; i++) {
                 for (int j = 0; j < used.length && matches[i] < 0; j++) {
@@ -170,13 +174,52 @@ public final class TermHistory {
         return matches;
     }
 
-    private static List<Field> compare(Term before, Term after, Map<String, String> titles) {
+    private static boolean describedOnce(List<Term> terms, Term term) {
+        return terms.stream().filter(other -> other.description().equals(term.description())).count() == 1;
+    }
+
+    /**
+     * Maps the new titles of columns added by the user to the old ones. A column is renamed when one disappeared and
+     * another appeared with the same value in most of the terms that have one.
+     */
+    private static Map<String, String> renamed(List<Term> before, List<Term> after, int[] matches) {
+        Set<String> gone = columns(before), added = columns(after);
+        gone.removeAll(columns(after));
+        added.removeAll(columns(before));
+        Map<String, String> renamed = new HashMap<>();
+        for (String column : added) {
+            for (String old : gone) {
+                int same = 0, all = 0;
+                for (int i = 0; i < matches.length; i++) {
+                    if (matches[i] < 0) continue;
+                    String from = before.get(matches[i]).get(old), to = after.get(i).get(column);
+                    if (from.isEmpty() && to.isEmpty()) continue;
+                    all++;
+                    if (from.equals(to)) same++;
+                }
+                if (same * 2 <= all || renamed.containsValue(old)) continue;
+                renamed.put(column, old);
+                break;
+            }
+        }
+        return renamed;
+    }
+
+    private static Set<String> columns(List<Term> terms) {
+        Set<String> columns = new LinkedHashSet<>();
+        for (Term term : terms) columns.addAll(term.extras().keySet());
+        return columns;
+    }
+
+    private static List<Field> compare(Term before, Term after, Map<String, String> titles, Map<String, String> renamed) {
         Set<String> columns = new LinkedHashSet<>(GlossaryMarkdown.ROLES);
         columns.addAll(after.extras().keySet());
-        columns.addAll(before.extras().keySet());
+        for (String column : before.extras().keySet()) if (!renamed.containsValue(column)) columns.add(column);
+        // An emptied value is not in the extras of the newer term
+        columns.addAll(renamed.keySet());
         List<Field> fields = new ArrayList<>();
         for (String column : columns) {
-            String old = before.get(column), now = after.get(column);
+            String old = before.get(renamed.getOrDefault(column, column)), now = after.get(column);
             if (!old.equals(now)) fields.add(new Field(titles.getOrDefault(column, column), old, now));
         }
         return fields;

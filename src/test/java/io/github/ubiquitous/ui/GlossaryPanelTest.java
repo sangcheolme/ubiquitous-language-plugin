@@ -1,5 +1,6 @@
 package io.github.ubiquitous.ui;
 
+import io.github.ubiquitous.Texts;
 import com.intellij.openapi.actionSystem.impl.ActionToolbarImpl;
 import com.intellij.openapi.application.WriteAction;
 import com.intellij.psi.PsiFile;
@@ -71,9 +72,12 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
                 version(head + "| 강의 | Course | 상품 |\n", 1, "김개발", "추가한다")), true, "main");
         var terms = history.terms();
         java.util.List<String> columns = java.util.List.of("@term", "@code", "@description");
-        String course = TermDetailPanel.detail(terms.getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), history.of(0), null);
+        String course = TermDetailPanel.detail(terms.getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), history.of(0), null, null);
+        String linked = TermDetailPanel.detail(terms.getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), history.of(0), null, "Notion");
+        assertTrue(linked, linked.contains(TermDetailPanel.escape(Texts.get("detail.source", "Notion"))));
+        assertFalse(course, course.contains("Notion"));
         assertTrue(course, course.contains("&lt;상품&gt;") && course.indexOf("김개발") < course.indexOf("이기획") && course.contains("김개발"));
-        String coupon = TermDetailPanel.detail(terms.getLast(), columns, java.util.List.of("한국어", "영어", "설명"), history.of(1), null);
+        String coupon = TermDetailPanel.detail(terms.getLast(), columns, java.util.List.of("한국어", "영어", "설명"), history.of(1), null, null);
         assertTrue(coupon, coupon.contains("커밋 전") && !coupon.contains("이기획"));
         // Nothing is shown for an empty value or a term that was never edited
         assertFalse(coupon, coupon.contains("설명") || coupon.contains("수정자"));
@@ -84,9 +88,9 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
                 "")), true, "main");
         assertFalse(fresh.committed());
         String uncommitted = TermDetailPanel.detail(fresh.terms().getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), fresh.of(0),
-                null);
+                null, null);
         assertTrue(uncommitted, uncommitted.contains("등록자") && uncommitted.contains("커밋 전"));
-        String none = TermDetailPanel.detail(fresh.terms().getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), null, "이유");
+        String none = TermDetailPanel.detail(fresh.terms().getFirst(), columns, java.util.List.of("한국어", "영어", "설명"), null, "이유", null);
         assertFalse(none, none.contains("이유") || none.contains("등록자"));
         assertEquals(-1, history.id(new io.github.ubiquitous.glossary.Term("없음", "None", "")));
     }

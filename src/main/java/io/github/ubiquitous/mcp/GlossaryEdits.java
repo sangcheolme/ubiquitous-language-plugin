@@ -165,6 +165,7 @@ final class GlossaryEdits {
         onEdt(() -> {
             glossary.refresh(false);
             if (!link.sameAs(glossary.link())) throw new IOException(Texts.get("error.changed"));
+            glossary.checkConflicts();
             if (glossary.copyEdited()) throw new IOException(Texts.get("source.edited", source.name()));
             glossary.pull(source, link.location(), rows, true);
             return null;

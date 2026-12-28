@@ -166,6 +166,31 @@ public class SheetSyncTest extends BasePlatformTestCase {
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
     }
 
+    /** Merging two branches that fetched the source at different times conflicts on the hash. */
+    public void testAFileWithConflictMarksIsLeftAlone() throws Exception {
+        VirtualFile file = connected();
+        String text = VfsUtilCore.loadText(file);
+        String mark = text.lines().filter(line -> line.startsWith("<!-- ubiquitous-language")).findFirst().orElseThrow();
+        String conflict = text.replace(mark, "<<<<<<< HEAD\n" + mark + "\n=======\n" + mark.replaceAll("hash=\\w+", "hash=abc")
+                + "\n>>>>>>> feature");
+        write(file, conflict);
+        sync();
+        assertEquals(conflict, VfsUtilCore.loadText(file));
+        for (com.intellij.util.ThrowableRunnable<IOException> work : List.<com.intellij.util.ThrowableRunnable<IOException>>of(
+                () -> service().delete(List.of(service().terms().getFirst())), () -> service().disconnect())) {
+            try {
+                work.run();
+                fail();
+            } catch (IOException e) {
+                assertEquals(Texts.get("source.conflict"), e.getMessage());
+            }
+        }
+        assertEquals(conflict, VfsUtilCore.loadText(file));
+        write(file, text);
+        sync();
+        assertEquals(text, VfsUtilCore.loadText(file));
+    }
+
     public void testLinkingASheetReplacesOnlyTheTable() throws Exception {
         VirtualFile file = connected();
         String text = VfsUtilCore.loadText(file);

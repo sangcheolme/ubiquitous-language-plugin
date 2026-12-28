@@ -51,6 +51,28 @@ public class TermHistoryTest extends TestCase {
         assertEquals(List.of("m3 1 ADDED 쿠폰", "m2 2 DELETED 쿠폰", "m1 2 ADDED 쿠폰", "m1 0 ADDED 회원"), lines(changes));
     }
 
+    /** A placeholder shared by several terms does not tell which term was renamed. */
+    public void testASharedDescriptionIsNotARename() {
+        List<Change> changes = history(true,
+                HEAD + "| 주문 | Order | 미정 | |\n| 쿠폰 | Coupon | 미정 | |\n",
+                HEAD + "| 회원 | Member | 미정 | |\n| 주문 | Order | 미정 | |\n");
+        assertEquals(List.of("m2 1 ADDED 쿠폰", "m2 2 DELETED 회원", "m1 2 ADDED 회원", "m1 0 ADDED 주문"), lines(changes));
+    }
+
+    public void testARenamedColumnIsNotAChangeOfItsTerms() {
+        String terms = "| 회원 | Member | | 가입 |\n| 주문 | Order | | 거래 |\n| 쿠폰 | Coupon | | 혜택 |\n";
+        String renamed = HEAD.replace("담당", "담당 팀");
+        assertEquals(3, history(true, renamed + terms, HEAD + terms).size());
+        // A value edited together with the title is still reported, and only that one
+        List<Change> changes = history(true, renamed + terms.replace("거래", "결제"), HEAD + terms);
+        assertEquals(List.of("m2 1 EDITED 주문"), lines(changes).subList(0, 1));
+        assertEquals(List.of(new Field("담당 팀", "거래", "결제")), changes.getFirst().fields());
+        assertEquals(4, changes.size());
+        // Another column with other values replaced it
+        assertEquals(6, history(true, renamed + "| 회원 | Member | | 1 |\n| 주문 | Order | | 2 |\n| 쿠폰 | Coupon | | 3 |\n", HEAD + terms)
+                .size());
+    }
+
     public void testOrderSpacesAndBrokenVersionsAreNotChanges() {
         List<Change> changes = history(true,
                 HEAD + "| 회원 | Member | | |\n| 쿠폰 | Coupon | | |\n",

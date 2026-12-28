@@ -80,6 +80,7 @@ public final class SourceSync {
             while (true) {
                 GlossarySource.Table table = read(project, source, location);
                 glossary.refresh(false);
+                glossary.checkConflicts();
                 SourceDiff diff = SourceDiff.between(glossary, table.rows());
                 if (diff.isEmpty() || diff.sameAs(confirmed)) {
                     glossary.pull(source, location, upload && !diff.added().isEmpty()
@@ -141,6 +142,7 @@ public final class SourceSync {
                     glossary.refresh(false);
                     // The branch or the source may have changed while waiting
                     if (!link.sameAs(glossary.link())) return;
+                    glossary.checkConflicts();
                     if (glossary.copyEdited() && !confirmOverwrite(project, source, asked)) return;
                     glossary.pull(source, link.location(), rows, asked);
                 } catch (GlossarySource.AccessRequiredException e) {

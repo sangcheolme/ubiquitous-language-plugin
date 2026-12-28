@@ -160,6 +160,8 @@ The sheet needs a table with titles for the term and the code name, such as `Ter
 - Click **Refresh** to get changes made in the sheet. Do not edit the copy by hand.
 - Naming rules are saved in the file, not in the sheet.
 - If someone moves rows while you save, the plugin cancels the save or warns you to check the sheet. Earlier contents are in the version history of the sheet.
+- The history in the IDE comes from commits of the copy. Its dates and authors are those of the commits, and several edits between two commits appear as one. To see who edited the sheet, check its version history.
+- If the copy conflicts when you merge branches, keep either side of the table, resolve the conflict, and click **Refresh**. If naming rules or other text conflict, keep the side you need.
 - Each person signs in and picks the sheet once on each computer. Only one Google account can be used at a time.
 - If your company blocks external apps, ask the administrator to allow this one.
 - To go back, choose **Project file** as the source. The current terms stay in the file.
@@ -186,6 +188,8 @@ The database needs properties for the term and the code name, such as `Term` and
 - Do not edit the copy by hand. Those edits are lost when it is replaced.
 - Naming rules are saved in the file, not in Notion, and refreshing keeps them.
 - Deleted terms go to the trash in Notion.
+- The history in the IDE comes from commits of the copy. Its dates and authors are those of the commits, and several edits between two commits appear as one. To see who edited Notion, check the page history there.
+- If the copy conflicts when you merge branches, keep either side of the table, resolve the conflict, and click **Refresh**. If naming rules or other text conflict, keep the side you need.
 - Notion saves each row separately. If saving fails partway, the plugin undoes the rows it already saved, and tells you if it cannot.
 - Columns such as people and automatic IDs are read-only. Formulas, edit times and relations are not imported.
 - Databases with more than 10,000 terms are not supported.

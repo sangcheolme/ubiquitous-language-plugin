@@ -135,6 +135,13 @@ public final class GlossaryService {
         return link() != null && cached.edited;
     }
 
+    /**
+     * Replacing the marker or the table inside a merge conflict would leave the conflict marks behind and lose one side.
+     */
+    public void checkConflicts() throws IOException {
+        if (SourceLink.conflicted(text())) throw new IOException(Texts.get("source.conflict"));
+    }
+
     /** The number of glossary rows that could not be read as terms. */
     public int unread() {
         glossary();
@@ -163,6 +170,7 @@ public final class GlossaryService {
      * the user requested it; otherwise no window about a read-only file is shown.
      */
     public void pull(GlossarySource source, String location, List<List<String>> rows, boolean asked) throws IOException {
+        checkConflicts();
         writeFile(Texts.get("command.pull"), asked, markdown -> {
             String result = SourceLink.pull(markdown, source, location, rows);
             // If a bad edit in the source leaves no readable terms, keep the current copy
@@ -173,6 +181,8 @@ public final class GlossaryService {
 
     /** Makes the file the source again. */
     public void disconnect() throws IOException {
+        refresh(false);
+        checkConflicts();
         writeFile(Texts.get("source.change"), SourceLink::remove);
     }
 
@@ -294,6 +304,7 @@ public final class GlossaryService {
             return;
         }
         // If the copy cannot be updated, do not save to the source either
+        checkConflicts();
         checkWritable(findFile(), true);
         GlossarySource source = link.source();
         if (copyEdited()) throw new IOException(Texts.get("source.edited", source.name()));
@@ -327,6 +338,7 @@ public final class GlossaryService {
      */
     public List<List<String>> upload(GlossarySource source, String location, GlossarySource.Table before,
             List<Term> terms) throws IOException {
+        checkConflicts();
         checkWritable(findFile(), true);
         String latest = GlossaryMarkdown.replaceTables("", "", before.rows());
         List<List<String>> expected = GlossaryMarkdown.rows(GlossaryMarkdown.merge(latest, List.of(), terms));
