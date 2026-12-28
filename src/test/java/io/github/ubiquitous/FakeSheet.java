@@ -7,20 +7,16 @@ import com.google.gson.JsonParser;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
-/** Imitates batchUpdate of Google Sheets. Handles only the requests this plugin sends. */
+/** Imitates batchUpdate of Google Sheets. {@code marks} holds the marked rows by the value of the mark. Handles only the requests this plugin sends. */
 final class FakeSheet {
 
     private FakeSheet() {
     }
 
-    static String apply(String values, String body) {
-        List<List<String>> rows = new ArrayList<>();
-        for (JsonElement row : JsonParser.parseString(values).getAsJsonArray()) {
-            List<String> cells = new ArrayList<>();
-            for (JsonElement cell : row.getAsJsonArray()) cells.add(cell.getAsString());
-            rows.add(cells);
-        }
+    static String apply(String values, String body, Map<String, Integer> marks) {
+        List<List<String>> rows = rows(values);
         for (JsonElement element : JsonParser.parseString(body).getAsJsonObject().getAsJsonArray("requests")) {
             String name = element.getAsJsonObject().keySet().iterator().next();
             JsonObject request = element.getAsJsonObject().getAsJsonObject(name);
@@ -41,9 +37,65 @@ final class FakeSheet {
                 }
                 case "deleteDimension" -> rows.remove(request.getAsJsonObject("range").get("startIndex").getAsInt());
                 case "appendDimension" -> { }
+                case "createDeveloperMetadata" -> {
+                    JsonObject mark = request.getAsJsonObject("developerMetadata");
+                    marks.put(mark.get("metadataValue").getAsString(),
+                            mark.getAsJsonObject("location").getAsJsonObject("dimensionRange").get("startIndex").getAsInt());
+                }
+                case "deleteDeveloperMetadata" -> marks.clear();
                 default -> throw new IllegalArgumentException(name);
             }
         }
+        return text(rows);
+    }
+
+    /** Imitates values:batchUpdateByDataFilter. A null keeps the cell. */
+    static String applyMarked(String values, String body, Map<String, Integer> marks) {
+        List<List<String>> rows = rows(values);
+        for (JsonElement element : JsonParser.parseString(body).getAsJsonObject().getAsJsonArray("data")) {
+            List<String> row = rows.get(marks.get(value(element.getAsJsonObject().getAsJsonObject("dataFilter"))));
+            JsonArray cells = element.getAsJsonObject().getAsJsonArray("values").get(0).getAsJsonArray();
+            for (int i = 0; i < cells.size(); i++) {
+                while (row.size() <= i) row.add("");
+                if (!cells.get(i).isJsonNull()) row.set(i, cells.get(i).getAsString());
+            }
+        }
+        return text(rows);
+    }
+
+    /** Imitates values:batchGetByDataFilter. */
+    static String marked(String values, String body, Map<String, Integer> marks) {
+        JsonArray sheet = JsonParser.parseString(values).getAsJsonArray(), ranges = new JsonArray();
+        for (JsonElement filter : JsonParser.parseString(body).getAsJsonObject().getAsJsonArray("dataFilters")) {
+            JsonObject range = new JsonObject(), match = new JsonObject();
+            JsonArray rows = new JsonArray(), filters = new JsonArray();
+            rows.add(sheet.get(marks.get(value(filter.getAsJsonObject()))));
+            range.add("values", rows);
+            filters.add(filter);
+            match.add("valueRange", range);
+            match.add("dataFilters", filters);
+            ranges.add(match);
+        }
+        JsonObject answer = new JsonObject();
+        answer.add("valueRanges", ranges);
+        return answer.toString();
+    }
+
+    private static String value(JsonObject filter) {
+        return filter.getAsJsonObject("developerMetadataLookup").get("metadataValue").getAsString();
+    }
+
+    private static List<List<String>> rows(String values) {
+        List<List<String>> rows = new ArrayList<>();
+        for (JsonElement row : JsonParser.parseString(values).getAsJsonArray()) {
+            List<String> cells = new ArrayList<>();
+            for (JsonElement cell : row.getAsJsonArray()) cells.add(cell.getAsString());
+            rows.add(cells);
+        }
+        return rows;
+    }
+
+    private static String text(List<List<String>> rows) {
         // Like Google, leaves out blank cells at the end of a row and blank rows at the end
         JsonArray result = new JsonArray();
         for (List<String> row : rows) {

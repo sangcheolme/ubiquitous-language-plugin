@@ -192,7 +192,31 @@ public final class GlossaryService {
     /** Call this on the EDT. Creates a file in the project root if none is found automatically. */
     public void add(List<Term> terms) throws IOException {
         if (terms.isEmpty()) return;
-        write(Texts.get("command.add"), markdown -> GlossaryMarkdown.merge(markdown, List.of(), terms));
+        List<Term> seen = terms();
+        write(Texts.get("command.add"), markdown -> {
+            checkNew(markdown, seen, terms);
+            return GlossaryMarkdown.merge(markdown, List.of(), terms);
+        });
+    }
+
+    /**
+     * Throws when a term is already in the glossary. If someone else just added a term with the same word or code name,
+     * the user has not seen it yet, so that counts too. A word with two code names the user knows about is allowed.
+     */
+    private static void checkNew(String markdown, List<Term> seen, List<Term> newTerms) {
+        Set<String> known = seen.stream().map(GlossaryService::key).collect(Collectors.toSet());
+        for (Term term : GlossaryMarkdown.parse(markdown)) {
+            for (Term added : newTerms) {
+                boolean word = term.word().equalsIgnoreCase(added.word()), code = term.code().equalsIgnoreCase(added.code());
+                if (word && code || (word || code) && !known.contains(key(term))) {
+                    throw new IllegalArgumentException(Texts.get("error.term.exists", term.word(), term.code()));
+                }
+            }
+        }
+    }
+
+    private static String key(Term term) {
+        return (term.word() + "\n" + term.code()).toLowerCase(Locale.ROOT);
     }
 
     /** Edits one value of a term. Adds the column if the table does not have it. */
@@ -219,12 +243,14 @@ public final class GlossaryService {
      * Groups an import so that a single undo reverts it. The values of {@code changes} map column names to new values.
      */
     public void merge(Map<Term, Map<String, String>> changes, List<Term> newTerms) throws IOException {
+        List<Term> seen = terms();
         write(Texts.get("command.import"), markdown -> {
             // If the file changed during the preview, the wrong row could be edited
             Set<Term> current = new HashSet<>(GlossaryMarkdown.parse(markdown));
             if (!current.containsAll(changes.keySet())) {
                 throw new IllegalArgumentException(Texts.get("error.changed.import"));
             }
+            checkNew(markdown, seen, newTerms);
             List<GlossaryMarkdown.Edit> edits = new ArrayList<>();
             changes.forEach((term, values) -> values.forEach((column, value) ->
                     edits.add(new GlossaryMarkdown.Edit(term.line(), column, value))));

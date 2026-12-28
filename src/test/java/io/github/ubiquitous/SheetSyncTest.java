@@ -51,7 +51,10 @@ public class SheetSyncTest extends BasePlatformTestCase {
     private HttpServer google;
     private volatile String values = SHEET, redirectExtra = "";
     private volatile int sheetStatus = 200, writeStatus = 200;
-    private volatile boolean shifted;
+    /** The request before which someone inserts a row above 회원. */
+    private volatile String shiftBefore = "none";
+    /** The rows with marks, by the value of the mark. */
+    private final Map<String, Integer> marks = new HashMap<>();
     private volatile boolean refreshFails;
     private Map<String, String> authorization = Map.of();
 
@@ -84,11 +87,14 @@ public class SheetSyncTest extends BasePlatformTestCase {
                 status = sheetStatus;
                 answer = "{\"error\":{\"message\":\"막힘\"}}";
             } else if (path.endsWith(":batchUpdate")) {
-                // Someone inserted a row between reading and saving
-                if (shifted) values = values.replace("[\"회원\"", "[\"수료\",\"Completion\"],[\"회원\"");
-                if (writeStatus == 200) values = FakeSheet.apply(values, body);
+                shift(body);
+                if (writeStatus == 200) values = FakeSheet.apply(values, body, marks);
                 status = writeStatus;
                 answer = "{}";
+            } else if (path.contains("/values:")) {
+                shift(path);
+                if (path.endsWith("values:batchUpdateByDataFilter")) values = FakeSheet.applyMarked(values, body, marks);
+                answer = path.endsWith("values:batchGetByDataFilter") ? FakeSheet.marked(values, body, marks) : "{}";
             } else {
                 answer = path.contains("/values/") ? "{\"values\":" + values + "}"
                         : "{\"sheets\":[{\"properties\":{\"sheetId\":7,\"title\":\"팀's "
@@ -104,6 +110,14 @@ public class SheetSyncTest extends BasePlatformTestCase {
         GoogleClient.getInstance().bundleForTest(new GoogleClient.App("client", "비밀"));
         GoogleClient.getInstance().signOut();
         GoogleClient.getInstance().replaceForTest(new GoogleClient.Endpoints(url + "/auth", url + "/token", url + "/sheets"), this::browse);
+    }
+
+    private void shift(String request) {
+        if (!request.contains(shiftBefore)) return;
+        shiftBefore = "none";
+        values = values.replace("[\"회원\"", "[\"수료\",\"Completion\"],[\"회원\"");
+        // Marks follow their rows
+        marks.replaceAll((mark, line) -> line + 1);
     }
 
     /** Sends the user back to the IDE as if a sheet was chosen in the browser. */
@@ -243,11 +257,57 @@ public class SheetSyncTest extends BasePlatformTestCase {
         service().update(service().terms().getLast(), "담당", "콘텐츠");
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
         assertEquals(List.of(), warnings);
-        shifted = true;
-        service().update(service().terms().getLast(), "담당", "운영");
+        // Deleting still uses row numbers
+        shiftBefore = "deleteDimension";
+        service().delete(List.of(service().terms().getLast()));
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
         assertEquals(1, warnings.size());
         assertTrue(warnings.getFirst(), warnings.getFirst().contains("맞는 용어에 저장됐는지"));
+    }
+
+    public void testEditsFollowRowsThatMoveDuringSaving() throws Exception {
+        connected();
+        service().add(List.of(new Term("후기", "Review", "")));
+        // Moved before the row was marked, so the mark is on another term
+        String before = values;
+        shiftBefore = "createDeveloperMetadata";
+        IOException error = null;
+        try {
+            service().update(service().terms().getLast(), "담당", "운영");
+        } catch (IOException e) {
+            error = e;
+        }
+        assertNotNull(error);
+        assertTrue(error.getMessage(), error.getMessage().contains("그사이"));
+        assertEquals(before.replace("[\"회원\"", "[\"수료\",\"Completion\"],[\"회원\""), values);
+        assertTrue(marks.isEmpty());
+
+        // Moved after the check, so the edit follows the mark
+        shiftBefore = "batchUpdateByDataFilter";
+        Term review = service().terms().getLast();
+        service().update(review, Map.of("담당", "=운영", "@code", "Rating"));
+        assertTrue(values, values.contains("[\"후기\",\"Rating\",\"\",\"=운영\"]"));
+        assertEquals("Rating", service().terms().getLast().code());
+        assertTrue(marks.isEmpty());
+
+        // An empty value clears the cell, and the untitled column stays
+        service().update(service().terms().stream().filter(term -> term.word().equals("회원")).findFirst().orElseThrow(), "담당", "");
+        assertTrue(values, values.contains("[\"회원\",\"Member\",\"x\"]"));
+    }
+
+    public void testDoesNotAddATermSomeoneElseJustAdded() throws Exception {
+        connected();
+        values = values.replace("[\"회원\"", "[\"환불\",\"Refund\"],[\"회원\"");
+        String before = values;
+        // The word is the same but the code name is not, and the user has not seen the other term yet
+        assertThrows(IOException.class, () -> service().add(List.of(new Term("환불", "MoneyBack", ""))));
+        assertEquals(before, values);
+        assertTrue(service().terms().stream().anyMatch(term -> term.code().equals("Refund")));
+        assertThrows(IOException.class, () -> service().add(List.of(new Term("환불", "refund", ""))));
+        assertEquals(before, values);
+        // Once the term is known, a second code name for the same word is the user's choice
+        service().add(List.of(new Term("환불", "MoneyBack", "")));
+        assertTrue(values, values.contains("MoneyBack"));
     }
 
     public void testCopyDoesNotDependOnTheUiLanguage() throws Exception {

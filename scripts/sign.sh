@@ -16,11 +16,13 @@ if [[ ! -e "$key" && ! -e "$cert" ]]; then
     [[ "$again" == "$PRIVATE_KEY_PASSWORD" ]] || { echo "The passwords differ." >&2; exit 1; }
     umask 077
     mkdir -p "$dir"
+    # Works with the LibreSSL that comes with macOS too, which has no -quiet
     # Move the files into place only when both exist, so that a failure leaves nothing half made
     temp="$(mktemp -d "$dir/new.XXXXXX")"
     trap 'rm -rf "$temp"' EXIT
-    openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes-256-cbc \
-        -pass env:PRIVATE_KEY_PASSWORD -out "$temp/private.pem"
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes-256-cbc \
+        -pass env:PRIVATE_KEY_PASSWORD -out "$temp/private.pem" 2> "$temp/log" \
+        || { cat "$temp/log" >&2; exit 1; }
     openssl req -new -x509 -days 3650 -subj "/CN=sangcheolme" \
         -key "$temp/private.pem" -passin env:PRIVATE_KEY_PASSWORD -out "$temp/chain.crt"
     mv "$temp/private.pem" "$key"

@@ -200,8 +200,8 @@ public final class GoogleClient {
         return send(HttpRequests.request(endpoints.sheets + "/" + path), null);
     }
 
-    void post(String path, JsonObject body) throws IOException {
-        send(HttpRequests.post(endpoints.sheets + "/" + path, "application/json; charset=utf-8"), body.toString());
+    JsonObject post(String path, JsonObject body) throws IOException {
+        return send(HttpRequests.post(endpoints.sheets + "/" + path, "application/json; charset=utf-8"), body.toString());
     }
 
     private JsonObject send(RequestBuilder builder, @Nullable String body) throws IOException {
