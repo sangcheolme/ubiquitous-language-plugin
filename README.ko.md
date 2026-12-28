@@ -73,7 +73,7 @@ IDE 밖에서 실행한 에이전트는 Settings > Tools > MCP Server를 켜고 
 ### 구글 시트
 
 구글 앱은 빌드할 때 넣는다. Google Cloud에서 Sheets API와 Picker API를 켜고 데스크톱 앱 유형의 OAuth 클라이언트를 만든 뒤, 저장소 루트에 `google-oauth.properties`를 만들어 `clientId`와 `clientSecret`을 적는다. 이 파일은 커밋하지 않는다.
-앱을 넣지 않은 빌드에서는 구글 시트를 쓸 수 없다.
+구글 시트를 아직 공개하지 않으므로 기본 빌드에는 앱을 넣지 않는다. 시험할 때는 `./gradlew buildPlugin -PgoogleApp`처럼 넘긴다. 앱이 없는 빌드에서는 구글 시트를 쓸 수 없다.
 
 ### Confluence와 노션
 
@@ -103,7 +103,7 @@ JDK 25가 필요하다. `gradle.properties`의 `localIdePath`에 IDE가 있으�
 ## 배포
 
 1. `build.gradle.kts`의 버전과 `plugin.xml`의 `change-notes`를 고친다. 플러그인 ID `io.github.sangcheolme.ubiquitous-language`는 공개한 뒤에 바꿀 수 없다.
-2. 구글 시트를 공개하는 버전이면 `google-oauth.properties`가 있는 컴퓨터에서 빌드한다. CI에는 이 파일이 없으므로 CI에서 만든 zip은 배포하지 않는다.
+2. 구글 시트를 공개하는 버전이면 `google-oauth.properties`가 있는 컴퓨터에서 `-PgoogleApp`을 넘겨 빌드한다. 그 전에는 넘기지 않는다.
 3. 서명 정보를 환경 변수로 넘기고 서명한다. 결과는 `build/distributions/*-signed.zip`이다.
 
         CERTIFICATE_CHAIN="$(cat chain.crt)" PRIVATE_KEY="$(cat private.pem)" PRIVATE_KEY_PASSWORD=... ./gradlew test verifyPlugin signPlugin

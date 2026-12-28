@@ -7,7 +7,6 @@ import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.render.RenderingUtil;
 import com.intellij.ui.table.JBTable;
-import com.intellij.util.text.DateFormatUtil;
 import com.intellij.util.ui.HTMLEditorKitBuilder;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
@@ -210,7 +209,7 @@ final class HistoryView extends JPanel {
     }
 
     static String date(Change change) {
-        return change.version().date() == null ? Texts.get("history.uncommitted") : DateFormatUtil.formatDateTime(change.version().date());
+        return change.version().date() == null ? Texts.get("history.uncommitted") : Texts.dateTime(change.version().date());
     }
 
     private final class Model extends AbstractTableModel {
@@ -238,7 +237,7 @@ final class HistoryView extends JPanel {
                 case CHANGE -> GlossaryMarkdown.oneLine(summary(change, ", "));
                 case MESSAGE -> version.message().lines().findFirst().orElse("");
                 case AUTHOR -> version.author();
-                case DATE -> version.date() == null || columns.size() == Column.values().length ? date(change) : DateFormatUtil.formatDate(version.date());
+                case DATE -> version.date() == null || columns.size() == Column.values().length ? date(change) : Texts.date(version.date());
                 case COMMIT -> brief(version.revision());
             };
         }

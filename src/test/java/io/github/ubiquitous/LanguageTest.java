@@ -138,6 +138,17 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals("Add", ImportPlan.Status.ADD.toString());
     }
 
+    public void test날짜도_화면_언어를_따른다() {
+        var date = java.util.Date.from(java.time.LocalDateTime.of(2026, 12, 28, 14, 49).atZone(java.time.ZoneId.systemDefault()).toInstant());
+        AiSettings.getInstance().getState().language = "en";
+        // Java의 버전에 따라 PM 앞의 공백이 다르다
+        assertEquals("Dec 28, 2026, 2:49 PM", Texts.dateTime(date).replace('\u202f', ' '));
+        assertEquals("Dec 28, 2026", Texts.date(date));
+        AiSettings.getInstance().getState().language = "ko";
+        assertEquals("2026. 12. 28. 오후 2:49", Texts.dateTime(date));
+        assertEquals("2026. 12. 28.", Texts.date(date));
+    }
+
     /** 언어마다 키와 넣을 값의 자리가 같고, 코드에서 쓰는 키가 모두 있어야 한다. */
     public void test빠진_문구가_없다() throws Exception {
         var english = Texts.bundle("en");

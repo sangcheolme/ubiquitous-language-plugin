@@ -23,8 +23,10 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -105,20 +107,21 @@ public final class NotionClient implements Disposable {
             logins.removeIf(login -> login.id.equals(id) || login.token.equals(token));
             logins.add(new Login(id, label.isEmpty() ? id : label, token, databases));
             save(logins);
-            if (database != null) assign(database, id);
+            if (database == null) return;
+            // 이 데이터베이스만 열던 로그인은 만료되었거나 권한이 없어서 바꾸는 것이므로 지운다
+            save(logins().stream().filter(login -> login.id.equals(id) || !login.databases.equals(List.of(key(database)))).toList());
+            remember(database, id);
         }
     }
 
-    /** 데이터베이스를 여는 토큰을 정한다. 쓰던 데이터베이스를 모두 넘겨준 로그인은 만료되었거나 권한이 없는 것이므로 지운다. */
-    private synchronized void assign(String database, String id) {
-        List<Login> logins = new ArrayList<>();
-        for (Login login : logins()) {
+    /** 데이터베이스를 여는 토큰을 정한다. */
+    private synchronized void remember(String database, String id) {
+        save(logins().stream().map(login -> {
             List<String> databases = new ArrayList<>(login.databases);
-            boolean removed = databases.remove(key(database));
+            databases.remove(key(database));
             if (login.id.equals(id)) databases.add(key(database));
-            if (!removed || !databases.isEmpty()) logins.add(new Login(login.id, login.label, login.token, databases));
-        }
-        save(logins);
+            return new Login(login.id, login.label, login.token, databases);
+        }).toList());
     }
 
     /** 주소를 복사한 곳에 따라 번호에 -가 있기도 하다. */
@@ -126,20 +129,28 @@ public final class NotionClient implements Disposable {
         return database.replace("-", "");
     }
 
-    /** 전에 이 데이터베이스를 연 토큰을 쓴다. 처음이면 나중에 로그인한 것부터 열어 보고, 열리는 것을 기억한다. */
+    /**
+     * 전에 이 데이터베이스를 연 토큰을 먼저 쓰고, 거절되면 나중에 로그인한 것부터 열어 본다. 열리는 것을 기억한다.
+     * 하나도 열리지 않으면 처음에 써 본 토큰의 오류를 던진다.
+     */
     Session open(String database) throws IOException {
-        List<Login> logins = logins();
-        for (Login login : logins) if (login.databases.contains(key(database))) return new Session(login.token);
-        for (Login login : logins.reversed()) {
+        List<Login> logins = new ArrayList<>(logins().reversed());
+        Predicate<Login> remembered = login -> login.databases.contains(key(database));
+        logins.sort(Comparator.comparing(login -> !remembered.test(login)));
+        // 바꿔 볼 토큰이 없으면 미리 확인하지 않는다
+        if (logins.size() == 1 && remembered.test(logins.getFirst())) return new Session(logins.getFirst().token);
+        AccessRequiredException rejected = null;
+        for (Login login : logins) {
             try {
                 check(send("GET", "databases/" + database, null, login.token));
             } catch (AccessRequiredException e) {
+                if (rejected == null) rejected = e;
                 continue;
             }
-            assign(database, login.id);
+            if (!remembered.test(login)) remember(database, login.id);
             return new Session(login.token);
         }
-        throw new AccessRequiredException(Texts.get(logins.isEmpty() ? "notion.sign.in" : "notion.no.access"));
+        throw rejected != null ? rejected : new AccessRequiredException(Texts.get("notion.sign.in"));
     }
 
     /** 요청이 많다고 거절하면 노션이 알려 준 만큼 기다렸다가 다시 보낸다. 이때 거절한 요청은 처리되지 않았다. */

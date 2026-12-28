@@ -4,6 +4,8 @@ import com.intellij.DynamicBundle;
 import com.intellij.openapi.application.ApplicationManager;
 import io.github.ubiquitous.settings.AiSettings;
 
+import java.text.DateFormat;
+import java.util.Date;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
@@ -36,6 +38,19 @@ public final class Texts {
 
     public static boolean korean() {
         return "ko".equals(language());
+    }
+
+    /** 운영체제의 형식을 쓰면 영어 화면에도 오전과 오후가 한국어로 나올 수 있다. */
+    public static String dateTime(Date date) {
+        return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale()).format(date);
+    }
+
+    public static String date(Date date) {
+        return DateFormat.getDateInstance(DateFormat.MEDIUM, locale()).format(date);
+    }
+
+    private static Locale locale() {
+        return korean() ? Locale.KOREA : Locale.US;
     }
 
     /** 설정에서 고르지 않았으면 IDE나 운영체제가 한국어일 때만 한국어로 보여 준다. */

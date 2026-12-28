@@ -178,6 +178,11 @@ public final class GlossaryConfigurable implements Configurable, NoAutomaticRese
         SourceLink link = glossary.link();
         boolean linked = link != null && link.sourceId().equals(source.id());
         String location = selection != null ? selection.location() : linked ? link.location() : null;
+        if (location != null && !source.accepts(location)) {
+            row.button(Texts.get("settings.table.choose"), SettingsLayout.unit(event -> choose(source)));
+            SettingsLayout.status(row, Texts.get("source.bad.location", source.name(), location));
+            return;
+        }
         row.button(Texts.get(location == null ? "settings.table.choose" : "settings.table.change"), SettingsLayout.unit(event -> choose(source)));
         if (location == null) {
             SettingsLayout.status(row, Texts.get("settings.table.none"));

@@ -276,6 +276,14 @@ public class SheetSyncTest extends BasePlatformTestCase {
     }
 
     /** 화면에 보이는 글. 설명문은 빼고 라벨만 모은다. */
+    private static String text(javax.swing.JEditorPane pane) {
+        try {
+            return pane.getDocument().getText(0, pane.getDocument().getLength());
+        } catch (javax.swing.text.BadLocationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static List<String> labels(java.awt.Container panel) {
         List<String> labels = new ArrayList<>();
         for (java.awt.Component each : panel.getComponents()) {
@@ -375,6 +383,30 @@ public class SheetSyncTest extends BasePlatformTestCase {
             assertFalse(settings.isModified());
         } finally {
             data.path = "";
+            service().refresh(false);
+        }
+    }
+
+    public void test원본의_위치가_망가져도_설정을_열_수_있다() {
+        for (String source : List.of("google-sheet location=broken", "confluence location=broken", "notion location=/")) {
+            VirtualFile file = myFixture.addFileToProject("glossary.md",
+                    "<!-- ubiquitous-language source=" + source + " hash=0 -->\n\n" + FILE).getVirtualFile();
+            service().refresh(false);
+            assertNotNull(source, service().link());
+            var settings = new io.github.ubiquitous.settings.GlossaryConfigurable(getProject());
+            var panel = settings.createComponent();
+            settings.reset();
+            assertTrue(source, com.intellij.util.ui.UIUtil.findComponentsOfType(panel, javax.swing.JEditorPane.class).stream()
+                    .anyMatch(comment -> text(comment).contains("위치가 올바르지 않습니다")));
+            assertFalse(settings.isModified());
+            settings.disposeUIResources();
+            com.intellij.openapi.application.WriteAction.run(() -> {
+                try {
+                    file.delete(this);
+                } catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            });
             service().refresh(false);
         }
     }

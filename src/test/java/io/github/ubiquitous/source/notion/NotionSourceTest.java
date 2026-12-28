@@ -396,6 +396,28 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals(3, source.read(LOCATION).rows().size());
     }
 
+    public void test쓰던_로그인이_거절되면_추가한_계정으로_연다() throws Exception {
+        connected();
+        bots.put("T2", "company-2");
+        NotionSource source = new NotionSource();
+        answer("T2");
+        source.signIn(null);
+        // 토큰이 만료되었다
+        bots.remove("T");
+        allowed = "T2";
+        assertEquals(3, source.read(LOCATION).rows().size());
+        // 다음부터는 열린 것만 쓴다. 사용자가 지우지 않은 로그인은 남긴다
+        used.clear();
+        source.read(LOCATION);
+        assertEquals(Set.of("T2"), Set.copyOf(used));
+        assertEquals(Set.of("company", "company-2"), source.logins().keySet());
+
+        // 어느 것으로도 열 수 없으면 쓰던 로그인의 오류를 알린다
+        allowed = "없음";
+        bots.remove("T2");
+        assertThrows(IOException.class, "토큰을 받지 않았습니다", () -> source.read(LOCATION));
+    }
+
     public void test이전_버전의_로그인을_이어_쓴다() throws Exception {
         LoginStore store = new LoginStore("Notion");
         store.set("token", "", "T");

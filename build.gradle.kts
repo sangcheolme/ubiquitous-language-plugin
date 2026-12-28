@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "io.github.sangcheolme"
-version = "0.21.0"
+version = "0.21.1"
 
 // 이 경로에 IDE가 없는 컴퓨터와 CI에서는 ideVersion을 내려받는다
 val localIde = providers.gradleProperty("localIdePath").filter { file(it).exists() }
@@ -66,12 +66,12 @@ intellijPlatform {
 // 설정 검색에 넣을 문구를 영어로 만든다. 빌드하는 컴퓨터의 언어를 따르지 않게 한다
 tasks.buildSearchableOptions { systemProperty("user.language", "en") }
 tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
-// 구글 앱의 clientId와 clientSecret을 적은 파일. 저장소에 올리지 않으며, 없으면 사용자가 앱을 직접 등록해야 한다
-val googleOauth = layout.projectDirectory.file("google-oauth.properties").asFile
-tasks.processResources { from(googleOauth) { into("oauth") } }
-tasks.buildPlugin {
-    val file = googleOauth
-    doLast { if (!file.exists()) logger.warn("google-oauth.properties가 없어 구글 앱을 넣지 않았다. 배포용 빌드라면 먼저 만든다") }
+// 구글 앱의 clientId와 clientSecret을 적은 파일. 저장소에 올리지 않는다.
+// 구글 시트를 아직 공개하지 않으므로 -PgoogleApp을 넘긴 빌드에만 넣는다
+if (providers.gradleProperty("googleApp").isPresent) {
+    val googleOauth = layout.projectDirectory.file("google-oauth.properties").asFile
+    require(googleOauth.exists()) { "google-oauth.properties가 없다" }
+    tasks.processResources { from(googleOauth) { into("oauth") } }
 }
 tasks.test {
     // 테스트의 기대값은 한국어 화면을 기준으로 적었다
