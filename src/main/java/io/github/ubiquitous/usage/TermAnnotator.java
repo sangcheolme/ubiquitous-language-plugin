@@ -60,7 +60,7 @@ public final class TermAnnotator implements Annotator {
             String type = term.get(GlossaryMarkdown.TYPE);
             return "<b>" + escape(term.word()) + "</b> = " + escape(term.codeInNames()) + (type.isEmpty() ? "" : " · " + escape(type))
                     + (term.description().isEmpty() ? "" : "<br>" + escape(shorten(term.description())).replace("\n", "<br>"));
-        }).collect(Collectors.joining("<br>", "<html>", "</html>"));
+        }).collect(Collectors.joining("</div><div style='margin-top:8'>", "<html><div>", "</div></html>"));
     }
 
     /**

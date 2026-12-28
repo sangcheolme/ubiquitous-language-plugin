@@ -49,6 +49,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 
@@ -60,6 +61,9 @@ final class TermDetailPanel extends JBTabbedPane {
      * selecting a term.
      */
     private static final long FRESH_MILLIS = 10_000;
+    /** The columns shown at the top of the details without a title. */
+    private static final Set<String> HEAD =
+            Set.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE, GlossaryMarkdown.TYPE, GlossaryMarkdown.DESCRIPTION);
 
     private final Project project;
     private final GlossaryService glossary;
@@ -345,8 +349,7 @@ final class TermDetailPanel extends JBTabbedPane {
         List<Change> own = id < 0 ? null : history.of(id);
         String note = history == null ? "" : history.note(link == null ? null : GlossaryPanel.sourceName(link));
         fill(detail, term == null ? hint(Texts.get("detail.empty"))
-                : detail(term, glossary.columns(), glossary.columns().stream().map(glossary::title).toList(), own, problem)
-                + (own == null || !history.committed() ? "" : hint(note)));
+                : detail(term, glossary.columns(), glossary.columns().stream().map(glossary::title).toList(), own, problem));
         JComponent shown = changes;
         if (own == null) {
             fill(reason, hint(term == null ? Texts.get("detail.empty") : problem == null ? Texts.get("detail.reading") : problem));
@@ -371,42 +374,39 @@ final class TermDetailPanel extends JBTabbedPane {
      * shown only in the history tab.
      */
     static String detail(Term term, List<String> columns, List<String> titles, @Nullable List<Change> own, @Nullable String problem) {
-        StringBuilder html = new StringBuilder("<b>").append(escape(term.word())).append("</b> = ").append(escape(term.codeInNames()))
-                .append("<br><br><table>");
+        String type = term.get(GlossaryMarkdown.TYPE);
+        StringBuilder html = new StringBuilder("<font size=+1><b>").append(escape(term.word())).append("</b></font>&nbsp; ")
+                .append(escape(term.codeInNames())).append(type.isEmpty() ? "" : gray(" · " + escape(type)));
+        if (!term.description().isEmpty()) html.append("<div style='margin-top:6'>").append(escape(term.description())).append("</div>");
+        StringBuilder values = new StringBuilder(), authors = new StringBuilder();
         for (int i = 0; i < columns.size(); i++) {
-            String column = columns.get(i);
-            if (!column.equals(GlossaryMarkdown.TERM) && !column.equals(GlossaryMarkdown.CODE)) row(html, titles.get(i), term.get(column));
+            // The other columns are shown above
+            if (!HEAD.contains(columns.get(i))) row(values, titles.get(i), escape(term.get(columns.get(i))));
         }
         if (own != null) {
             Change added = own.stream().filter(change -> change.kind() == Kind.ADDED).reduce((first, last) -> last).orElse(null);
             Change edited = own.stream().filter(change -> change.kind() == Kind.EDITED).findFirst().orElse(null);
-            row(html, Texts.get("detail.added.by"), added == null ? Texts.get("detail.older") : author(added));
-            when(html, Texts.get("detail.added.at"), added);
-            row(html, Texts.get("detail.edited.by"), edited == null ? "" : author(edited));
-            when(html, Texts.get("detail.edited.at"), edited);
+            row(authors, Texts.get("detail.added.by"), gray(added == null ? Texts.get("detail.older") : author(added)));
+            if (edited != null) row(authors, Texts.get("detail.edited.by"), gray(author(edited)));
         }
-        html.append("</table>");
+        for (StringBuilder rows : List.of(values, authors)) {
+            if (!rows.isEmpty()) html.append("<table style='margin-top:8' cellpadding=0 cellspacing=2>").append(rows).append("</table>");
+        }
         if (own == null && problem == null) html.append(hint(Texts.get("detail.reading")));
         return html.toString();
     }
 
+    /** Leaves out empty values, so that the ones that say something stand out. */
     private static void row(StringBuilder html, String title, String value) {
-        rowOf(html, title, escape(value));
+        if (value.isEmpty()) return;
+        html.append("<tr><td valign=top nowrap>").append(gray(escape(title))).append("&nbsp;&nbsp;&nbsp;</td><td valign=top>")
+                .append(value).append("</td></tr>");
     }
 
-    /** Clicking the revision next to the date shows the commit that made the change. */
-    private static void when(StringBuilder html, String title, @Nullable Change change) {
-        rowOf(html, title, change == null || change.version().date() == null ? "" : escape(HistoryView.date(change)) + "&nbsp;&nbsp;"
-                + HistoryView.link(change.version()));
-    }
-
-    private static void rowOf(StringBuilder html, String title, String value) {
-        html.append("<tr><td valign=top nowrap>").append(gray(escape(title))).append("&nbsp;&nbsp;</td><td valign=top>")
-                .append(value.isEmpty() ? gray("-") : value).append("</td></tr>");
-    }
-
+    /** Who and when. Clicking the revision shows the commit that made the change. */
     private static String author(Change change) {
-        return change.version().date() == null ? Texts.get("history.uncommitted") : change.version().author();
+        if (change.version().date() == null) return Texts.get("history.uncommitted");
+        return escape(change.version().author() + " · " + HistoryView.date(change)) + "&nbsp;&nbsp;" + HistoryView.link(change.version());
     }
 
     private static String hint(String text) {

@@ -75,6 +75,8 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
         assertTrue(course, course.contains("&lt;상품&gt;") && course.indexOf("김개발") < course.indexOf("이기획") && course.contains("김개발"));
         String coupon = TermDetailPanel.detail(terms.getLast(), columns, java.util.List.of("한국어", "영어", "설명"), history.of(1), null);
         assertTrue(coupon, coupon.contains("커밋 전") && !coupon.contains("이기획"));
+        // Nothing is shown for an empty value or a term that was never edited
+        assertFalse(coupon, coupon.contains("설명") || coupon.contains("수정자"));
         String changes = HistoryView.details(history.of(0).getFirst());
         assertTrue(changes, changes.contains("설명: 상품 → &lt;상품&gt;") && changes.contains("뜻을 다듬는다"));
         // Without a commit it says so; without version control the details show only the values

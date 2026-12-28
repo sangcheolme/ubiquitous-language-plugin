@@ -134,8 +134,8 @@ public class TermUsagesTest extends BasePlatformTestCase {
         var glossary = myFixture.addFileToProject("glossary.md", GLOSSARY).getVirtualFile();
         myFixture.configureByText("OrderService.java", CODE);
         Map<String, String> tooltips = tooltips();
-        assertEquals("<html><b>주문</b> = Order · 엔티티<br>고객이 &lt;b&gt;산&lt;/b&gt; 것</html>", tooltips.get("OrderService"));
-        assertTrue(tooltips.get("findOrders"), tooltips.get("findOrders").contains("조회</b> = find · 동사<br>없을 수 있다<br><b>주문"));
+        assertEquals("<html><div><b>주문</b> = Order · 엔티티<br>고객이 &lt;b&gt;산&lt;/b&gt; 것</div></html>", tooltips.get("OrderService"));
+        assertTrue(tooltips.get("findOrders"), tooltips.get("findOrders").contains("조회</b> = find · 동사<br>없을 수 있다</div><div style='margin-top:8'><b>주문"));
         assertFalse(tooltips.toString(), tooltips.containsKey("class") || tooltips.containsKey("Coupon") || tooltips.containsKey("text"));
         com.intellij.openapi.application.WriteAction.run(() ->
                 glossary.setBinaryContent(GLOSSARY.replace("| 주문 |", "| 오더 |").getBytes(glossary.getCharset())));
