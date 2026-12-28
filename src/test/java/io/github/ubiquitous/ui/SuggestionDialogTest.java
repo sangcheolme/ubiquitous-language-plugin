@@ -20,6 +20,8 @@ import javax.swing.JLabel;
 import javax.swing.JTable;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -185,14 +187,27 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
         List<String> words = List.of("Enrollment", "Member", "Course", "Instructor");
         dialog.showNames(new Suggestion(List.of(new Suggestion.Name("enroll", "", words), new Suggestion.Name("find", "", List.of("Member"))),
                 List.of()), words.stream().map(word -> new Term(word, word, "")).toList(), false);
-        panel.setSize(panel.getPreferredSize());
-        layout(panel);
-        layout(panel);
-        SimpleColoredComponent cell = (SimpleColoredComponent) names.prepareRenderer(names.getCellRenderer(0, 1), 0, 1);
-        assertTrue(cell.toString(), cell.toString().startsWith("Enrollment, Member") && cell.toString().endsWith("…"));
-        assertEquals("Enrollment, Member, Course, Instructor", cell.getToolTipText());
-        cell = (SimpleColoredComponent) names.prepareRenderer(names.getCellRenderer(1, 1), 1, 1);
-        assertEquals("Member", cell.toString());
-        assertNull(cell.getToolTipText());
+        // Fonts differ between systems, so derive the column width from the font. Try several sizes to stand in for them.
+        Font font = names.getFont();
+        for (float size : new float[]{font.getSize2D() * 0.7f, font.getSize2D(), font.getSize2D() * 1.6f}) {
+            names.setFont(font.deriveFont(size));
+            FontMetrics metrics = names.getFontMetrics(names.getFont());
+            int all = metrics.stringWidth("Enrollment, Member, Course, Instructor");
+            names.getColumnModel().getColumn(1).setWidth(all);
+            SimpleColoredComponent cell = cell(0);
+            assertTrue(cell.toString(), cell.toString().startsWith("Enrollment, Member") && cell.toString().endsWith("…"));
+            assertEquals("Enrollment, Member, Course, Instructor", cell.getToolTipText());
+            assertTrue(cell.toString(), metrics.stringWidth(cell.toString()) <= all);
+            cell = cell(1);
+            assertEquals("Member", cell.toString());
+            assertNull(cell.getToolTipText());
+
+            names.getColumnModel().getColumn(1).setWidth(all * 2);
+            assertEquals("Enrollment, Member, Course, Instructor", cell(0).toString());
+        }
+    }
+
+    private SimpleColoredComponent cell(int row) {
+        return (SimpleColoredComponent) names.prepareRenderer(names.getCellRenderer(row, 1), row, 1);
     }
 }
