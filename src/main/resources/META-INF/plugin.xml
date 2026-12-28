@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>io.github.sangcheolme.ubiquitous-language</id>
     <name>Ubiquitous Language</name>
-    <vendor url="https://github.com/sangcheolme/ubiquitous-language-plugin">sangcheolme</vendor>
+    <vendor email="scpark0698@gmail.com" url="https://github.com/sangcheolme/ubiquitous-language-plugin">sangcheolme</vendor>
     <description><![CDATA[
     <p>Name code with your team's shared terms. Keep a glossary in the project, and get class, method and variable names that follow it.</p>
     <ul>

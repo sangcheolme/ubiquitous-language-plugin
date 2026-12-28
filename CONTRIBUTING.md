@@ -64,12 +64,7 @@ Google Sheets is experimental, and the default build does not include the Google
 For maintainers:
 
 1. Update the version in `build.gradle.kts` and `change-notes` in `plugin.xml`. The plugin ID cannot change once it is published.
-2. Pass the signing data as environment variables. The result is `build/distributions/*-signed.zip`.
-
-   ```bash
-   CERTIFICATE_CHAIN="$(cat chain.crt)" PRIVATE_KEY="$(cat private.pem)" PRIVATE_KEY_PASSWORD=... ./gradlew test verifyPlugin signPlugin
-   ```
-
+2. Run `./gradlew test verifyPlugin`, then `scripts/sign.sh`. The first run creates a signing key in `~/.config/ubiquitous-language-signing`, outside the repository. The result is `build/distributions/*-signed.zip`.
 3. Upload the first version on the JetBrains Marketplace website. Later versions can be published with `PUBLISH_TOKEN` and `./gradlew publishPlugin`.
 
 Keep certificates, keys and tokens out of the repository.

@@ -63,6 +63,7 @@ intellijPlatform {
     publishing { token = providers.environmentVariable("PUBLISH_TOKEN") }
 }
 
+tasks.verifyPluginSignature { mustRunAfter(tasks.signPlugin) }
 // Index the settings search in English, whatever the language of the building computer is
 tasks.buildSearchableOptions { systemProperty("user.language", "en") }
 tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
