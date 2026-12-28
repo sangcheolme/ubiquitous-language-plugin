@@ -31,6 +31,7 @@ Open the **Glossary** window on the right side of the IDE and choose what fits.
 | --- | --- |
 | The project already has code | **Find Terms in Project** drafts terms with AI. You keep the ones you need. |
 | Terms are in Excel or CSV | **Import from File** |
+| Terms are in Google Sheets | [Link the sheet](#use-google-sheets-as-the-source) |
 | Terms are in Notion | [Link the Notion database](#use-notion-as-the-source) |
 | You are starting from nothing | **Add Term** |
 
@@ -144,6 +145,24 @@ You can add other columns. They are not sent to AI for name suggestions.
 ### Keep the glossary in the project (default)
 
 Commit `glossary.md` with the code. Term changes can be reviewed like code and keep their history.
+
+### Use Google Sheets as the source
+
+If people other than developers edit terms, a Google sheet can be the source. Edits in the IDE are saved to the sheet, and the file in the project becomes a copy.
+
+1. In **Settings > Tools > Ubiquitous Language > Glossary**, choose **Google Sheets** as the source and click **Select Table…**.
+2. Sign in to Google in the browser and pick the sheet. The plugin can open only the files you pick here.
+3. Click **Apply**. The source does not change before that.
+
+The sheet needs a table with titles for the term and the code name, such as `Term` and `Code`.
+
+- **The terms in the file are replaced with those in the sheet.** If anything in the file would be lost, the plugin lists it and asks first. Terms that are only in the file can be uploaded. If a term differs, the sheet wins.
+- Click **Refresh** to get changes made in the sheet. Do not edit the copy by hand.
+- Naming rules are saved in the file, not in the sheet.
+- If someone moves rows while you save, the plugin cancels the save or warns you to check the sheet. Earlier contents are in the version history of the sheet.
+- Each person signs in and picks the sheet once on each computer. Only one Google account can be used at a time.
+- If your company blocks external apps, ask the administrator to allow this one.
+- To go back, choose **Project file** as the source. The current terms stay in the file.
 
 ### Use Notion as the source
 

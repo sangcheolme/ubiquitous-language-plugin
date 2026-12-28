@@ -309,8 +309,15 @@ public class SheetSyncTest extends BasePlatformTestCase {
         connected();
         service().add(List.of(new Term("후기", "Review", ""), new Term("쿠폰", "Coupon", "")));
         String inserted = "[\"수료\",\"Completion\"],";
-        // Before the row is marked, and between the check and the deletion
-        for (String moment : List.of("createDeveloperMetadata", "deleteDimension")) {
+        List<String> warnings = new ArrayList<>();
+        getProject().getMessageBus().connect(getTestRootDisposable()).subscribe(Notifications.TOPIC, new Notifications() {
+            @Override
+            public void notify(Notification notification) {
+                warnings.add(notification.getContent());
+            }
+        });
+        // Before the rows are marked, and between marking and checking
+        for (String moment : List.of("createDeveloperMetadata", "batchGetByDataFilter")) {
             String before = values;
             shiftBefore = moment;
             List<Term> middle = service().terms().stream().filter(term -> Set.of("Member", "Review").contains(term.code())).toList();
@@ -327,6 +334,20 @@ public class SheetSyncTest extends BasePlatformTestCase {
             values = before;
             SourceSync.sync(getProject(), true);
         }
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+        assertEquals(List.of(), warnings);
+
+        // Google cannot refuse a move after the check, so the user is told to look at the sheet
+        String original = values;
+        shiftBefore = "deleteDimension";
+        service().delete(service().terms().stream().filter(term -> Set.of("Member", "Review").contains(term.code())).toList());
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+        assertEquals("none", shiftBefore);
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.getFirst(), warnings.getFirst().contains("맞는 용어에 저장됐는지"));
+        assertTrue(marks.toString(), marks.isEmpty());
+        values = original;
+        SourceSync.sync(getProject(), true);
 
         // Without a move, only the chosen terms disappear
         service().delete(service().terms().stream().filter(term -> Set.of("Member", "Review").contains(term.code())).toList());
@@ -455,6 +476,9 @@ public class SheetSyncTest extends BasePlatformTestCase {
     public void testShowsUnverifiedSourcesOnlyWhenLinked() {
         var experimental = com.intellij.openapi.util.registry.Registry.get(GlossarySource.EXPERIMENTAL);
         experimental.setValue(false);
+        assertEquals(List.of("google-sheet", "notion"), GlossarySource.available(null).stream().map(GlossarySource::id).toList());
+        // A build without the Google app cannot sign in
+        GoogleClient.getInstance().bundleForTest(null);
         assertEquals(List.of("notion"), GlossarySource.available(null).stream().map(GlossarySource::id).toList());
         assertTrue(GlossarySource.available("google-sheet").stream().anyMatch(source -> source.id().equals("google-sheet")));
         experimental.setValue(true);

@@ -31,7 +31,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 /** One tab of a Google sheet. The location is 'spreadsheet id/tab id'. */
@@ -65,9 +64,10 @@ public final class GoogleSheetSource implements GlossarySource {
         return Texts.get("sheet.title");
     }
 
+    /** A build without the Google app cannot sign in, so it does not offer this source. */
     @Override
     public boolean experimental() {
-        return true;
+        return !GoogleClient.getInstance().hasApp();
     }
 
     @Override
@@ -201,14 +201,11 @@ public final class GoogleSheetSource implements GlossarySource {
         private final String id, key = "ubiquitous-language-" + UUID.randomUUID().toString().substring(0, 8);
         private final SheetTable before;
         private final Set<Integer> rows;
-        /** The mark of table row r has the id {@code firstId + r}. */
-        private final int firstId;
 
         Marks(String location, SheetTable before, Set<Integer> rows) {
             id = ApiRequest.encode(spreadsheet(location));
             this.before = before;
             this.rows = rows;
-            firstId = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE - before.source.rows().size());
         }
 
         JsonObject range(int row) {
@@ -216,9 +213,9 @@ public final class GoogleSheetSource implements GlossarySource {
             return object("sheetId", before.tab.id, "dimension", "ROWS", "startIndex", line, "endIndex", line + 1);
         }
 
-        JsonObject create(int row, JsonObject location) {
-            return request("createDeveloperMetadata", object("developerMetadata", object("metadataId", firstId + row,
-                    "metadataKey", key, "metadataValue", String.valueOf(row), "visibility", "PROJECT", "location", location)));
+        JsonObject create(int row) {
+            return request("createDeveloperMetadata", object("developerMetadata", object("metadataKey", key,
+                    "metadataValue", String.valueOf(row), "visibility", "PROJECT", "location", object("dimensionRange", range(row)))));
         }
 
         JsonObject filter(int row) {
@@ -229,13 +226,16 @@ public final class GoogleSheetSource implements GlossarySource {
             return GoogleClient.getInstance().post(id + method, object(body));
         }
 
-        /** Marks the rows, checks that they still hold the values that were read, and runs {@code change}. */
-        void use(Change change) throws IOException {
+        /**
+         * Marks the rows, checks that they still hold the values that were read, and runs {@code change}. With {@code fixed},
+         * they must also be in the same place.
+         */
+        void use(boolean fixed, Change change) throws IOException {
             JsonArray requests = new JsonArray();
-            for (int row : rows) requests.add(create(row, object("dimensionRange", range(row))));
+            for (int row : rows) requests.add(create(row));
             post(":batchUpdate", "requests", requests);
             try {
-                if (!unchanged().equals(rows)) throw new IOException(Texts.get("sheet.moved"));
+                if (!unchanged(fixed).equals(rows)) throw new IOException(Texts.get("sheet.moved"));
                 change.run();
             } finally {
                 JsonArray cleanup = new JsonArray();
@@ -251,7 +251,7 @@ public final class GoogleSheetSource implements GlossarySource {
         }
 
         /** The marked rows that hold the values that were read before. */
-        private Set<Integer> unchanged() throws IOException {
+        private Set<Integer> unchanged(boolean fixed) throws IOException {
             SourceTable table = before.source;
             Set<Integer> same = new HashSet<>();
             for (Map.Entry<Integer, JsonObject> entry : read().entrySet()) {
@@ -261,20 +261,19 @@ public final class GoogleSheetSource implements GlossarySource {
                     for (JsonElement cell : values.get(0).getAsJsonArray()) cells.add(cell.isJsonNull() ? "" : cell.getAsString());
                 }
                 List<String> found = table.columns().stream().map(column -> column < cells.size() ? cells.get(column) : "").toList();
-                if (found.equals(table.rows().get(entry.getKey()))) same.add(entry.getKey());
+                if (found.equals(table.rows().get(entry.getKey())) && (!fixed || inPlace(entry.getKey(), entry.getValue()))) {
+                    same.add(entry.getKey());
+                }
             }
             return same;
         }
 
-        /** Whether a marked row is no longer where it was read. */
-        boolean moved() throws IOException {
-            for (Map.Entry<Integer, JsonObject> entry : read().entrySet()) {
-                // The range looks like 'Tab 1'!A5:D5
-                String range = entry.getValue().get("range").getAsString();
-                String line = range.substring(range.lastIndexOf('!') + 1).replaceFirst(":.*", "").replaceAll("\\D", "");
-                if (!line.equals(String.valueOf(before.source.lines().get(entry.getKey()) + 1))) return true;
-            }
-            return false;
+        /** Whether a marked row is still where it was read. */
+        private boolean inPlace(int row, JsonObject values) {
+            // The range looks like 'Tab 1'!A5:D5
+            String range = values.get("range").getAsString();
+            String line = range.substring(range.lastIndexOf('!') + 1).replaceFirst(":.*", "").replaceAll("\\D", "");
+            return line.equals(String.valueOf(before.source.lines().get(row) + 1));
         }
 
         /** The value ranges of the marked rows, by table row. */
@@ -316,13 +315,13 @@ public final class GoogleSheetSource implements GlossarySource {
             data.add(object("dataFilter", marks.filter(row), "majorDimension", "ROWS", "values", lines));
         });
         // RAW keeps text starting with = from becoming a formula
-        marks.use(() -> marks.post("/values:batchUpdateByDataFilter", "valueInputOption", "RAW", "data", data));
+        marks.use(false, () -> marks.post("/values:batchUpdateByDataFilter", "valueInputOption", "RAW", "data", data));
     }
 
     /**
-     * Rows can only be deleted by number. Therefore the same request creates every mark again with the same id. Deleting
-     * the right rows removes their marks, so the ids are free. If another row was deleted, an id is still in use, and
-     * Google rejects the whole request, including the deletion.
+     * Rows can only be deleted by number. Therefore the values and the places of the rows are checked right before. A row
+     * inserted between that check and the deletion cannot be noticed in time, but saving compares the sheet afterwards and
+     * warns. Google does not let a request reuse the id of a mark it deletes, so the deletion cannot check itself.
      */
     private static void deleteMarked(Marks marks) throws IOException {
         JsonArray requests = new JsonArray();
@@ -330,21 +329,7 @@ public final class GoogleSheetSource implements GlossarySource {
         for (int row : marks.rows.stream().sorted(Comparator.reverseOrder()).toList()) {
             requests.add(request("deleteDimension", object("range", marks.range(row))));
         }
-        for (int row : marks.rows) requests.add(marks.create(row, object("spreadsheet", true)));
-        marks.use(() -> {
-            try {
-                marks.post(":batchUpdate", "requests", requests);
-            } catch (IOException e) {
-                boolean moved = false;
-                try {
-                    moved = marks.moved();
-                } catch (IOException again) {
-                    e.addSuppressed(again);
-                }
-                if (moved) throw new IOException(Texts.get("sheet.moved"), e);
-                throw e;
-            }
-        });
+        marks.use(true, () -> marks.post(":batchUpdate", "requests", requests));
     }
 
     private static JsonObject update(int tab, int row, int column, String value) {

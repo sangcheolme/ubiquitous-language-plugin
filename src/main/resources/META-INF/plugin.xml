@@ -11,7 +11,7 @@
       <li><b>Glossary window:</b> search and edit terms, import and export Excel or CSV, see who changed a term and why, and find the code that uses it.</li>
       <li><b>First glossary:</b> draft terms from the names and comments already in your code.</li>
       <li><b>Changed terms:</b> review and apply a term change across the project.</li>
-      <li><b>Team use:</b> the glossary is a Markdown table committed with the code, or a Notion database.</li>
+      <li><b>Team use:</b> the glossary is a Markdown table committed with the code, a Google sheet or a Notion database.</li>
       <li><b>Coding agents:</b> agents connected to the IDE's MCP server can look up terms, and propose changes that you approve.</li>
     </ul>
     <p><b>Requirements:</b> AI features run the Claude Code or Codex CLI that you installed and signed in to, and use your account's allowance.
@@ -19,7 +19,7 @@
     <p><b>Your data:</b> the plugin asks before it first sends code to an AI service. It has no server and collects no analytics.
     See the <a href="https://github.com/sangcheolme/ubiquitous-language-plugin/blob/main/docs/privacy-policy.md">privacy policy</a>
     and the <a href="https://github.com/sangcheolme/ubiquitous-language-plugin/blob/main/docs/user-guide.md">user guide</a>.</p>
-    <p>This is an independent plugin. It is not made or endorsed by Anthropic, OpenAI or Notion.</p>
+    <p>This is an independent plugin. It is not made or endorsed by Anthropic, OpenAI, Google or Notion.</p>
     ]]></description>
     <change-notes><![CDATA[
     <p>First public release.</p>
@@ -27,7 +27,7 @@
       <li>Name suggestions based on the project glossary, with proposals for missing terms</li>
       <li>Glossary window with search, editing, history, usages, and Excel and CSV import and export</li>
       <li>Drafting a glossary from existing code, and applying changed terms to the project</li>
-      <li>Notion databases as the glossary source</li>
+      <li>Google Sheets and Notion databases as the glossary source</li>
       <li>MCP tools for coding agents</li>
     </ul>
     ]]></change-notes>
@@ -67,7 +67,7 @@
         <postStartupActivity implementation="io.github.ubiquitous.WarmUpActivity"/>
         <annotator language="" implementationClass="io.github.ubiquitous.usage.TermAnnotator"/>
         <registryKey key="ubiquitous.language.experimental.sources" defaultValue="false"
-                     description="Shows glossary sources of the Ubiquitous Language plugin that have not been tested with real accounts: Google Sheets and Confluence."/>
+                     description="Shows glossary sources of the Ubiquitous Language plugin that have not been tested with real accounts, such as Confluence."/>
         <notificationGroup id="Ubiquitous Language" displayType="BALLOON"/>
         <notificationGroup id="Ubiquitous Language Question" displayType="STICKY_BALLOON"/>
     </extensions>

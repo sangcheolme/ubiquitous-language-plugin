@@ -1,0 +1,4 @@
+# GitHub Pages makes the website from this folder
+title: Ubiquitous Language
+description: A JetBrains IDE plugin that names code with your team's shared terms
+theme: jekyll-theme-primer

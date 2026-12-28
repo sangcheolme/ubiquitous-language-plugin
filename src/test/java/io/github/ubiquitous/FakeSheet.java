@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Imitates batchUpdate of Google Sheets. {@code marks} holds the marked rows by the value and by the id of the mark. Handles only the requests this plugin sends. */
+/** Imitates batchUpdate of Google Sheets. {@code marks} holds the marked rows by the value of the mark. Handles only the requests this plugin sends. */
 final class FakeSheet {
 
     private FakeSheet() {
@@ -44,11 +44,9 @@ final class FakeSheet {
                 }
                 case "appendDimension" -> { }
                 case "createDeveloperMetadata" -> {
-                    JsonObject mark = request.getAsJsonObject("developerMetadata"), location = mark.getAsJsonObject("location");
-                    int line = location.has("spreadsheet") ? -1
-                            : location.getAsJsonObject("dimensionRange").get("startIndex").getAsInt();
-                    if (marks.putIfAbsent("id " + mark.get("metadataId"), line) != null) throw new IllegalStateException("id in use");
-                    marks.put(mark.get("metadataValue").getAsString(), line);
+                    JsonObject mark = request.getAsJsonObject("developerMetadata");
+                    marks.put(mark.get("metadataValue").getAsString(), mark.getAsJsonObject("location")
+                            .getAsJsonObject("dimensionRange").get("startIndex").getAsInt());
                 }
                 case "deleteDeveloperMetadata" -> marks.clear();
                 default -> throw new IllegalArgumentException(name);

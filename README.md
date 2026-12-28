@@ -25,7 +25,7 @@ Managing terms, looking up meanings, finding usages and the glossary names in Re
 - **First glossary:** drafts terms from names and comments in the code. You review what is sent and which terms are added.
 - **Changed terms:** AI edits a temporary copy of the affected files. Nothing in the project changes until you apply the result.
 - **Naming rules:** rules such as "API response classes end with Response" are kept in the glossary file and sent with each request.
-- **Notion:** a Notion database can be the source of the glossary, with the project file as its copy.
+- **Google Sheets and Notion:** a Google sheet or a Notion database can be the source of the glossary, with the project file as its copy.
 - **Coding agents:** the IDE's MCP server gets the tools `find_glossary_terms`, `add_glossary_terms` and `update_glossary_term`. Changes are saved only after you approve them in the IDE.
 
 The first time you ask for a suggestion, the plugin shows what it will send and asks for your agreement.

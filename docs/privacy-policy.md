@@ -2,7 +2,7 @@
 
 [한국어](privacy-policy.ko.md)
 
-Last updated: December 28, 2026
+Last updated: December 29, 2026
 
 This policy describes what the Ubiquitous Language plugin for JetBrains IDEs does with your data.
 
@@ -27,11 +27,11 @@ If you start the CLI ahead of time (a setting that can be turned off), nothing i
 
 ## 2. Glossaries kept in another service
 
-If you link the glossary to Notion, the plugin reads and saves the table you selected by calling that service directly. Terms, descriptions and other columns of the table are exchanged with the service. The plugin does not send this data anywhere else, except that terms are part of the AI requests described above.
+If you link the glossary to Google Sheets or Notion, the plugin reads and saves the table you selected by calling that service directly. Terms, descriptions and other columns of the table are exchanged with the service. The plugin does not send this data anywhere else, except that terms are part of the AI requests described above.
 
+- **Google Sheets:** you sign in with Google in the browser and pick a sheet. The plugin asks only for access to the files you pick (`drive.file`). It reads the tab you choose and writes the changes you make in the IDE. The terms are kept in the glossary file of your project, and the sign-in is kept in the IDE's password storage. You can also remove the access in your [Google Account](https://myaccount.google.com/connections).
 - **Notion:** you enter an API token.
 - **Confluence:** (experimental and hidden by default) you enter an API token, your account email and your site.
-- **Google Sheets:** (experimental and hidden by default) you sign in with Google in the browser. The plugin asks only for access to the files you pick (`drive.file`).
 
 The plugin's use of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Data from Google Sheets reaches an AI service only as glossary terms in a request that you start.
 

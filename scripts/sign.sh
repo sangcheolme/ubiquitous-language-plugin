@@ -7,6 +7,9 @@ cd "$(dirname "$0")/.."
 dir="${SIGNING_DIR:-$HOME/.config/ubiquitous-language-signing}"
 key="$dir/private.pem" cert="$dir/chain.crt"
 
+# Without the Google app, the released plugin could not use Google Sheets
+[[ -s google-oauth.properties ]] || { echo "google-oauth.properties is missing. See CONTRIBUTING.md." >&2; exit 1; }
+
 read -rsp "Signing password: " PRIVATE_KEY_PASSWORD; echo
 [[ ${#PRIVATE_KEY_PASSWORD} -ge 8 ]] || { echo "Use at least 8 characters." >&2; exit 1; }
 export PRIVATE_KEY_PASSWORD
@@ -34,5 +37,5 @@ openssl pkey -in "$key" -passin env:PRIVATE_KEY_PASSWORD -noout 2>/dev/null || {
 CERTIFICATE_CHAIN="$(cat "$cert")" PRIVATE_KEY="$(cat "$key")"
 export CERTIFICATE_CHAIN PRIVATE_KEY
 # No daemon and no configuration cache, so that the password does not outlive this command
-./gradlew --no-daemon --no-configuration-cache signPlugin verifyPluginSignature "$@"
+./gradlew --no-daemon --no-configuration-cache -PgoogleApp signPlugin verifyPluginSignature "$@"
 ls -1t build/distributions/*-signed.zip | head -1

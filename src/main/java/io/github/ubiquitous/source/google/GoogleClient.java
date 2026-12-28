@@ -94,6 +94,10 @@ public final class GoogleClient {
         }
     }
 
+    boolean hasApp() {
+        return bundled != null;
+    }
+
     private App app() throws IOException {
         if (bundled == null) throw new IOException(Texts.get("sheet.setup"));
         return bundled;

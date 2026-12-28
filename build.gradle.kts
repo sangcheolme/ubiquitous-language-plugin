@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "io.github.sangcheolme"
-version = "0.22.5"
+version = "0.23.0"
 
 // Computers without an IDE at this path, and CI, download ideVersion
 val localIde = providers.gradleProperty("localIdePath").filter { file(it).exists() }
@@ -68,7 +68,7 @@ tasks.verifyPluginSignature { mustRunAfter(tasks.signPlugin) }
 tasks.buildSearchableOptions { systemProperty("user.language", "en") }
 tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
 // The file with the clientId and clientSecret of the Google app. Never commit it.
-// Google Sheets is not released yet, so it is bundled only in builds with -PgoogleApp
+// It is bundled only in builds with -PgoogleApp, which scripts/sign.sh uses. Other builds do not offer Google Sheets
 if (providers.gradleProperty("googleApp").isPresent) {
     val googleOauth = layout.projectDirectory.file("google-oauth.properties").asFile
     require(googleOauth.exists()) { "google-oauth.properties is missing" }

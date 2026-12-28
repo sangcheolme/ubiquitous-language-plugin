@@ -53,11 +53,11 @@ Override `experimental()` to return `true` until the source has been tried with 
 
 ## Google Sheets
 
-Google Sheets is experimental, and the default build does not include the Google app it needs. To try it:
+Google Sheets needs a Google app. The default build does not include one and does not offer Google Sheets as a source. To build with an app:
 
 1. In Google Cloud, enable the Sheets API and the Picker API and create an OAuth client of the type "Desktop app".
 2. Create `google-oauth.properties` in the repository root with `clientId` and `clientSecret`. Never commit this file.
-3. Build with `./gradlew buildPlugin -PgoogleApp`.
+3. Build with `./gradlew buildPlugin -PgoogleApp`. `scripts/sign.sh` does this for releases.
 
 ## Releasing
 
