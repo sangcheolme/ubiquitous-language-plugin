@@ -43,7 +43,8 @@ public class LanguageTest extends BasePlatformTestCase {
         for (String header : List.of("Deutsch | Code", "German | English", "독일어 | 영어", "Begriff | Englisch", "français | code",
                 "中文 | 英文", "术语 | 代码", "Name | Code", "Word | English",
                 "Concept | Identifier", "이름 | 영문", "단어 | 코드", "Термин | Код", "Название | Английский", "Termo | Código", "Nome | Inglês",
-                "Termine | Codice", "Begrip | Engels", "Nazwa | Kod")) {
+                "Termine | Codice", "Begrip | Engels", "Nazwa | Kod", "용어 | 클래스명",
+                "용어 | 변수명", "논리명 | 물리명", "Term | Class name", "국문 | 영문", "항목 | 코드")) {
             assertEquals(header, List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE),
                     GlossaryMarkdown.columnNames(List.of(header.split(" \\| "))));
         }
@@ -67,6 +68,28 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals(List.of(GlossaryMarkdown.CODE, GlossaryMarkdown.TERM), GlossaryMarkdown.columnNames(List.of("코드 이름", "용어")));
         String members = "| Name | Description |\n|---|---|\n| Alice | Backend |\n\n";
         assertEquals(List.of("Member", "Sales order"), GlossaryMarkdown.parse(members + ENGLISH).stream().map(Term::word).toList());
+        // With code names it is a glossary, whatever the title of the term is
+        String two = "| 용어 | 코드 |\n|---|---|\n| 주문 | Order |\n\n| 이름 | 코드 |\n|---|---|\n| 결제 | Payment |\n";
+        assertEquals(List.of("주문", "결제"), GlossaryMarkdown.parse(two).stream().map(Term::word).toList());
+        // Other codes are not terms, and new terms go to the table with the clear title
+        String codes = "| 이름 | 코드 |\n|---|---|\n| Korea | KR |\n| 재고 없음 | E1001 |\n| 없음 | 404 |\n\n";
+        String terms = "| 용어 | 코드 | 설명 |\n|---|---|---|\n| 주문 | Order | 산 것 |\n";
+        assertEquals(List.of("주문"), GlossaryMarkdown.parse(codes + terms).stream().map(Term::word).toList());
+        Term refund = new Term("환불", "Refund", "돌려줌");
+        assertEquals(codes + terms + "| 환불 | Refund | 돌려줌 |\n", GlossaryMarkdown.merge(codes + terms, List.of(), List.of(refund)));
+        assertEquals(codes + "X\n| 용어 | 코드 |\n| --- | --- |\n",
+                GlossaryMarkdown.replaceTables(codes + terms, "X\n", List.of(List.of("용어", "코드"))));
+        assertFalse(GlossaryMarkdown.hasTable(codes + codes));
+        // The only table is the glossary, even when its few terms look like other codes
+        assertEquals(List.of("SKU"), GlossaryMarkdown.parse("| Name | Code |\n|---|---|\n| Stock unit | SKU |\n").stream()
+                .map(Term::code).toList());
+        String named = "| 이름 | 코드 |\n|---|---|\n| 결제 | Payment |\n| 상태 | IN_STOCK |\n| 재고 관리 단위 | SKU |\n\n";
+        assertEquals(4, GlossaryMarkdown.parse(named + terms).size());
+        assertEquals(named + terms + "| 환불 | Refund | 돌려줌 |\n", GlossaryMarkdown.merge(named + terms, List.of(), List.of(refund)));
+        // A clearer code name column wins
+        assertEquals(List.of("클래스명", GlossaryMarkdown.TERM, GlossaryMarkdown.CODE),
+                GlossaryMarkdown.columnNames(List.of("클래스명", "용어", "영문")));
+        assertEquals(List.of(GlossaryMarkdown.TYPE, GlossaryMarkdown.TERM), GlossaryMarkdown.columnNames(List.of("Type", "Term")));
         assertEquals(List.of("Alice"), GlossaryMarkdown.parse(members).stream().map(Term::word).toList());
     }
 

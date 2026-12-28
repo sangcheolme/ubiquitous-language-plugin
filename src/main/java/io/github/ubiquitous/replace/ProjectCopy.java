@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -41,8 +42,15 @@ public final class ProjectCopy implements AutoCloseable {
     public record Change(VirtualFile file, String path, String before, String after, @Nullable String newName) {
     }
 
-    /** {@code skipped} are places the AI left with a reason, {@code leftovers} those left without one. */
-    public record Result(List<Change> changes, List<String> skipped, List<String> leftovers) {
+    /**
+     * {@code skipped} are places the AI left with a reason, {@code leftovers} those left without one, and {@code unsent}
+     * files with the old term that the AI did not get.
+     */
+    public record Result(List<Change> changes, List<String> skipped, List<String> leftovers, List<String> unsent) {
+
+        Result withUnsent(List<String> files) {
+            return new Result(changes, skipped, leftovers, files);
+        }
     }
 
     /** A line or file name the AI left on purpose. An empty {@code text} means the whole file. */
@@ -64,12 +72,19 @@ public final class ProjectCopy implements AutoCloseable {
      * files ignored by version control and secret settings.
      */
     public static Map<String, Source> find(Project project, TermChange change) {
+        return find(project, change, new ArrayList<>());
+    }
+
+    /** Adds the secret files containing the term to {@code secret}. They are not sent, but the user should know. */
+    static Map<String, Source> find(Project project, TermChange change, List<String> secret) {
         Pattern pattern = change.pattern();
         Map<String, Source> found = new LinkedHashMap<>();
+        BiPredicate<VirtualFile, String> uses = (file, text) ->
+                pattern.matcher(text).find() || pattern.matcher(file.getNameWithoutExtension()).find();
         ProjectFiles.read(project, VirtualFile::isWritable, (file, text) -> {
-            if (pattern.matcher(text).find() || pattern.matcher(file.getNameWithoutExtension()).find()) {
-                found.put(ProjectFiles.path(project, file), new Source(file, text));
-            }
+            if (uses.test(file, text)) found.put(ProjectFiles.path(project, file), new Source(file, text));
+        }, (file, text) -> {
+            if (uses.test(file, text)) secret.add(ProjectFiles.path(project, file));
         });
         return found;
     }
@@ -166,7 +181,7 @@ public final class ProjectCopy implements AutoCloseable {
                 changes.add(new Change(source.file, entry.getKey(), source.text, after, name));
             }
         }
-        return new Result(changes, kept, leftovers(pattern));
+        return new Result(changes, kept, leftovers(pattern), List.of());
     }
 
     /**

@@ -83,7 +83,7 @@ Authors and history come from your commits, so they appear only after you commit
 
 If the old term still appears in the code after you edit a term, the plugin asks whether to update the code with AI.
 
-- **Update with AI:** Choose the files to send. Files that seem to hold a password or key are not selected. AI edits a temporary copy. Compare the changes and apply them. The project does not change before that.
+- **Update with AI:** Choose the files to send. Files that seem to hold a password or key are not selected. Files you leave out keep the old term, and the result lists them. AI edits a temporary copy. Compare the changes and apply them. The project does not change before that.
 - **Glossary Only:** the code is left as it is.
 
 Before you apply, check the list of places where the old term remains without an explanation. AI may have missed them.

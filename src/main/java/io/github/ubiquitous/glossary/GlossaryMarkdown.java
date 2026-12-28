@@ -44,7 +44,7 @@ public final class GlossaryMarkdown {
      * The names of all languages but English, each written in that language, in English and in Korean (Deutsch, German,
      * 독일어).
      */
-    private static final Set<String> PLAIN_TERMS = Set.of("name", "word", "concept", "이름", "단어", "개념", "名前", "単語", "概念", "名称",
+    private static final Set<String> PLAIN_TERMS = Set.of("name", "word", "concept", "item", "이름", "단어", "개념", "항목", "名前", "単語", "概念", "名称",
             "名稱", "nom", "mot", "wort", "nombre", "palabra", "concepto", "nome", "palavra", "conceito", "parola", "concetto", "название",
             "слово", "понятие", "имя", "begrip", "naam", "woord", "nazwa", "słowo");
     private static final Set<String> LANGUAGES = languages();
@@ -70,6 +70,11 @@ public final class GlossaryMarkdown {
 
         int index(String name) {
             return names.indexOf(name);
+        }
+
+        /** Whether the title of the term says so, unlike Name, which other tables have too. */
+        boolean isClear() {
+            return !isPlainTerm(titles.get(index(TERM)));
         }
     }
 
@@ -134,6 +139,17 @@ public final class GlossaryMarkdown {
                     "用語", "术语", "術語", "用语", "begriff", "término", "термин", "pojęcie"))) names.add(TERM);
             else names.add(title);
         }
+        // These titles describe a kind of name, so they count only when no title is clearer
+        for (int i = 0; i < names.size() && !names.contains(CODE); i++) {
+            String name = names.get(i).toLowerCase(Locale.ROOT);
+            if (has(name, "물리명", "물리 이름", "클래스명", "클래스 이름", "변수명", "변수 이름", "필드명", "메서드명", "식별자", "physical name",
+                    "class name", "classname", "variable name", "field name", "method name", "symbol", "物理名", "クラス名", "変数名", "类名", "变量名")
+                    || Set.of("class", "variable", "클래스", "변수").contains(name)) names.set(i, CODE);
+        }
+        for (int i = 0; i < names.size() && !names.contains(TERM); i++) {
+            if (has(names.get(i).toLowerCase(Locale.ROOT), "논리명", "논리 이름", "국문", "logical name", "business name",
+                    "論理名")) names.set(i, TERM);
+        }
         // Any table can have a column such as Name, so it is the term only when no other column is
         for (int i = 0; i < names.size() && !names.contains(TERM); i++) if (isPlainTerm(names.get(i))) names.set(i, TERM);
         return names;
@@ -196,9 +212,28 @@ public final class GlossaryMarkdown {
             tables.add(new Table(i, end, names, titles));
             i = end - 1;
         }
-        // Next to a real glossary, a table with a column such as Name is about something else, for example team members
-        List<Table> clear = tables.stream().filter(table -> !isPlainTerm(table.titles.get(table.index(TERM)))).toList();
-        return clear.isEmpty() ? tables : clear;
+        // A table with a column such as Name can be about something else, for example team members or country codes. Next to
+        // a clear glossary it counts only when it has code names
+        if (tables.size() < 2) return tables;
+        boolean clear = tables.stream().anyMatch(Table::isClear);
+        return tables.stream().filter(table -> {
+            if (table.isClear()) return true;
+            if (table.index(CODE) < 0) return !clear;
+            List<String> codes = Arrays.stream(lines, table.header + 2, table.end).map(GlossaryMarkdown::cells)
+                    .map(cells -> table.index(CODE) < cells.size() ? cells.get(table.index(CODE)) : "")
+                    .filter(code -> !code.isEmpty()).toList();
+            return codes.isEmpty() ? !clear : codes.stream().filter(GlossaryMarkdown::isCodeName).count() * 2 > codes.size();
+        }).toList();
+    }
+
+    /** Whether a value can be a name in code, such as Order or IN_STOCK, and not data such as KR, 404 or E1001. */
+    private static boolean isCodeName(String code) {
+        return code.matches("(?=.*[a-z])[\\p{L}_$].{2,}|[A-Z]{4,}|[A-Z]+(?:_[A-Z]+)+");
+    }
+
+    /** The table that gets new terms: the first with a clear title, or else the first. */
+    private static Table main(List<Table> tables) {
+        return tables.stream().filter(Table::isClear).findFirst().orElse(tables.getFirst());
     }
 
     /**
@@ -219,7 +254,10 @@ public final class GlossaryMarkdown {
         List<Table> tables = tables(lines(markdown));
         Map<String, String> titles = new LinkedHashMap<>();
         for (String role : ALL_ROLES) titles.put(role, defaultTitle(tables, role));
-        for (Table table : tables.reversed()) {
+        List<Table> last = new ArrayList<>(tables.reversed());
+        // The titles of the main table win
+        if (!tables.isEmpty()) last.add(main(tables));
+        for (Table table : last) {
             for (String role : ALL_ROLES) if (table.index(role) >= 0) titles.put(role, table.titles.get(table.index(role)));
         }
         return titles;
@@ -282,7 +320,7 @@ public final class GlossaryMarkdown {
      */
     public static List<String> columns(String markdown) {
         List<Table> tables = tables(lines(markdown));
-        List<String> first = tables.isEmpty() ? newColumns() : tables.getFirst().names;
+        List<String> first = tables.isEmpty() ? newColumns() : main(tables).names;
         Set<String> columns = new LinkedHashSet<>();
         // If the file has the type first, show it first too
         if (first.contains(TYPE) && first.indexOf(TYPE) < first.indexOf(TERM)) columns.add(TYPE);
@@ -293,12 +331,12 @@ public final class GlossaryMarkdown {
     }
 
     /**
-     * The columns of the first glossary table that a new term can fill in. The code name is included even when the
+     * The columns of the main glossary table that a new term can fill in. The code name is included even when the
      * table has no such column.
      */
     public static List<String> newTermColumns(String markdown) {
         List<Table> tables = tables(lines(markdown));
-        List<String> names = tables.isEmpty() ? newColumns() : tables.getFirst().names;
+        List<String> names = tables.isEmpty() ? newColumns() : main(tables).names;
         Set<String> columns = new LinkedHashSet<>();
         for (String name : names) {
             if (!name.isEmpty()) columns.add(name);
@@ -307,7 +345,7 @@ public final class GlossaryMarkdown {
         return List.copyOf(columns);
     }
 
-    /** Adds terms at the end of the first glossary table. Without one, creates a table at the end of the document. */
+    /** Adds terms at the end of the main glossary table. Without one, creates a table at the end of the document. */
     public static String append(String markdown, List<Term> newTerms) {
         if (newTerms.isEmpty()) return markdown;
         String[] lines = lines(markdown);
@@ -315,7 +353,7 @@ public final class GlossaryMarkdown {
         if (tables.isEmpty()) {
             return append(NamingRules.beforeNewTable(markdown) + newTable(), newTerms);
         }
-        Table table = tables.getFirst();
+        Table table = main(tables);
         boolean codeStyle = table.index(CODE) >= 0 && table.end > table.header + 2
                 && rawCell(lines[table.header + 2], table.index(CODE)).startsWith("`");
         List<String> result = new ArrayList<>(List.of(lines));
@@ -368,7 +406,7 @@ public final class GlossaryMarkdown {
         }
         Set<String> missing = new LinkedHashSet<>();
         for (Edit edit : edits) if (tableAt(tables, edit.line).index(edit.column) < 0) missing.add(edit.column);
-        List<String> target = tables.isEmpty() ? newColumns() : tables.getFirst().names;
+        List<String> target = tables.isEmpty() ? newColumns() : main(tables).names;
         for (Term term : newTerms) {
             if (!term.code().equals(Term.codeOf(term.word()))) missing.add(CODE);
             if (!term.description().isEmpty()) missing.add(DESCRIPTION);

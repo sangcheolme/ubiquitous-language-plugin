@@ -125,13 +125,43 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
 
     public void testRecognizesPasswordsInSettings() {
         for (String text : List.of("spring:\n  datasource:\n    password: s3cr3t!\n", "jwt.secret-key=abcd1234", "\"apiKey\": \"AIza123\",",
-                "url: jdbc://app:pass1234@db/shop", "<password>hunter22</password>", "- DB_PASSWORD=hunter22"))
+                "url: jdbc://app:pass1234@db/shop", "<password>hunter22</password>", "- DB_PASSWORD=hunter22",
+                "{\"user\":\"a\",\"password\":\"hunter22\"}", "<property name=\"password\" value=\"hunter22\"/>",
+                "<property value=\"hunter22\" name=\"db.password\"/>", "<add key=\"ApiKey\" value=\"ab12cd34\" />",
+                "url: jdbc:mysql://h/db?user=a&password=hunter22", "- name: DB_PASSWORD\n  value: hunter22",
+                "{\"name\": \"DB_PASSWORD\", \"value\": \"hunter22\"}", "password: $ecret99", "password=#abc1234", "password: '$1$abc'",
+                "aws_access_key_id = abcd1234", "key: AKIAABCDEFGHIJKLMNOP", "password: |\n  hunter22\n", "password: 12345678",
+                "ENV DB_PASSWORD hunter22", "variable \"db_password\" {\n  default = \"hunter22\"\n}", "DB_PASSWORD_PROD=hunter22",
+                "redis://:hunter22@host"))
             assertTrue(text, ProjectFiles.mayHoldSecret("application.yml", text));
         for (String text : List.of("password: ${DB_PASSWORD}", "password:\n  min-length: 8", "login.password=Password", "token: \"%s\"",
-                "password.help=Use a long password", "secret: ENC(abcd)", "url: https://example.com:8080/a@b", "token-ttl: 3600s"))
+                "password.help=Use a long password", "secret: ENC(abcd)", "url: https://example.com:8080/a@b", "token-ttl: 3600s",
+                "password: $DB_PASSWORD", "password: #{db.password}", "password: # set in production", "password:", "max-token: 4096",
+                "password=Enter your password", "\"password\": \"비밀번호\"", "secret: {{ .Values.secret }}",
+                "- name: DB_PASSWORD\n  valueFrom:",
+                "token: null", "password.key=user.password"))
             assertFalse(text, ProjectFiles.mayHoldSecret("application.yml", text));
-        assertFalse(ProjectFiles.mayHoldSecret("Login.java", "password = request"));
+        for (String text : List.of("PASSWORD = \"hunter22\"", "const password: string = 'hunter22';", "conf[\"password\"] = \"hunter22\"",
+                "os.getenv(\"DB_PASSWORD\", \"hunter22\")", "CREATE USER a PASSWORD 'hunter22'"))
+            assertTrue(text, ProjectFiles.mayHoldSecret("settings.py", text));
+        assertTrue(ProjectFiles.mayHoldSecret("deploy.sh", "mysql --password hunter22"));
+        assertTrue(ProjectFiles.mayHoldSecret("deploy.sh", "export DB_PASSWORD=hunter22"));
+        for (String text : List.of("password = request", "if (password == \"abcd1\")", "List.of(\"password\", \"username\")",
+                "String password = \"user.password\";", "token = next();", "password: string;", "String token = \"access_token\";"))
+            assertFalse(text, ProjectFiles.mayHoldSecret("Login.java", text));
         assertTrue(ProjectFiles.mayHoldSecret("Key.java", "\"-----BEGIN RSA PRIVATE KEY-----"));
+    }
+
+    public void testStrangeFilesDoNotSlowDownTheCheck() {
+        long start = System.nanoTime();
+        for (String part : List.of("\n", "-", " ", "\t\n", "a", "password", "password ", "password:",
+                "password\"", "password=\"", "token\n",
+                "value=\"a\" name=\"", "://a:", "eyJ", "password > ", "\"password\" { ")) {
+            ProjectFiles.mayHoldSecret("a.yml", part.repeat(1_000_000 / part.length()));
+        }
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        System.out.println("SECRETS-16MB " + millis + "ms");
+        assertTrue(millis + "ms", millis < 20_000);
     }
 
     public void testListsEveryFileAndDoesNotSelectOnesWithPasswords() {
@@ -139,17 +169,37 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         myFixture.addFileToProject("application.yml", "vendor:\n  password: hunter22\n");
         myFixture.addFileToProject("menu.yml", "vendor: 1\n");
         myFixture.addFileToProject(".aws/config", "vendor = 1\n");
-        Map<String, ProjectCopy.Source> sources = ProjectCopy.find(getProject(), CHANGE);
-        assertEquals(Set.of("A.java", "application.yml", "menu.yml"), sources.keySet());
-        SendDialog dialog = new SendDialog(getProject(), CHANGE, sources);
+        myFixture.addFileToProject("locales/en/auth.json", "{\"vendor\": \"Vendor sign-in\"}");
+        // The folder of translations does not make other secret files safe
+        myFixture.addFileToProject("services/messages/secrets.yml", "vendor: 1\n");
+        myFixture.addFileToProject("messages/config/credentials.json", "{\"vendor\": 1}");
+        myFixture.addFileToProject("app/oauth.json", "{\"vendor\": 1}");
+        List<String> secret = new java.util.ArrayList<>();
+        Map<String, ProjectCopy.Source> sources = ProjectCopy.find(getProject(), CHANGE, secret);
+        assertEquals(Set.of("A.java", "application.yml", "menu.yml", "locales/en/auth.json"), sources.keySet());
+        assertEquals(Set.of(".aws/config", "services/messages/secrets.yml", "messages/config/credentials.json", "app/oauth.json"),
+                Set.copyOf(secret));
+        secret.removeIf(path -> !path.equals(".aws/config"));
+        sources.remove("locales/en/auth.json");
+        assertTrue(ProjectFiles.mayHoldSecret("application.yml", sources.get("application.yml").text()));
+        SendDialog dialog = new SendDialog(getProject(), CHANGE, sources, Set.of("application.yml"), secret);
         try {
             assertEquals(Set.of("A.java", "menu.yml"), dialog.selected().keySet());
+            assertEquals(List.of("application.yml", ".aws/config"), dialog.unsent());
             var list = com.intellij.util.ui.UIUtil.findComponentOfType(dialog.createCenterPanel(), com.intellij.ui.CheckBoxList.class);
             assertEquals(List.of("application.yml", "menu.yml", "A.java"),
                     java.util.stream.IntStream.range(0, 3).mapToObj(list::getItemAt).toList());
         } finally {
             dialog.close(0);
         }
+    }
+
+    public void testReviewShowsFilesThatWereNotSent() {
+        List<String> notes = ReviewDialog.notes(new ProjectCopy.Result(List.of(), List.of(), List.of(), List.of())
+                .withUnsent(List.of("app.yml")));
+        assertEquals(2, notes.size());
+        assertTrue(notes.getFirst(), notes.getFirst().contains("보내지 않아"));
+        assertEquals("- app.yml", notes.getLast());
     }
 
     public void testSkipsFilesChangedInTheMeantime() {

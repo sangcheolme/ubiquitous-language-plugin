@@ -68,15 +68,7 @@ final class ReviewDialog extends DialogWrapper {
         JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(8)));
         panel.setPreferredSize(JBUI.size(1000, 560));
         panel.add(splitter, BorderLayout.CENTER);
-        List<String> notes = new ArrayList<>();
-        if (!result.leftovers().isEmpty()) {
-            notes.add(Texts.get("review.left"));
-            result.leftovers().forEach(line -> notes.add("- " + line));
-        }
-        if (!result.skipped().isEmpty()) {
-            notes.add(Texts.get("review.kept"));
-            result.skipped().forEach(line -> notes.add("- " + line));
-        }
+        List<String> notes = notes(result);
         if (!notes.isEmpty()) {
             JBTextArea text = new JBTextArea(String.join("\n", notes));
             text.setEditable(false);
@@ -86,6 +78,24 @@ final class ReviewDialog extends DialogWrapper {
             panel.add(new JBScrollPane(text), BorderLayout.SOUTH);
         }
         return panel;
+    }
+
+    /** What the user should check, below the changes. */
+    static List<String> notes(ProjectCopy.Result result) {
+        List<String> notes = new ArrayList<>();
+        if (!result.leftovers().isEmpty()) {
+            notes.add(Texts.get("review.left"));
+            result.leftovers().forEach(line -> notes.add("- " + line));
+        }
+        if (!result.unsent().isEmpty()) {
+            notes.add(Texts.get("review.unsent"));
+            result.unsent().forEach(line -> notes.add("- " + line));
+        }
+        if (!result.skipped().isEmpty()) {
+            notes.add(Texts.get("review.kept"));
+            result.skipped().forEach(line -> notes.add("- " + line));
+        }
+        return notes;
     }
 
     @Override

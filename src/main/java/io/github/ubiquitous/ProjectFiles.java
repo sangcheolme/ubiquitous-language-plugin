@@ -15,6 +15,7 @@ import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import io.github.ubiquitous.glossary.GlossaryService;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,30 +51,30 @@ public final class ProjectFiles {
             + "|id_(?:rsa|dsa|ecdsa|ed25519)|.*\\.(?:pem|key|p8|p12|pfx|ppk|jks|keystore|kdbx|ovpn)"
             + "|.*\\.(?:tfvars|tfstate)(?:\\.json|\\.backup)?|service[._-]?account.*\\.json"
             + "|(?:.*[._-])?kubeconfig(?:[._-].*)?|local\\.(?:properties|settings\\.json)|google-services\\.json|googleservice-info\\.plist"
-            + "|(?:.*[._-])?(?:auth|oauth2?)(?:[._-].*)?\\.(?:json|properties|toml|ini|conf|cfg|txt)"
             + "|(?:.*[._-])?(?:credentials?|secrets?)(?:[._-].*)?\\.(?:json|ya?ml|properties|toml|ini|conf|cfg|xml|txt)");
+
+    /** Holds a login in most folders, but the texts of the sign-in screen in a folder of translations. */
+    private static final Pattern AUTH =
+            Pattern.compile("(?i)(?:.*[._-])?(?:auth|oauth2?)(?:[._-].*)?\\.(?:json|properties|toml|ini|conf|cfg|txt)");
 
     /** Folders where command line tools keep keys and logins. */
     private static final Set<String> SECRET_FOLDERS = Set.of(".ssh", ".aws", ".kube", ".gnupg", ".docker", ".azure", ".gcloud");
 
-    private static final Pattern PRIVATE_KEY = Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY");
-    private static final String SECRET_NAME =
-            "(?:passw(?:or)?d|pwd|passphrase|token|credentials?|(?:api|access|private|secret|signing|encryption)[._-]?key|secret)";
-    /**
-     * A password or key written as a plain value in a settings file. Placeholders such as ${DB_PASSWORD}, sentences and
-     * labels such as password=Password are not one.
-     */
-    private static final Pattern SECRET_VALUE = Pattern.compile("(?im)^[\\s\\-]*(?:export\\s+)?[\"']?[\\w.-]*" + SECRET_NAME
-            + "[\"']?[ \\t]*[:=][ \\t]*[\"']?(?![$#%*{\\[<]|ENC\\(|(?:null|none|true|false|passwords?|secret|token)\\b)"
-            + "[^\\s\"']{4,}[\"']?[ \\t]*,?[ \\t]*(?:#.*)?$"
-            + "|<([\\w.-]*" + SECRET_NAME + ")>\\s*(?![$#%*{])[^<\\s]{4,}\\s*</"
-            + "|\\w://[^\\s/:@\"'$]+:(?![$#%*{])[^\\s/@\"']+@");
+    /** Folders of translations. */
+    private static final Set<String> TRANSLATIONS = Set.of("locales", "locale", "i18n", "l10n", "lang", "langs", "translations",
+            "messages", "intl");
+    /** Code files whose values need no quotes, as in settings files. */
+    private static final Set<String> SCRIPTS = Set.of("sh", "bash", "zsh");
 
     private ProjectFiles() {
     }
 
     private static boolean isCode(String name) {
-        return CODE.contains(name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT));
+        return CODE.contains(extension(name));
+    }
+
+    private static String extension(String name) {
+        return name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
     }
 
     /** A file such as application.yml, which is not code and can hold settings. */
@@ -81,9 +82,12 @@ public final class ProjectFiles {
         return !isCode(name) && !name.toLowerCase(Locale.ROOT).matches(".*\\.(?:md|markdown|adoc|rst|html?|css|scss|sass|less|svg|csv)");
     }
 
-    /** Whether the content looks like it holds a password or a key. It can be wrong, so let the user decide. */
+    /**
+     * Whether the content looks like it holds a password or a key. It can be wrong, so let the user decide. Call this in
+     * the background.
+     */
     public static boolean mayHoldSecret(String name, String text) {
-        return PRIVATE_KEY.matcher(text).find() || isSettings(name) && SECRET_VALUE.matcher(text).find();
+        return SecretValues.in(text, !isSettings(name) && !SCRIPTS.contains(extension(name)));
     }
 
     /**
@@ -98,6 +102,12 @@ public final class ProjectFiles {
 
     /** Call this in the background. {@code wanted} and {@code reader} are called inside a read action. */
     public static void read(Project project, Predicate<VirtualFile> wanted, BiConsumer<VirtualFile, String> reader) {
+        read(project, wanted, reader, null);
+    }
+
+    /** With {@code secrets}, secret files are given to it instead of being left out. Never send them to the AI. */
+    public static void read(Project project, Predicate<VirtualFile> wanted, BiConsumer<VirtualFile, String> reader,
+            @Nullable BiConsumer<VirtualFile, String> secrets) {
         // Files created outside the IDE, for example by git pull, would be missed otherwise
         VfsUtil.markDirtyAndRefresh(false, true, false, ProjectRootManager.getInstance(project).getContentRoots());
         // This is slow in a large project. When the user types, it stops and collects again from the start so that the
@@ -116,22 +126,30 @@ public final class ProjectFiles {
             ProgressManager.checkCanceled();
             ReadAction.runBlocking(() -> {
                 if (!file.isValid() || file.equals(glossary) || file.getLength() > MAX_FILE_LENGTH
-                        || file.getFileType().isBinary() || isSecret(file.getName()) || inSecretFolder(file) || !wanted.test(file)
+                        || file.getFileType().isBinary() || isSecret(file) && secrets == null || !wanted.test(file)
                         || FileStatusManager.getInstance(project).getStatus(file) == FileStatus.IGNORED) return;
                 Document document = FileDocumentManager.getInstance().getCachedDocument(file);
-                reader.accept(file, document != null ? document.getText() : LoadTextUtil.loadText(file).toString());
+                (isSecret(file) ? secrets : reader).accept(file,
+                        document != null ? document.getText() : LoadTextUtil.loadText(file).toString());
             });
         }
     }
 
     /** A file that may hold passwords or keys. Code such as SecretService.java is not one. */
     public static boolean isSecret(String name) {
-        return SECRET.matcher(name).matches();
+        return SECRET.matcher(name).matches() || AUTH.matcher(name).matches();
     }
 
-    private static boolean inSecretFolder(VirtualFile file) {
+    /** Like {@link #isSecret(String)}, but also looks at the folders of the file. */
+    public static boolean isSecret(VirtualFile file) {
         VirtualFile parent = file.getParent();
-        return parent != null && SECRET_FOLDERS.contains(parent.getName().toLowerCase(Locale.ROOT));
+        if (parent != null && SECRET_FOLDERS.contains(parent.getName().toLowerCase(Locale.ROOT))) return true;
+        if (SECRET.matcher(file.getName()).matches()) return true;
+        if (!AUTH.matcher(file.getName()).matches()) return false;
+        for (int i = 0; i < 3 && parent != null; i++, parent = parent.getParent()) {
+            if (TRANSLATIONS.contains(parent.getName().toLowerCase(Locale.ROOT))) return false;
+        }
+        return true;
     }
 
     /** The path relative to the project folder. */

@@ -88,7 +88,9 @@ public final class Vocabulary {
     private final Map<String, Entry> entries = new HashMap<>();
     private int files;
 
-    /** Lines for the C preprocessor. They start like a comment in other languages. */
+    /** Languages with lines such as #include. In others, such as Python, # starts a comment. */
+    private static final Pattern PREPROCESSED =
+            Pattern.compile("(?i).*\\.(?:c|h|cc|cpp|cxx|c\\+\\+|hh|hpp|hxx|h\\+\\+|inl|ino|m|mm|cu|cs|swift)");
     private static final Pattern DIRECTIVE =
             Pattern.compile("#\\s*(?:include|import|define|undef|ifdef|ifndef|endif|pragma)\\b.*"
                     + "|#(?:if|elif|else|error|region|endregion)\\b.*");
@@ -97,11 +99,11 @@ public final class Vocabulary {
     public void add(String path, String text) {
         files++;
         List<String> comment = new ArrayList<>();
-        boolean inComment = false;
+        boolean inComment = false, preprocessed = PREPROCESSED.matcher(path).matches();
         for (String raw : text.split("\n")) {
             String line = raw.strip();
             if (line.isEmpty() || line.length() > MAX_LINE) continue;
-            if (!inComment && DIRECTIVE.matcher(line).matches()) {
+            if (preprocessed && !inComment && DIRECTIVE.matcher(line).matches()) {
                 comment.clear();
                 continue;
             }

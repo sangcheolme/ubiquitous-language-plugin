@@ -1,6 +1,7 @@
 package io.github.ubiquitous.replace;
 
 import io.github.ubiquitous.Notices;
+import io.github.ubiquitous.ProjectFiles;
 import io.github.ubiquitous.Texts;
 import com.intellij.execution.ExecutionException;
 import com.intellij.notification.NotificationType;
@@ -14,8 +15,11 @@ import io.github.ubiquitous.glossary.Term;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -44,15 +48,23 @@ public final class TermReplacer {
     private static void offer(Project project, TermChange change, Runnable next) {
         new Task.Backgroundable(project, Texts.get("replace.searching", change.from())) {
             private Map<String, ProjectCopy.Source> sources = Map.of();
+            private final List<String> secret = new ArrayList<>();
+            private final Set<String> sensitive = new HashSet<>();
 
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
-                sources = ProjectCopy.find(project, change);
+                sources = ProjectCopy.find(project, change, secret);
+                if (sources.size() > MAX_FILES) return;
+                sources.forEach((path, source) -> {
+                    indicator.checkCanceled();
+                    if (ProjectFiles.mayHoldSecret(source.file().getName(), source.text())) sensitive.add(path);
+                });
             }
 
             @Override
             public void onSuccess() {
                 if (sources.isEmpty()) {
+                    if (!secret.isEmpty()) TermReplacer.notify(project, unsent(change, secret), NotificationType.WARNING);
                     next.run();
                     return;
                 }
@@ -62,14 +74,21 @@ public final class TermReplacer {
                     next.run();
                     return;
                 }
-                SendDialog dialog = new SendDialog(project, change, sources);
-                if (dialog.showAndGet()) edit(project, change, dialog.selected(), next);
+                SendDialog dialog = new SendDialog(project, change, sources, sensitive, secret);
+                if (dialog.showAndGet()) edit(project, change, dialog.selected(), dialog.unsent(), next);
                 else next.run();
             }
         }.queue();
     }
 
-    private static void edit(Project project, TermChange change, Map<String, ProjectCopy.Source> sources, Runnable next) {
+    private static String unsent(TermChange change, List<String> files) {
+        int more = files.size() - 5;
+        return Texts.get("replace.unsent", change.from(), String.join(", ", files.subList(0, Math.min(5, files.size())))
+                + (more > 0 ? " " + Texts.get("replace.unsent.more", more) : ""));
+    }
+
+    private static void edit(Project project, TermChange change, Map<String, ProjectCopy.Source> sources, List<String> unsent,
+            Runnable next) {
         new Task.Backgroundable(project, Texts.get("replace.running", change.from(), change.to()), true) {
             private ProjectCopy.Result result;
 
@@ -77,7 +96,8 @@ public final class TermReplacer {
             public void run(@NotNull ProgressIndicator indicator) {
                 indicator.setIndeterminate(true);
                 try {
-                    result = TermReplacer.run(change, sources, GlossaryService.getInstance(project).terms(), indicator);
+                    result = TermReplacer.run(change, sources, GlossaryService.getInstance(project).terms(), indicator)
+                            .withUnsent(unsent);
                 } catch (ExecutionException | IOException e) {
                     TermReplacer.notify(project, e.getMessage(), NotificationType.ERROR);
                 }
@@ -85,7 +105,7 @@ public final class TermReplacer {
 
             @Override
             public void onSuccess() {
-                if (result != null) review(project, result);
+                if (result != null) review(project, change, result);
                 next.run();
             }
         }.queue();
@@ -122,19 +142,20 @@ public final class TermReplacer {
                 + "\n\nFiles to edit:\n" + String.join("\n", paths) + "\n";
     }
 
-    private static void review(Project project, ProjectCopy.Result result) {
+    private static void review(Project project, TermChange change, ProjectCopy.Result result) {
         String skipped = result.skipped().isEmpty() ? "" : "\n" + Texts.get("replace.kept", String.join(" / ", result.skipped()));
+        String unsent = result.unsent().isEmpty() ? "" : "\n" + unsent(change, result.unsent());
         if (result.changes().isEmpty()) {
-            notify(project, Texts.get("replace.none") + skipped, NotificationType.INFORMATION);
+            notify(project, Texts.get("replace.none") + skipped + unsent, NotificationType.INFORMATION);
             return;
         }
         ReviewDialog dialog = new ReviewDialog(project, result);
         if (!dialog.showAndGet()) return;
         List<ProjectCopy.Change> selected = dialog.selected();
         List<String> failed = ProjectCopy.apply(project, selected);
-        notify(project, failed.isEmpty() ? Texts.get("replace.done", selected.size())
-                        : Texts.get("replace.partial") + "\n" + String.join("\n", failed),
-                failed.isEmpty() ? NotificationType.INFORMATION : NotificationType.WARNING);
+        notify(project, (failed.isEmpty() ? Texts.get("replace.done", selected.size())
+                        : Texts.get("replace.partial") + "\n" + String.join("\n", failed)) + unsent,
+                failed.isEmpty() && unsent.isEmpty() ? NotificationType.INFORMATION : NotificationType.WARNING);
     }
 
     private static void notify(Project project, String message, NotificationType type) {

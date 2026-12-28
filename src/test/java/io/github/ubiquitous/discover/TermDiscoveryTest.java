@@ -85,6 +85,9 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
         List<String> names = vocabulary.candidates(Set.of()).stream().map(Vocabulary.Candidate::name).toList();
         for (String name : List.of("Course", "Student", "Enroll", "Coupon", "Lecture", "Attend", "Invoice", "Settle"))
             assertTrue(name + names, names.contains(name));
+        Vocabulary python = new Vocabulary();
+        python.add("a.py", "# define a refund\nclass Refund:\n");
+        assertEquals(List.of("define a refund"), python.candidates(Set.of()).getFirst().comments());
         // An include line is not a comment
         assertTrue(vocabulary.candidates(Set.of()).stream().allMatch(candidate -> candidate.comments().isEmpty()));
     }
