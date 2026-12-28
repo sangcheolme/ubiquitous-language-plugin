@@ -79,7 +79,13 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals(codes + terms + "| 환불 | Refund | 돌려줌 |\n", GlossaryMarkdown.merge(codes + terms, List.of(), List.of(refund)));
         assertEquals(codes + "X\n| 용어 | 코드 |\n| --- | --- |\n",
                 GlossaryMarkdown.replaceTables(codes + terms, "X\n", List.of(List.of("용어", "코드"))));
-        assertFalse(GlossaryMarkdown.hasTable(codes + codes));
+        // One code name is enough, because a glossary can have many abbreviations
+        String short1 = "| 이름 | 코드 |\n|---|---|\n| 결제 | Payment |\n| 재고 단위 | SKU |\n| 부가세 | VAT |\n\n";
+        assertEquals(List.of("Payment", "SKU", "VAT", "Order"),
+                GlossaryMarkdown.parse(short1 + terms).stream().map(Term::code).toList());
+        // Without any other glossary, nothing is left out silently
+        String short2 = "| 이름 | 코드 |\n|---|---|\n| 재고 단위 | SKU |\n\n";
+        assertEquals(List.of("SKU", "SKU"), GlossaryMarkdown.parse(short2 + short2).stream().map(Term::code).toList());
         // The only table is the glossary, even when its few terms look like other codes
         assertEquals(List.of("SKU"), GlossaryMarkdown.parse("| Name | Code |\n|---|---|\n| Stock unit | SKU |\n").stream()
                 .map(Term::code).toList());

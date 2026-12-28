@@ -213,17 +213,19 @@ public final class GlossaryMarkdown {
             i = end - 1;
         }
         // A table with a column such as Name can be about something else, for example team members or country codes. Next to
-        // a clear glossary it counts only when it has code names
+        // a clear glossary it counts only when it has a code name
         if (tables.size() < 2) return tables;
         boolean clear = tables.stream().anyMatch(Table::isClear);
-        return tables.stream().filter(table -> {
+        List<Table> glossary = tables.stream().filter(table -> {
             if (table.isClear()) return true;
             if (table.index(CODE) < 0) return !clear;
             List<String> codes = Arrays.stream(lines, table.header + 2, table.end).map(GlossaryMarkdown::cells)
                     .map(cells -> table.index(CODE) < cells.size() ? cells.get(table.index(CODE)) : "")
                     .filter(code -> !code.isEmpty()).toList();
-            return codes.isEmpty() ? !clear : codes.stream().filter(GlossaryMarkdown::isCodeName).count() * 2 > codes.size();
+            return codes.isEmpty() ? !clear : codes.stream().anyMatch(GlossaryMarkdown::isCodeName);
         }).toList();
+        // An empty glossary would hide a wrong guess
+        return glossary.isEmpty() ? tables : glossary;
     }
 
     /** Whether a value can be a name in code, such as Order or IN_STOCK, and not data such as KR, 404 or E1001. */
