@@ -42,6 +42,7 @@ import javax.swing.table.TableCellRenderer;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.FontMetrics;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
@@ -322,15 +323,19 @@ public final class SuggestionDialog extends DialogWrapper {
         }
         // Keep the same term from being added again while it is being saved to the source
         row.added = true;
+        boolean saved = false;
         try {
             glossary.add(List.of(term));
+            saved = true;
             message(AllIcons.General.InspectionsOK, Texts.get("suggest.added", term.word()), null);
         } catch (IOException e) {
-            row.added = false;
             message(AllIcons.General.Error, e.getMessage(), e.getMessage());
+        } finally {
+            // Canceling while the source is read ends here too, without an IOException
+            row.added = saved;
+            termModel.fireTableRowsUpdated(0, rows.size() - 1);
+            namesChanged();
         }
-        termModel.fireTableRowsUpdated(0, rows.size() - 1);
-        namesChanged();
     }
 
     private Term term(Row row) {
@@ -513,22 +518,44 @@ public final class SuggestionDialog extends DialogWrapper {
     }
 
     private final class NameRenderer extends ColoredTableCellRenderer {
+        /** The width left in the cell. */
+        private int room;
+
         @Override
         protected void customizeCellRenderer(@NotNull JTable table, @Nullable Object value, boolean selected, boolean hasFocus, int row,
                 int column) {
             // This table selects rows, not cells
             setBorder(JBUI.Borders.empty(0, 6));
+            setToolTipText(null);
+            room = table.getColumnModel().getColumn(column).getWidth() - getInsets().left - getInsets().right
+                    - getIpad().left - getIpad().right;
             if (column == 0) {
-                append(String.valueOf(value), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
+                fit(table, String.valueOf(value), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES, true, String.valueOf(value));
                 return;
             }
-            String separator = "";
-            for (String word : wordsOf(names.get(row))) {
-                append(separator);
-                if (isNew(word)) append("+" + shown(word), NEW);
-                else append(shown(word));
-                separator = ", ";
+            List<String> words = wordsOf(names.get(row));
+            for (int i = 0; i < words.size(); i++) {
+                String word = words.get(i);
+                SimpleTextAttributes style = isNew(word) ? NEW : SimpleTextAttributes.REGULAR_ATTRIBUTES;
+                if (i > 0 && !fit(table, ", ", SimpleTextAttributes.REGULAR_ATTRIBUTES, false, String.valueOf(value))) return;
+                if (!fit(table, isNew(word) ? "+" + shown(word) : shown(word), style, i == words.size() - 1, String.valueOf(value))) return;
             }
+        }
+
+        /** This renderer cuts text off without a sign. Ends it with … instead, and shows {@code all} on hover. */
+        private boolean fit(JTable table, String text, SimpleTextAttributes style, boolean last, String all) {
+            FontMetrics metrics = table.getFontMetrics(table.getFont().deriveFont(style.getFontStyle()));
+            int width = metrics.stringWidth(text), dots = metrics.stringWidth("…");
+            if (width + (last ? 0 : dots) <= room) {
+                append(text, style);
+                room -= width;
+                return true;
+            }
+            int end = text.length();
+            while (end > 0 && metrics.stringWidth(text.substring(0, end)) + dots > room) end--;
+            append(text.substring(0, end).stripTrailing() + "…", style);
+            setToolTipText(all);
+            return false;
         }
     }
 

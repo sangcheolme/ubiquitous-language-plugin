@@ -83,7 +83,7 @@ public final class SourceSync {
                 SourceDiff diff = SourceDiff.between(glossary, table.rows());
                 if (diff.isEmpty() || diff.sameAs(confirmed)) {
                     glossary.pull(source, location, upload && !diff.added().isEmpty()
-                            ? glossary.upload(source, location, table, diff.newTerms()) : table.rows());
+                            ? glossary.upload(source, location, table, diff.newTerms()) : table.rows(), true);
                     return;
                 }
                 // The source may have changed while the user was asked, so read again and ask again if it differs from
@@ -142,7 +142,7 @@ public final class SourceSync {
                     // The branch or the source may have changed while waiting
                     if (!link.sameAs(glossary.link())) return;
                     if (glossary.copyEdited() && !confirmOverwrite(project, source, asked)) return;
-                    glossary.pull(source, link.location(), rows);
+                    glossary.pull(source, link.location(), rows, asked);
                 } catch (GlossarySource.AccessRequiredException e) {
                     if (asked) reconnect(project, source, link);
                     else warn(project, e.getMessage());

@@ -126,7 +126,7 @@ public final class NamingRules {
         for (int i = table - 1; i >= 0 && (lines.get(i).isBlank() || lines.get(i).startsWith(">") || isMark(lines.get(i))); i--) {
             if (isMark(lines.get(i))) start = i;
         }
-        boolean[] code = GlossaryMarkdown.fenced(lines.toArray(String[]::new));
+        boolean[] code = GlossaryMarkdown.hidden(lines.toArray(String[]::new));
         for (int i = start - 1; i >= 0; i--) {
             int level = code[i] ? 0 : level(lines.get(i));
             if (level == 1) break;
@@ -137,7 +137,7 @@ public final class NamingRules {
     }
 
     private static Section find(String[] lines) {
-        boolean[] code = GlossaryMarkdown.fenced(lines);
+        boolean[] code = GlossaryMarkdown.hidden(lines);
         for (int title = 0; title < lines.length; title++) {
             Matcher heading = HEADING.matcher(lines[title]);
             if (code[title] || !heading.matches() || !TITLES.contains(heading.group(2).toLowerCase(Locale.ROOT))) continue;

@@ -7,12 +7,14 @@ import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectUtil;
+import com.intellij.openapi.vfs.ReadonlyStatusHandler;
 import com.intellij.openapi.vfs.VirtualFile;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Adds a sentence to the instruction files of coding agents that tells them to use the glossary tools. Even with the
@@ -52,6 +54,13 @@ public final class AgentGuide {
     /** Call this on the EDT. Skips files that already have the instruction and returns the files that were changed. */
     public static List<String> add(Project project, List<String> files) throws IOException {
         List<String> changed = new ArrayList<>();
+        VirtualFile folder = ProjectUtil.guessProjectDir(project);
+        List<VirtualFile> existing = folder == null ? List.of() : files.stream().map(folder::findChild).filter(Objects::nonNull).toList();
+        // Editing a read-only document throws an unchecked exception
+        ReadonlyStatusHandler.OperationStatus status = ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(existing);
+        if (status.hasReadonlyFiles()) {
+            throw new IOException(Texts.get("error.read.only", status.getReadonlyFiles()[0].getPresentableUrl()));
+        }
         WriteCommandAction.writeCommandAction(project).withName(Texts.get("guide.title")).run(() -> {
             VirtualFile root = ProjectUtil.guessProjectDir(project);
             if (root == null) throw new IOException(Texts.get("error.no.root"));

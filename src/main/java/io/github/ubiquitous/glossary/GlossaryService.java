@@ -14,6 +14,7 @@ import com.intellij.openapi.project.ProjectUtil;
 import com.intellij.openapi.util.ThrowableComputable;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.ReadonlyStatusHandler;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import io.github.ubiquitous.settings.GlossarySettings;
@@ -157,9 +158,12 @@ public final class GlossaryService {
         });
     }
 
-    /** Replaces the table with the content of the source. The first of {@code rows} is the header. */
-    public void pull(GlossarySource source, String location, List<List<String>> rows) throws IOException {
-        writeFile(Texts.get("command.pull"), markdown -> {
+    /**
+     * Replaces the table with the content of the source. The first of {@code rows} is the header. {@code asked} means
+     * the user requested it; otherwise no window about a read-only file is shown.
+     */
+    public void pull(GlossarySource source, String location, List<List<String>> rows, boolean asked) throws IOException {
+        writeFile(Texts.get("command.pull"), asked, markdown -> {
             String result = SourceLink.pull(markdown, source, location, rows);
             // If a bad edit in the source leaves no readable terms, keep the current copy
             if (GlossaryMarkdown.parse(result).isEmpty()) throw new IllegalArgumentException(Texts.get("source.no.terms"));
@@ -263,6 +267,8 @@ public final class GlossaryService {
             writeFile(name, edit);
             return;
         }
+        // If the copy cannot be updated, do not save to the source either
+        checkWritable(findFile(), true);
         GlossarySource source = link.source();
         if (copyEdited()) throw new IOException(Texts.get("source.edited", source.name()));
         // Read the source first so that the edit goes on top of what others changed in the meantime
@@ -295,6 +301,7 @@ public final class GlossaryService {
      */
     public List<List<String>> upload(GlossarySource source, String location, GlossarySource.Table before,
             List<Term> terms) throws IOException {
+        checkWritable(findFile(), true);
         String latest = GlossaryMarkdown.replaceTables("", "", before.rows());
         List<List<String>> expected = GlossaryMarkdown.rows(GlossaryMarkdown.merge(latest, List.of(), terms));
         Saved result = save(source, location, before, TableChange.between(GlossaryMarkdown.rows(latest), expected), expected);
@@ -386,7 +393,22 @@ public final class GlossaryService {
         }));
     }
 
+    /**
+     * Editing a read-only document throws an unchecked exception. When {@code ask} is true, the IDE can offer to make
+     * the file writable, such as one locked by version control. Call this on the EDT, outside a write action.
+     */
+    private void checkWritable(@Nullable VirtualFile file, boolean ask) throws IOException {
+        if (file == null) return;
+        boolean writable = ask ? !ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(List.of(file)).hasReadonlyFiles()
+                : file.isWritable();
+        if (!writable) throw new IOException(Texts.get("error.read.only", file.getPresentableUrl()));
+    }
+
     private void writeFile(String name, UnaryOperator<String> edit) throws IOException {
+        writeFile(name, true, edit);
+    }
+
+    private void writeFile(String name, boolean ask, UnaryOperator<String> edit) throws IOException {
         VirtualFile current = findFile(), root = ProjectUtil.guessProjectDir(project);
         if (current == null && root != null && root.isInLocalFileSystem()) {
             // If the IDE does not know a file just created outside, creating it again would fail
@@ -398,6 +420,8 @@ public final class GlossaryService {
         // Read changes made outside the IDE first, for example by git pull, to avoid a conflict when saving
         if (current != null) current.refresh(false, false);
         try {
+            String before = text();
+            if (current != null && !edit.apply(before).equals(before)) checkWritable(current, ask);
             WriteCommandAction.writeCommandAction(project).withName(name).run(() -> {
                 VirtualFile file = findFile();
                 if (file == null) file = create();

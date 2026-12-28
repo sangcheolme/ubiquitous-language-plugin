@@ -186,7 +186,8 @@ final class GlossaryPanel extends SimpleToolWindowPanel {
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar("UbiquitousLanguage", actions, true);
         toolbar.setTargetComponent(this);
         JPanel header = new JPanel(new BorderLayout());
-        header.add(toolbar.getComponent(), BorderLayout.WEST);
+        // In one row with the search field, the buttons would take all the space of a narrow window
+        header.add(toolbar.getComponent(), BorderLayout.NORTH);
         header.add(search, BorderLayout.CENTER);
         JPanel banners = new JPanel(new BorderLayout());
         banners.add(sourceBanner, BorderLayout.NORTH);

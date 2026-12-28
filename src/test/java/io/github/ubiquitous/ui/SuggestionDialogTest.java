@@ -1,8 +1,11 @@
 package io.github.ubiquitous.ui;
 
+import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.ui.SimpleColoredComponent;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
@@ -13,6 +16,7 @@ import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
 
 import javax.imageio.ImageIO;
+import javax.swing.JLabel;
 import javax.swing.JTable;
 import java.awt.Component;
 import java.awt.Container;
@@ -157,5 +161,38 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
     private static void layout(Component component) {
         component.doLayout();
         if (component instanceof Container container) for (Component child : container.getComponents()) layout(child);
+    }
+
+    public void testATermInAReadOnlyFileCanBeAddedAgain() throws Exception {
+        VirtualFile file = myFixture.addFileToProject("glossary.md", "| 용어 | 코드 |\n|---|---|\n| 회원 | Member |\n").getVirtualFile();
+        showAll();
+        int button = terms.getColumnCount() - 1;
+        WriteAction.run(() -> file.setWritable(false));
+        try {
+            press(button);
+            assertEquals("사전에 추가", terms.getValueAt(0, button));
+            assertTrue(UIUtil.findComponentsOfType((javax.swing.JComponent) panel, JLabel.class).stream()
+                    .anyMatch(label -> label.getText() != null && label.getText().contains("읽기 전용")));
+        } finally {
+            WriteAction.run(() -> file.setWritable(true));
+        }
+        press(button);
+        assertEquals("추가됨", terms.getValueAt(0, button));
+        assertEquals(2, GlossaryService.getInstance(getProject()).glossary().terms().size());
+    }
+
+    public void testEndsCutTextWithDots() {
+        List<String> words = List.of("Enrollment", "Member", "Course", "Instructor");
+        dialog.showNames(new Suggestion(List.of(new Suggestion.Name("enroll", "", words), new Suggestion.Name("find", "", List.of("Member"))),
+                List.of()), words.stream().map(word -> new Term(word, word, "")).toList(), false);
+        panel.setSize(panel.getPreferredSize());
+        layout(panel);
+        layout(panel);
+        SimpleColoredComponent cell = (SimpleColoredComponent) names.prepareRenderer(names.getCellRenderer(0, 1), 0, 1);
+        assertTrue(cell.toString(), cell.toString().startsWith("Enrollment, Member") && cell.toString().endsWith("…"));
+        assertEquals("Enrollment, Member, Course, Instructor", cell.getToolTipText());
+        cell = (SimpleColoredComponent) names.prepareRenderer(names.getCellRenderer(1, 1), 1, 1);
+        assertEquals("Member", cell.toString());
+        assertNull(cell.getToolTipText());
     }
 }

@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.intellij.notification.Notification;
 import com.intellij.notification.Notifications;
+import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.TestDialog;
 import com.intellij.openapi.ui.TestDialogManager;
@@ -14,6 +15,7 @@ import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.util.ThrowableRunnable;
 import com.sun.net.httpserver.HttpServer;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
@@ -440,5 +442,36 @@ public class NotionSourceTest extends BasePlatformTestCase {
         assertEquals("""
                 {"rich_text":[{"type":"text","text":{"content":"굵게","link":{"url":"https://a"}},"annotations":{"bold":true}},{"type":"text","text":{"content":"@나"},"annotations":{"bold":false}}]}""",
                 NotionProperty.restore(read).toString());
+    }
+
+    public void testSavesNothingToNotionWhenTheCopyIsReadOnly() throws Exception {
+        VirtualFile file = connected();
+        Term course = service().terms().getLast();
+        WriteAction.run(() -> file.setWritable(false));
+        try {
+            for (ThrowableRunnable<IOException> edit : List.<ThrowableRunnable<IOException>>of(
+                    () -> service().add(List.of(new Term("쿠폰", "Coupon", ""))),
+                    () -> service().update(course, "@code", "Lecture"), () -> service().delete(List.of(course)),
+                    () -> service().updateRules("", "- 규칙"), () -> service().disconnect())) {
+                assertTrue(assertThrows(edit).contains("읽기 전용"));
+            }
+            assertEquals(0, writes);
+            // Reading the same content again changes nothing, so there is nothing to report
+            NotionSource source = new NotionSource();
+            service().pull(source, LOCATION, source.read(LOCATION).rows(), false);
+        } finally {
+            WriteAction.run(() -> file.setWritable(true));
+        }
+        service().update(course, "@code", "Lecture");
+        assertEquals("Lecture", service().terms().getLast().code());
+    }
+
+    private static String assertThrows(ThrowableRunnable<IOException> edit) {
+        try {
+            edit.run();
+        } catch (IOException e) {
+            return e.getMessage();
+        }
+        throw new AssertionError("saved");
     }
 }

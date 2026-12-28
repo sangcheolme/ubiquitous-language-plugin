@@ -7,6 +7,7 @@ import org.junit.Test;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class GlossaryMarkdownTest {
@@ -188,5 +189,31 @@ public class GlossaryMarkdownTest {
         String copy = GlossaryMarkdown.replaceTables("", "", rows);
         assertEquals("가\n나", GlossaryMarkdown.rows(copy).get(1).get(2));
         assertEquals("수 강", GlossaryMarkdown.parse(copy).getFirst().word());
+    }
+
+    @Test
+    public void readsTablesWithoutOuterPipes() {
+        String text = "용어 | 코드 | 설명\n---|---|---\n회원 | Member | 가입한 사람\n주문 | Order |\n\n본문 | 문장\n";
+        assertEquals(List.of("회원", "주문"), GlossaryMarkdown.parse(text).stream().map(Term::word).toList());
+        String edited = GlossaryMarkdown.append(GlossaryMarkdown.update(text, 3, GlossaryMarkdown.DESCRIPTION, "산 것"),
+                List.of(new Term("쿠폰", "Coupon", "")));
+        assertEquals("용어 | 코드 | 설명\n---|---|---\n회원 | Member | 가입한 사람\n| 주문 | Order | 산 것 |\n| 쿠폰 | Coupon |  |\n\n본문 | 문장\n",
+                edited);
+        assertEquals(3, GlossaryMarkdown.parse(GlossaryMarkdown.addColumn(edited, "비고")).size());
+        // A quote, a list, and a sentence above a line are not tables
+        for (String line : List.of("> 용어 | 코드", "- 용어 | 코드", "    용어 | 코드")) {
+            assertFalse(line, GlossaryMarkdown.hasTable(line + "\n---|---\n회원 | Member\n"));
+        }
+        assertFalse(GlossaryMarkdown.hasTable("용어 | 코드 | 설명을 적는다\n---|---\n"));
+    }
+
+    @Test
+    public void skipsTablesInsideComments() {
+        String old = "<!--\n| 용어 | 코드 |\n|---|---|\n| 옛말 | Old |\n-->\n", table = "| 용어 | 코드 |\n|---|---|\n| 회원 | Member |\n";
+        assertEquals(List.of("회원"), GlossaryMarkdown.parse(old + table).stream().map(Term::word).toList());
+        assertEquals(old + table + "| 쿠폰 | Coupon |\n", GlossaryMarkdown.append(old + table, List.of(new Term("쿠폰", "Coupon", ""))));
+        // A comment on one line, or a mark inside a code block, hides nothing after it
+        assertEquals(1, GlossaryMarkdown.parse("<!-- 메모 -->\n" + table).size());
+        assertEquals(1, GlossaryMarkdown.parse("```\n<!--\n```\n" + table).size());
     }
 }

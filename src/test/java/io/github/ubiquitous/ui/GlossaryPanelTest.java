@@ -1,9 +1,11 @@
 package io.github.ubiquitous.ui;
 
+import com.intellij.openapi.actionSystem.impl.ActionToolbarImpl;
 import com.intellij.openapi.application.WriteAction;
 import com.intellij.psi.PsiFile;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.ui.SearchTextField;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.UIUtil;
 
@@ -199,5 +201,24 @@ public class GlossaryPanelTest extends BasePlatformTestCase {
             assertEquals(length > 1998, dialog.doValidate() != null);
             com.intellij.openapi.util.Disposer.dispose(dialog.getDisposable());
         }
+    }
+
+    public void testKeepsTheSearchFieldInANarrowWindow() {
+        myFixture.addFileToProject("glossary.md", TEXT);
+        GlossaryPanel panel = new GlossaryPanel(getProject(), getTestRootDisposable());
+        ActionToolbarImpl toolbar = UIUtil.findComponentOfType(panel, ActionToolbarImpl.class);
+        PlatformTestUtil.waitForFuture(toolbar.updateActionsAsync());
+        panel.setSize(250, 500);
+        for (int i = 0; i < 3; i++) {
+            layout(panel);
+            PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+        }
+        assertTrue(UIUtil.findComponentOfType(panel, SearchTextField.class).getWidth() > 200);
+        assertTrue(toolbar.getWidth() <= 250);
+    }
+
+    private static void layout(java.awt.Component component) {
+        component.doLayout();
+        if (component instanceof java.awt.Container container) for (var child : container.getComponents()) layout(child);
     }
 }

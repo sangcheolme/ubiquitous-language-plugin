@@ -52,6 +52,9 @@ public final class GlossaryMarkdown {
     private static final Pattern BREAK = Pattern.compile("\\s*<br\\s*/?>\\s*", Pattern.CASE_INSENSITIVE);
 
     private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})");
+    private static final Pattern COMMENT = Pattern.compile("^ {0,3}<!--");
+    /** A table row does not have to start with |, but a quote, heading, list item or indented code is not a row. */
+    private static final Pattern BARE_ROW = Pattern.compile("^ {0,3}(?![>#<\\s]|[-*+]\\s|\\d+[.)]\\s|`{3}|~{3}).*(?<!\\\\)\\|.*");
 
     private GlossaryMarkdown() {
     }
@@ -130,19 +133,25 @@ public final class GlossaryMarkdown {
         return false;
     }
 
-    /** The lines that are inside a code block. */
-    static boolean[] fenced(String[] lines) {
-        boolean[] fenced = new boolean[lines.length];
+    /** The lines that are inside a code block or an HTML comment. */
+    static boolean[] hidden(String[] lines) {
+        boolean[] hidden = new boolean[lines.length];
         String fence = null;
+        boolean comment = false;
         for (int i = 0; i < lines.length; i++) {
+            if (fence == null && (comment || COMMENT.matcher(lines[i]).find())) {
+                hidden[i] = true;
+                comment = !lines[i].contains("-->");
+                continue;
+            }
             Matcher mark = FENCE.matcher(lines[i]);
             if (mark.find()) {
                 if (fence == null) fence = mark.group(1);
                 else if (mark.group(1).startsWith(fence) && lines[i].strip().equals(mark.group(1))) fence = null;
             }
-            fenced[i] = fence != null;
+            hidden[i] = fence != null;
         }
-        return fenced;
+        return hidden;
     }
 
     /** The header line of the first glossary table, or -1. */
@@ -157,14 +166,16 @@ public final class GlossaryMarkdown {
 
     private static List<Table> tables(String[] lines) {
         List<Table> tables = new ArrayList<>();
-        // A table inside a code block is an example
-        boolean[] fenced = fenced(lines);
+        // A table inside a code block is an example, and one inside a comment is not in use
+        boolean[] hidden = hidden(lines);
         for (int i = 0; i + 1 < lines.length; i++) {
-            if (fenced[i] || !isRow(lines[i]) || !lines[i + 1].contains("|")
+            if (hidden[i] || !isRow(lines[i]) || !lines[i + 1].contains("|")
                     || !lines[i + 1].strip().matches("\\|?[\\s:|-]*-[\\s:|-]*")) continue;
             List<String> titles = cells(lines[i]), names = columnNames(titles);
+            // Without a leading |, a sentence can look like a header, so the number of columns must match too
+            if (!lines[i].strip().startsWith("|") && titles.size() != cells(lines[i + 1]).size()) continue;
             int end = i + 2;
-            while (end < lines.length && isRow(lines[end])) end++;
+            while (end < lines.length && !hidden[end] && isRow(lines[end])) end++;
             if (!isGlossary(names, lines, i + 2, end)) continue;
             tables.add(new Table(i, end, names, titles));
             i = end - 1;
@@ -462,7 +473,7 @@ public final class GlossaryMarkdown {
     }
 
     private static boolean isRow(String line) {
-        return line.strip().startsWith("|");
+        return line.strip().startsWith("|") || BARE_ROW.matcher(line).matches();
     }
 
     private static String row(List<String> cells) {
