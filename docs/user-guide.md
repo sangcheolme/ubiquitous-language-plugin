@@ -83,7 +83,7 @@ Authors and history come from your commits, so they appear only after you commit
 
 If the old term still appears in the code after you edit a term, the plugin asks whether to update the code with AI.
 
-- **Update with AI:** AI edits a temporary copy. Compare the changes and apply them. The project does not change before that.
+- **Update with AI:** Choose the files to send. Files that seem to hold a password or key are not selected. AI edits a temporary copy. Compare the changes and apply them. The project does not change before that.
 - **Glossary Only:** the code is left as it is.
 
 Before you apply, check the list of places where the old term remains without an explanation. AI may have missed them.
@@ -193,7 +193,7 @@ Content is sent only when you use the features below, and only to the AI you sel
 | Find Terms in Project | Names and comments collected from the code, and part of the glossary. You see all of it first. |
 | Applying a changed term | Files that contain the old term. You see the number of files and an estimate of the tokens first. |
 
-Files whose names suggest secrets, such as `.env`, certificates, `credentials.json` and `secrets.yml`, are not sent. The check uses file names, so it cannot detect a password written in ordinary code.
+Files whose names suggest secrets, such as `.env`, certificates, `credentials.json` and `secrets.yml`, are not sent. The check uses file names, so it cannot detect a password written in ordinary code. Before whole files are sent for **Update with AI**, you see the full list. Files that seem to hold a password or key are not selected.
 
 The tokens used appear in the suggestion window and in **Settings > Tools > Ubiquitous Language > Token Usage**.
 

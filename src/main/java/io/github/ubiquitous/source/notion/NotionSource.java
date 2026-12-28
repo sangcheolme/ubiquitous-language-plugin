@@ -223,7 +223,8 @@ public final class NotionSource implements GlossarySource {
      */
     private static List<String> header(List<NotionProperty> properties) {
         List<String> names = properties.stream().map(NotionProperty::name).toList();
-        if (GlossaryMarkdown.columnNames(names).contains(GlossaryMarkdown.TERM)) return names;
+        int term = GlossaryMarkdown.columnNames(names).indexOf(GlossaryMarkdown.TERM);
+        if (term >= 0 && !GlossaryMarkdown.isPlainTerm(names.get(term))) return names;
         return properties.stream().map(property -> property.name() + (property.kind().equals("title") ? " (term)" : "")).toList();
     }
 

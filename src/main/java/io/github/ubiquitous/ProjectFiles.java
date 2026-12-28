@@ -32,15 +32,58 @@ public final class ProjectFiles {
 
     private static final int MAX_FILE_LENGTH = 1_000_000;
 
-    private static final Set<String> CODE = Set.of("java", "kt", "kts", "scala", "groovy", "ts", "tsx", "js", "jsx", "vue", "svelte",
-            "py", "go", "rb", "php", "cs", "swift", "rs", "dart", "sql");
+    /** A language missing here makes its terms look unused, so it is better to list too many. */
+    private static final Set<String> CODE = Set.of(("""
+            java kt kts scala sc groovy clj cljs cljc
+            js jsx mjs cjs ts tsx mts cts vue svelte astro coffee
+            c h cc cpp cxx c++ hh hpp hxx h++ inl ino m mm cu
+            cs fs fsx vb razor cshtml
+            py pyi rb php go rs swift dart lua ex exs erl hrl
+            hs elm ml mli r jl pl pm nim zig cr d gd sol
+            pas dpr f90 f95 f03 cob cbl abap cls trigger
+            sh bash zsh ps1 psm1 sql graphql gql proto prisma
+            """).strip().split("\\s+"));
 
     private static final Pattern SECRET =
-            Pattern.compile("(?i)\\.env.*|\\.(?:npmrc|pypirc|netrc|pgpass|htpasswd|git-credentials)|credentials"
-            + "|id_(?:rsa|dsa|ecdsa|ed25519)|.*\\.(?:pem|key|p8|p12|pfx|jks|keystore|tfvars|tfstate)|service[._-]?account.*\\.json"
+            Pattern.compile("(?i)\\.env.*|.+\\.env(?:\\.(?:local|dev|development|prod|production|stage|staging|test|example|sample))?"
+            + "|\\.dev\\.vars.*|\\.(?:npmrc|pypirc|netrc|pgpass|htpasswd|git-credentials|dockercfg|s3cfg|boto|vault-token)|credentials"
+            + "|id_(?:rsa|dsa|ecdsa|ed25519)|.*\\.(?:pem|key|p8|p12|pfx|ppk|jks|keystore|kdbx|ovpn)"
+            + "|.*\\.(?:tfvars|tfstate)(?:\\.json|\\.backup)?|service[._-]?account.*\\.json"
+            + "|(?:.*[._-])?kubeconfig(?:[._-].*)?|local\\.(?:properties|settings\\.json)|google-services\\.json|googleservice-info\\.plist"
+            + "|(?:.*[._-])?(?:auth|oauth2?)(?:[._-].*)?\\.(?:json|properties|toml|ini|conf|cfg|txt)"
             + "|(?:.*[._-])?(?:credentials?|secrets?)(?:[._-].*)?\\.(?:json|ya?ml|properties|toml|ini|conf|cfg|xml|txt)");
 
+    /** Folders where command line tools keep keys and logins. */
+    private static final Set<String> SECRET_FOLDERS = Set.of(".ssh", ".aws", ".kube", ".gnupg", ".docker", ".azure", ".gcloud");
+
+    private static final Pattern PRIVATE_KEY = Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY");
+    private static final String SECRET_NAME =
+            "(?:passw(?:or)?d|pwd|passphrase|token|credentials?|(?:api|access|private|secret|signing|encryption)[._-]?key|secret)";
+    /**
+     * A password or key written as a plain value in a settings file. Placeholders such as ${DB_PASSWORD}, sentences and
+     * labels such as password=Password are not one.
+     */
+    private static final Pattern SECRET_VALUE = Pattern.compile("(?im)^[\\s\\-]*(?:export\\s+)?[\"']?[\\w.-]*" + SECRET_NAME
+            + "[\"']?[ \\t]*[:=][ \\t]*[\"']?(?![$#%*{\\[<]|ENC\\(|(?:null|none|true|false|passwords?|secret|token)\\b)"
+            + "[^\\s\"']{4,}[\"']?[ \\t]*,?[ \\t]*(?:#.*)?$"
+            + "|<([\\w.-]*" + SECRET_NAME + ")>\\s*(?![$#%*{])[^<\\s]{4,}\\s*</"
+            + "|\\w://[^\\s/:@\"'$]+:(?![$#%*{])[^\\s/@\"']+@");
+
     private ProjectFiles() {
+    }
+
+    private static boolean isCode(String name) {
+        return CODE.contains(name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT));
+    }
+
+    /** A file such as application.yml, which is not code and can hold settings. */
+    public static boolean isSettings(String name) {
+        return !isCode(name) && !name.toLowerCase(Locale.ROOT).matches(".*\\.(?:md|markdown|adoc|rst|html?|css|scss|sass|less|svg|csv)");
+    }
+
+    /** Whether the content looks like it holds a password or a key. It can be wrong, so let the user decide. */
+    public static boolean mayHoldSecret(String name, String text) {
+        return PRIVATE_KEY.matcher(text).find() || isSettings(name) && SECRET_VALUE.matcher(text).find();
     }
 
     /**
@@ -49,7 +92,7 @@ public final class ProjectFiles {
      */
     public static void readCode(Project project, BiConsumer<VirtualFile, String> reader) {
         ProjectFileIndex index = ProjectFileIndex.getInstance(project);
-        read(project, file -> file.getExtension() != null && CODE.contains(file.getExtension().toLowerCase(Locale.ROOT))
+        read(project, file -> file.getExtension() != null && isCode(file.getName())
                 && !index.isInTestSourceContent(file) && !index.isInGeneratedSources(file), reader);
     }
 
@@ -73,7 +116,7 @@ public final class ProjectFiles {
             ProgressManager.checkCanceled();
             ReadAction.runBlocking(() -> {
                 if (!file.isValid() || file.equals(glossary) || file.getLength() > MAX_FILE_LENGTH
-                        || file.getFileType().isBinary() || isSecret(file.getName()) || !wanted.test(file)
+                        || file.getFileType().isBinary() || isSecret(file.getName()) || inSecretFolder(file) || !wanted.test(file)
                         || FileStatusManager.getInstance(project).getStatus(file) == FileStatus.IGNORED) return;
                 Document document = FileDocumentManager.getInstance().getCachedDocument(file);
                 reader.accept(file, document != null ? document.getText() : LoadTextUtil.loadText(file).toString());
@@ -84,6 +127,11 @@ public final class ProjectFiles {
     /** A file that may hold passwords or keys. Code such as SecretService.java is not one. */
     public static boolean isSecret(String name) {
         return SECRET.matcher(name).matches();
+    }
+
+    private static boolean inSecretFolder(VirtualFile file) {
+        VirtualFile parent = file.getParent();
+        return parent != null && SECRET_FOLDERS.contains(parent.getName().toLowerCase(Locale.ROOT));
     }
 
     /** The path relative to the project folder. */

@@ -41,7 +41,9 @@ public class LanguageTest extends BasePlatformTestCase {
         assertEquals(List.of("会員", "受講申込"), GlossaryMarkdown.parse(JAPANESE).stream().map(Term::word).toList());
         assertEquals("User", GlossaryMarkdown.parse(JAPANESE).getFirst().get("非推奨"));
         for (String header : List.of("Deutsch | Code", "German | English", "독일어 | 영어", "Begriff | Englisch", "français | code",
-                "中文 | 英文", "术语 | 代码")) {
+                "中文 | 英文", "术语 | 代码", "Name | Code", "Word | English",
+                "Concept | Identifier", "이름 | 영문", "단어 | 코드", "Термин | Код", "Название | Английский", "Termo | Código", "Nome | Inglês",
+                "Termine | Codice", "Begrip | Engels", "Nazwa | Kod")) {
             assertEquals(header, List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.CODE),
                     GlossaryMarkdown.columnNames(List.of(header.split(" \\| "))));
         }
@@ -49,6 +51,23 @@ public class LanguageTest extends BasePlatformTestCase {
         // With several language columns, the first is the term and the others are free columns
         assertEquals(List.of(GlossaryMarkdown.TERM, "日本語", GlossaryMarkdown.CODE),
                 GlossaryMarkdown.columnNames(List.of("한국어", "日本語", "영어")));
+    }
+
+    public void testRecognizesDescriptionsInMoreLanguages() {
+        for (String header : List.of("Термин | Тип | Описание", "Termo | Categoria | Descrição", "Termine | Tipo | Definizione",
+                "Name | Type | Meaning")) {
+            assertEquals(header, List.of(GlossaryMarkdown.TERM, GlossaryMarkdown.TYPE, GlossaryMarkdown.DESCRIPTION),
+                    GlossaryMarkdown.columnNames(List.of(header.split(" \\| "))));
+        }
+    }
+
+    public void testACommonTitleIsTheTermOnlyWithoutAClearerOne() {
+        assertEquals(List.of("Name", GlossaryMarkdown.TERM, GlossaryMarkdown.CODE),
+                GlossaryMarkdown.columnNames(List.of("Name", "Term", "Code")));
+        assertEquals(List.of(GlossaryMarkdown.CODE, GlossaryMarkdown.TERM), GlossaryMarkdown.columnNames(List.of("코드 이름", "용어")));
+        String members = "| Name | Description |\n|---|---|\n| Alice | Backend |\n\n";
+        assertEquals(List.of("Member", "Sales order"), GlossaryMarkdown.parse(members + ENGLISH).stream().map(Term::word).toList());
+        assertEquals(List.of("Alice"), GlossaryMarkdown.parse(members).stream().map(Term::word).toList());
     }
 
     public void testEnglishTermsNeedNoCodeName() throws Exception {

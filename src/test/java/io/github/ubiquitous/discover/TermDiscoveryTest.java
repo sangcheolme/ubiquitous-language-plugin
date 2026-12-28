@@ -77,6 +77,18 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
         assertFalse(vocabulary.candidates(Set.of("enrollment")).stream().anyMatch(candidate -> candidate.name().equals("Enrollment")));
     }
 
+    public void testCollectsDeclarationsOfMoreLanguages() {
+        Vocabulary vocabulary = new Vocabulary();
+        vocabulary.add("a.cpp", "#include <refund.h>\nclass Course {\n  Student *student;\n  void enroll(const Coupon& coupon);\n};\n");
+        vocabulary.add("a.m", "@interface Lecture : NSObject\n- (void)attend:(int)n;\n@end\n");
+        vocabulary.add("a.ex", "defmodule Shop.Invoice do\n  def settle(x) do\n");
+        List<String> names = vocabulary.candidates(Set.of()).stream().map(Vocabulary.Candidate::name).toList();
+        for (String name : List.of("Course", "Student", "Enroll", "Coupon", "Lecture", "Attend", "Invoice", "Settle"))
+            assertTrue(name + names, names.contains(name));
+        // An include line is not a comment
+        assertTrue(vocabulary.candidates(Set.of()).stream().allMatch(candidate -> candidate.comments().isEmpty()));
+    }
+
     public void testManyFilesDoNotTakeLong() {
         Vocabulary vocabulary = new Vocabulary();
         // A line that makes a regular expression backtrack, and minified code

@@ -8,12 +8,9 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.ui.Messages;
 import io.github.ubiquitous.ai.AiClient;
-import io.github.ubiquitous.ai.TokenUsage;
 import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.Term;
-import io.github.ubiquitous.settings.AiSettings;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
@@ -65,20 +62,11 @@ public final class TermReplacer {
                     next.run();
                     return;
                 }
-                if (Messages.showYesNoDialog(project, question(change, sources), Texts.get("replace.title"), Texts.get("replace.yes"),
-                        Texts.get("replace.no"),
-                        Messages.getQuestionIcon()) == Messages.YES) edit(project, change, sources, next);
+                SendDialog dialog = new SendDialog(project, change, sources);
+                if (dialog.showAndGet()) edit(project, change, dialog.selected(), next);
                 else next.run();
             }
         }.queue();
-    }
-
-    private static String question(TermChange change, Map<String, ProjectCopy.Source> sources) {
-        List<String> paths = List.copyOf(sources.keySet());
-        int more = paths.size() - 3;
-        return Texts.get("replace.question", change.from(), change.to(), paths.size(), AiSettings.getInstance().getState().provider,
-                TokenUsage.rounded(sources.values().stream().mapToLong(source -> TokenUsage.estimate(source.text())).sum())) + "\n\n"
-                + String.join("\n", paths.subList(0, Math.min(3, paths.size()))) + (more > 0 ? " " + Texts.get("replace.more", more) : "");
     }
 
     private static void edit(Project project, TermChange change, Map<String, ProjectCopy.Source> sources, Runnable next) {

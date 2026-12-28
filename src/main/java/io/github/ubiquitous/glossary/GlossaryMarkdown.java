@@ -44,6 +44,9 @@ public final class GlossaryMarkdown {
      * The names of all languages but English, each written in that language, in English and in Korean (Deutsch, German,
      * 독일어).
      */
+    private static final Set<String> PLAIN_TERMS = Set.of("name", "word", "concept", "이름", "단어", "개념", "名前", "単語", "概念", "名称",
+            "名稱", "nom", "mot", "wort", "nombre", "palabra", "concepto", "nome", "palavra", "conceito", "parola", "concetto", "название",
+            "слово", "понятие", "имя", "begrip", "naam", "woord", "nazwa", "słowo");
     private static final Set<String> LANGUAGES = languages();
     /** Emphasis or code marks around a whole cell. */
     private static final Pattern DECORATED = Pattern.compile("(\\*\\*`|\\*\\*|`)([^`*]+)(`\\*\\*|\\*\\*|`)");
@@ -108,24 +111,37 @@ public final class GlossaryMarkdown {
         for (String title : header) {
             String name = title.toLowerCase(Locale.ROOT);
             // Keeps a column such as '비권장 용어' (discouraged term) from being read as the term or the code name
-            if (has(name, "비권장", "혼용", "금지", "avoid", "非推奨", "禁止", "避免", "vermeiden", "éviter", "evitar")) names.add(title);
+            if (has(name, "비권장", "혼용", "금지", "avoid", "非推奨", "禁止", "避免", "vermeiden", "éviter", "evitar",
+                    "избегать", "не использовать", "vermijden", "unikać")) names.add(title);
             // Checked first so that '영문 축약어' (English abbreviation) and '용어 분류' (term type) are not read as the code
             // name or the term
             else if (!names.contains(ABBREVIATION) && has(name, "약어", "줄임말", "abbreviation", "abbr", "acronym",
-                    "略語", "略称", "缩写", "縮寫", "abkürzung", "abréviation", "abreviatura")) names.add(ABBREVIATION);
+                    "略語", "略称", "缩写", "縮寫", "abkürzung", "abréviation", "abreviatura",
+                    "abreviação", "sigla", "abbreviazione", "сокращение", "аббревиатура", "afkorting", "skrót")) names.add(ABBREVIATION);
             else if (!names.contains(TYPE) && has(name, "분류", "유형", "구분", "type", "category", "分類", "種別", "分类", "类型",
-                    "kategorie", "catégorie", "categoría")) names.add(TYPE);
+                    "kategorie", "catégorie", "categoría",
+                    "categoria", "tipo", "тип", "категория", "categorie", "kategoria")) names.add(TYPE);
             else if (!names.contains(CODE) && has(name, "영어", "영문", "코드", "english", "code", "identifier",
-                    "英語", "英文", "英语", "コード", "代码", "代碼", "englisch", "anglais", "inglés")) names.add(CODE);
+                    "英語", "英文", "英语", "コード", "代码", "代碼", "englisch", "anglais", "inglés",
+                    "código", "codigo", "inglês", "codice", "inglese", "код", "английск", "engels", "angielsk", "kod")) names.add(CODE);
             else if (!names.contains(DESCRIPTION) && has(name, "설명", "의미", "정의", "description", "definition", "meaning",
                     "説明", "意味", "定義", "说明", "含义", "定义", "beschreibung", "bedeutung", "définition", "descripción",
-                    "definición")) names.add(DESCRIPTION);
+                    "definición", "significado", "descrição", "descricao", "definição", "descrizione", "definizione", "significato",
+                    "описание", "определение", "значение", "beschrijving", "omschrijving", "definitie", "betekenis", "opis",
+                    "definicja", "znaczenie")) names.add(DESCRIPTION);
             else if (!names.contains(TERM) && (LANGUAGES.contains(name) || name.equals("명칭")
                     || has(name, "한국어", "한글", "용어", "korean", "term",
-                    "用語", "术语", "術語", "用语", "begriff", "término"))) names.add(TERM);
+                    "用語", "术语", "術語", "用语", "begriff", "término", "термин", "pojęcie"))) names.add(TERM);
             else names.add(title);
         }
+        // Any table can have a column such as Name, so it is the term only when no other column is
+        for (int i = 0; i < names.size() && !names.contains(TERM); i++) if (isPlainTerm(names.get(i))) names.set(i, TERM);
         return names;
+    }
+
+    /** A title that is also common in tables that are not a glossary. */
+    public static boolean isPlainTerm(String title) {
+        return PLAIN_TERMS.contains(title.strip().toLowerCase(Locale.ROOT));
     }
 
     private static boolean has(String name, String... keywords) {
@@ -180,7 +196,9 @@ public final class GlossaryMarkdown {
             tables.add(new Table(i, end, names, titles));
             i = end - 1;
         }
-        return tables;
+        // Next to a real glossary, a table with a column such as Name is about something else, for example team members
+        List<Table> clear = tables.stream().filter(table -> !isPlainTerm(table.titles.get(table.index(TERM)))).toList();
+        return clear.isEmpty() ? tables : clear;
     }
 
     /**

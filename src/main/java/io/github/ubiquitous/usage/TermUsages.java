@@ -12,8 +12,6 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
 import com.intellij.psi.PsiNameIdentifierOwner;
-import com.intellij.psi.SmartPointerManager;
-import com.intellij.psi.SmartPsiElementPointer;
 import com.intellij.psi.SyntaxTraverser;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.usageView.UsageInfo;
@@ -28,6 +26,7 @@ import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.glossary.NameTerms;
 import io.github.ubiquitous.glossary.Term;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,7 +34,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -54,10 +52,23 @@ public final class TermUsages {
     private static final Pattern COMMENT = Pattern.compile(STRING + BLOCK + "//[^\\n]*");
     /** Comment markers differ by language. In Python // is division, and in PHP #[ is an attribute. */
     private static final Map<String, Pattern> COMMENTS = Map.of(
-            "py", Pattern.compile(STRING + "#[^\\n]*"),
-            "rb", Pattern.compile(STRING + "#[^\\n]*"),
+            "py pyi rb ex exs r jl pl pm nim cr gd coffee sh bash zsh ps1 psm1 graphql gql", Pattern.compile(STRING + "#[^\\n]*"),
             "sql", Pattern.compile(STRING + BLOCK + "--[^\\n]*"),
+            "lua", Pattern.compile(STRING + "--\\[\\[(?s:.*?)]]|--[^\\n]*"),
+            "hs elm", Pattern.compile(STRING + "\\{-(?s:.*?)-}|--[^\\n]*"),
+            "clj cljs cljc", Pattern.compile("(\"(?:[^\"\\\\]|\\\\.)*+\")|;[^\\n]*"),
+            "erl hrl", Pattern.compile(STRING + "%[^\\n]*"),
+            "ml mli", Pattern.compile("(\"(?:[^\"\\\\]|\\\\.)*+\")|\\(\\*(?s:.*?)\\*\\)"),
+            "vb", Pattern.compile("(\"[^\"\\n]*+\")|'[^\\n]*"),
             "php", Pattern.compile(STRING + BLOCK + "//[^\\n]*|#(?!\\[)[^\\n]*"));
+    private static final Map<String, Pattern> BY_EXTENSION = new HashMap<>();
+
+    static {
+        COMMENTS.forEach((extensions, pattern) -> {
+            for (String extension : extensions.split(" ")) BY_EXTENSION.put(extension, pattern);
+        });
+    }
+
     /** Keeps terms with the code name Class or Package from being found in keywords. */
     private static final Set<String> KEYWORDS = Set.of("abstract", "break", "case", "class", "const", "continue", "default", "do",
             "else", "enum",
@@ -80,9 +91,9 @@ public final class TermUsages {
 
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
-                List<SmartPsiElementPointer<PsiElement>> found = find(project, terms);
-                usages = ReadAction.computeBlocking(() -> found.stream().map(SmartPsiElementPointer::getElement).filter(Objects::nonNull)
-                        .map(name -> (Usage) new UsageInfo2UsageAdapter(new UsageInfo(name))).toArray(Usage[]::new));
+                List<UsageInfo> found = find(project, terms);
+                usages = ReadAction.computeBlocking(() -> found.stream().filter(UsageInfo::isValid)
+                        .map(usage -> (Usage) new UsageInfo2UsageAdapter(usage)).toArray(Usage[]::new));
             }
 
             @Override
@@ -113,7 +124,13 @@ public final class TermUsages {
 
             @Override
             public void onSuccess() {
-                done.accept(unused);
+                if (unused != null) {
+                    done.accept(unused);
+                    return;
+                }
+                // Every term would look unused, and the user might delete them
+                Notices.create(Texts.get("usage.no.code"), NotificationType.WARNING).notify(project);
+                canceled.run();
             }
 
             @Override
@@ -129,23 +146,27 @@ public final class TermUsages {
         }.queue();
     }
 
-    static List<Term> unused(Project project) {
+    /** Returns null when the project has no code file that can be read. */
+    static @Nullable List<Term> unused(Project project) {
         List<Term> terms = GlossaryService.getInstance(project).terms();
         NameTerms names = GlossaryService.getInstance(project).glossary().inNames();
         Set<String> seen = new HashSet<>();
         Set<Term> used = new HashSet<>();
+        int[] files = {0};
         ProjectFiles.readCode(project, (file, text) -> {
+            files[0]++;
             Matcher matcher = IDENTIFIER.matcher(withoutComments(text, file.getExtension()));
             while (matcher.find()) if (seen.add(matcher.group()) && !KEYWORDS.contains(matcher.group()))
                 used.addAll(names.in(matcher.group()));
         });
-        return terms.stream().filter(term -> !used.contains(term)).toList();
+        return files[0] == 0 ? null : terms.stream().filter(term -> !used.contains(term)).toList();
     }
 
     /**
-     * Returns the name part of declarations. Parameters and local variables are left out because there are too many.
+     * Returns the name part of declarations. Parameters and local variables are left out because there are too many. In a
+     * language this IDE cannot parse, returns the first place of each name in a file instead.
      */
-    static List<SmartPsiElementPointer<PsiElement>> find(Project project, List<Term> terms) {
+    static List<UsageInfo> find(Project project, List<Term> terms) {
         NameTerms names = GlossaryService.getInstance(project).glossary().inNames();
         Map<String, Boolean> known = new HashMap<>();
         Set<Term> wanted = Set.copyOf(terms);
@@ -160,19 +181,28 @@ public final class TermUsages {
                 }
             }
         });
-        List<SmartPsiElementPointer<PsiElement>> found = new ArrayList<>();
+        List<UsageInfo> found = new ArrayList<>();
         for (VirtualFile file : files) {
             ProgressManager.checkCanceled();
             ReadAction.runBlocking(() -> {
                 PsiFile psi = file.isValid() ? PsiManager.getInstance(project).findFile(file) : null;
                 if (psi == null) return;
+                boolean parsed = false;
                 for (PsiNameIdentifierOwner owner : SyntaxTraverser.psiTraverser(psi).filter(PsiNameIdentifierOwner.class)) {
+                    parsed = true;
                     PsiElement name = owner.getNameIdentifier();
                     // A constructor has the same name as its class and would appear twice
                     if (name == null || name.getTextLength() == 0 || !contains(names, name.getText(), wanted)) continue;
                     PsiNameIdentifierOwner parent = PsiTreeUtil.getParentOfType(owner, PsiNameIdentifierOwner.class);
                     if (parent != null && (isFunction(parent) || isFunction(owner) && name.getText().equals(parent.getName()))) continue;
-                    found.add(SmartPointerManager.createPointer(name));
+                    found.add(new UsageInfo(name));
+                }
+                if (parsed) return;
+                Set<String> seen = new HashSet<>();
+                Matcher matcher = IDENTIFIER.matcher(withoutComments(psi.getText(), file.getName(), true));
+                while (matcher.find()) {
+                    if (!KEYWORDS.contains(matcher.group()) && seen.add(matcher.group()) && contains(names, matcher.group(), wanted))
+                        found.add(new UsageInfo(psi, matcher.start(), matcher.end()));
                 }
             });
         }
@@ -197,7 +227,13 @@ public final class TermUsages {
     }
 
     static String withoutComments(String text, String extension) {
-        return COMMENTS.getOrDefault(extension.toLowerCase(Locale.ROOT), COMMENT).matcher(text)
-                .replaceAll(match -> match.group(1) == null ? " " : Matcher.quoteReplacement(match.group(1)));
+        return withoutComments(text, extension, false);
+    }
+
+    /** With {@code sameLength}, every other character keeps its position. */
+    private static String withoutComments(String text, String name, boolean sameLength) {
+        String extension = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        return BY_EXTENSION.getOrDefault(extension, COMMENT).matcher(text).replaceAll(match -> match.group(1) == null
+                ? " ".repeat(sameLength ? match.group().length() : 1) : Matcher.quoteReplacement(match.group(1)));
     }
 }

@@ -3,7 +3,6 @@ package io.github.ubiquitous.usage;
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.application.ApplicationManager;
-import com.intellij.psi.PsiElement;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import io.github.ubiquitous.glossary.Glossary;
@@ -66,8 +65,8 @@ public class TermUsagesTest extends BasePlatformTestCase {
 
     private List<String> declarations(String word) {
         List<Term> terms = GlossaryService.getInstance(getProject()).terms().stream().filter(term -> term.word().equals(word)).toList();
-        return background(() -> TermUsages.find(getProject(), terms)).stream().map(pointer -> pointer.getElement())
-                .map(PsiElement::getText).toList();
+        return background(() -> TermUsages.find(getProject(), terms)).stream().map(usage ->
+                usage.getRangeInElement().substring(usage.getElement().getText())).toList();
     }
 
     private <T> T background(java.util.concurrent.Callable<T> work) {
@@ -95,6 +94,32 @@ public class TermUsagesTest extends BasePlatformTestCase {
         assertEquals("a // b  \n", TermUsages.withoutComments("a // b # x\n", "py"));
         assertEquals("select '--'  \n b", TermUsages.withoutComments("select '--' -- x\n b", "SQL"));
         assertEquals("#[A]  \n ", TermUsages.withoutComments("#[A] # x\n// y", "php"));
+    }
+
+    public void testReadsLanguagesTheIdeCannotParse() {
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
+        // Does not call every term unused when there is no code to read
+        assertNull(background(() -> TermUsages.unused(getProject())));
+        myFixture.addFileToProject("order.cpp", "#include <a>\n// Coupon\nclass OrderProduct { int vatRate; };\nOrderProduct* findOrders();\n");
+        assertEquals(List.of("반", "재직", "쿠폰"), background(() -> TermUsages.unused(getProject())).stream().map(Term::word).toList());
+        assertEquals(List.of("OrderProduct"), declarations("주문 상품"));
+        assertEquals(List.of("findOrders"), declarations("주문"));
+        assertEquals(List.of(), declarations("쿠폰"));
+        for (String name : List.of("a.mjs", "a.cts", "a.m", "a.lua", "a.ex", "a.H")) {
+            myFixture.addFileToProject(name, "Coupon = 1");
+            assertEquals(name, List.of("반", "재직"), background(() -> TermUsages.unused(getProject())).stream().map(Term::word).toList());
+            deleteFile(name);
+        }
+        assertEquals("a // b  \n", TermUsages.withoutComments("a // b -- x\n", "lua"));
+        assertEquals("it's  \n", TermUsages.withoutComments("it's ; x\n", "clj"));
+    }
+
+    private void deleteFile(String name) {
+        try {
+            com.intellij.openapi.application.WriteAction.run(() -> myFixture.findFileInTempDir(name).delete(this));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     private Map<String, String> tooltips() {

@@ -12,7 +12,13 @@ public record Sheet(String name, List<List<String>> rows) {
      * back to the first row.
      */
     public int header() {
-        for (int i = 0; i < Math.min(rows.size(), 30); i++) if (isGlossary(rows.get(i))) return i;
+        int top = Math.min(rows.size(), 30);
+        for (int i = 0; i < top; i++) {
+            // Prefers a clear title such as Term over one such as Name, which other tables have too
+            int term = GlossaryMarkdown.columnNames(rows.get(i)).indexOf(GlossaryMarkdown.TERM);
+            if (isGlossary(rows.get(i)) && !GlossaryMarkdown.isPlainTerm(rows.get(i).get(term))) return i;
+        }
+        for (int i = 0; i < top; i++) if (isGlossary(rows.get(i))) return i;
         for (int i = 0; i < rows.size(); i++) if (rows.get(i).stream().anyMatch(cell -> !cell.isBlank())) return i;
         return 0;
     }

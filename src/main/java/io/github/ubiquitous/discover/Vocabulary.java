@@ -45,7 +45,9 @@ public final class Vocabulary {
     private static final int MAX_LINE = 500, MAX_COMMENT = 150, MAX_NAMES = 5, MAX_COMMENTS = 2, MAX_WORDS = 4;
 
     private static final Pattern TYPE =
-            Pattern.compile("\\b(?:class|interface|enum|record|struct|trait|object|protocol|type)\\s+([A-Z]\\w*)");
+            Pattern.compile("\\b(?:(?:class|interface|enum|record|struct|trait|object|protocol|type)\\s+"
+                    // defmodule Shop.Order in Elixir
+                    + "|defmodule\\s+(?:\\w+\\.)*)([A-Z]\\w*)");
     private static final Pattern TABLE =
             Pattern.compile("(?i)\\bcreate\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?(?:[`\"\\w]+\\.)?[`\"]?(\\w+)");
     private static final List<Pattern> MEMBERS = List.of(
@@ -53,6 +55,10 @@ public final class Vocabulary {
             Pattern.compile("\\b(?:fun|def|func|function|val|var|let|const)\\s+([A-Za-z_]\\w*)"),
             // course: Course
             Pattern.compile("\\b([a-z_]\\w*)\\??\\s*:\\s*[A-Z]\\w*"),
+            // Course *course; const Course& course in C and C++
+            Pattern.compile("\\b[A-Z]\\w*(?:<[^;(){}]*>)?(?:\\s*[*&]+\\s*)([A-Za-z_]\\w*)\\s*(?=[(=;,){]|$)"),
+            // - (void)enroll:(Student *)student in Objective-C
+            Pattern.compile("^[-+]\\s*\\([^)]*\\)\\s*([A-Za-z_]\\w*)"),
             // Course course; List<Course> courses =
             Pattern.compile("(?<![\\w.])(?!(?:return|new|throw|throws|else|case|in|instanceof|extends|implements|permits|goto|await|yield"
                     + "|class|interface|enum|record|struct|trait|object|protocol|type)\\b)"
@@ -82,6 +88,11 @@ public final class Vocabulary {
     private final Map<String, Entry> entries = new HashMap<>();
     private int files;
 
+    /** Lines for the C preprocessor. They start like a comment in other languages. */
+    private static final Pattern DIRECTIVE =
+            Pattern.compile("#\\s*(?:include|import|define|undef|ifdef|ifndef|endif|pragma)\\b.*"
+                    + "|#(?:if|elif|else|error|region|endregion)\\b.*");
+
     /** Collects the declarations of one file and the comments right above them. */
     public void add(String path, String text) {
         files++;
@@ -90,6 +101,10 @@ public final class Vocabulary {
         for (String raw : text.split("\n")) {
             String line = raw.strip();
             if (line.isEmpty() || line.length() > MAX_LINE) continue;
+            if (!inComment && DIRECTIVE.matcher(line).matches()) {
+                comment.clear();
+                continue;
+            }
             boolean start = line.startsWith("/*");
             if (inComment || start || line.startsWith("//") || line.startsWith("--") || line.startsWith("#") && !line.startsWith("#[")) {
                 // A new block replaces the previous one so that separate comments are not joined
@@ -100,7 +115,8 @@ public final class Vocabulary {
                 inComment = (inComment || start) && !line.contains("*/");
                 continue;
             }
-            if (line.startsWith("@") && !line.contains(" class ") && !line.matches(".*\\)\\s+\\w.*")) continue;
+            if (line.startsWith("@") && !line.matches("@(?:interface|protocol|property)\\b.*") && !line.contains(" class ")
+                    && !line.matches(".*\\)\\s+\\w.*")) continue;
             if (!line.matches("(?:import|package|using|from|namespace)\\b.*")) declarations(path, line, comment);
             comment.clear();
         }

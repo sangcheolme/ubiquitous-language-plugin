@@ -19,7 +19,7 @@ The plugin runs the Claude Code or Codex CLI that you installed and signed in to
 | Find Terms in Project | Names and comments collected from the code, and part of the glossary | Each time, after showing you the exact content |
 | Apply a changed term to code | Files that contain the old term | Each time, after you confirm the number of files |
 
-If a glossary has more than 200 terms, only related terms are sent. Files whose names suggest that they hold secrets, such as `.env`, certificates and `credentials.json`, are never sent. This check uses file names, so it cannot detect a password written in ordinary code.
+If a glossary has more than 200 terms, only related terms are sent. Files whose names suggest that they hold secrets, such as `.env`, certificates and `credentials.json`, are never sent. This check uses file names, so it cannot detect a password written in ordinary code. When whole files are sent to apply a changed term, you see every file first and can leave files out. Files that seem to hold a password or key are not selected.
 
 How the provider uses and keeps this content is described in its own policy: [Anthropic](https://www.anthropic.com/legal/privacy) or [OpenAI](https://openai.com/policies/privacy-policy/).
 

@@ -115,10 +115,41 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
 
     public void testDoesNotSendSecretFiles() {
         for (String name : List.of(".env.local", "credentials.json", "client_secret_1.json", "application-secret.yml", ".npmrc",
-                "server.PEM", "prod.tfvars"))
+                "server.PEM", "prod.tfvars", "prod.env", "app.env.local", ".dev.vars", "auth.json", "kubeconfig", "kubeconfig.yaml",
+                "local.properties", "google-oauth.properties", "terraform.tfvars.json"))
             assertTrue(name, ProjectFiles.isSecret(name));
-        for (String name : List.of("SecretService.java", "secrets.ts", "application.yml", "Environment.java", "monkey.json"))
+        for (String name : List.of("SecretService.java", "secrets.ts", "application.yml", "Environment.java", "monkey.json", "vite-env.d.ts",
+                "author.json", "AuthService.java", "auth.ts", "gradle.properties"))
             assertFalse(name, ProjectFiles.isSecret(name));
+    }
+
+    public void testRecognizesPasswordsInSettings() {
+        for (String text : List.of("spring:\n  datasource:\n    password: s3cr3t!\n", "jwt.secret-key=abcd1234", "\"apiKey\": \"AIza123\",",
+                "url: jdbc://app:pass1234@db/shop", "<password>hunter22</password>", "- DB_PASSWORD=hunter22"))
+            assertTrue(text, ProjectFiles.mayHoldSecret("application.yml", text));
+        for (String text : List.of("password: ${DB_PASSWORD}", "password:\n  min-length: 8", "login.password=Password", "token: \"%s\"",
+                "password.help=Use a long password", "secret: ENC(abcd)", "url: https://example.com:8080/a@b", "token-ttl: 3600s"))
+            assertFalse(text, ProjectFiles.mayHoldSecret("application.yml", text));
+        assertFalse(ProjectFiles.mayHoldSecret("Login.java", "password = request"));
+        assertTrue(ProjectFiles.mayHoldSecret("Key.java", "\"-----BEGIN RSA PRIVATE KEY-----"));
+    }
+
+    public void testListsEveryFileAndDoesNotSelectOnesWithPasswords() {
+        myFixture.addFileToProject("A.java", "class Vendor {}");
+        myFixture.addFileToProject("application.yml", "vendor:\n  password: hunter22\n");
+        myFixture.addFileToProject("menu.yml", "vendor: 1\n");
+        myFixture.addFileToProject(".aws/config", "vendor = 1\n");
+        Map<String, ProjectCopy.Source> sources = ProjectCopy.find(getProject(), CHANGE);
+        assertEquals(Set.of("A.java", "application.yml", "menu.yml"), sources.keySet());
+        SendDialog dialog = new SendDialog(getProject(), CHANGE, sources);
+        try {
+            assertEquals(Set.of("A.java", "menu.yml"), dialog.selected().keySet());
+            var list = com.intellij.util.ui.UIUtil.findComponentOfType(dialog.createCenterPanel(), com.intellij.ui.CheckBoxList.class);
+            assertEquals(List.of("application.yml", "menu.yml", "A.java"),
+                    java.util.stream.IntStream.range(0, 3).mapToObj(list::getItemAt).toList());
+        } finally {
+            dialog.close(0);
+        }
     }
 
     public void testSkipsFilesChangedInTheMeantime() {

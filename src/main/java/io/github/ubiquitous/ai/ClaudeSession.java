@@ -190,7 +190,8 @@ final class ClaudeSession implements AutoCloseable {
         } catch (IOException e) {
             other.append(e.getMessage());
         }
-        throw new ProcessEndedException(Texts.get("ai.ended", Cli.tail(other.toString())));
+        String output = Cli.tail(other.toString());
+        throw new ProcessEndedException(output.contains("unknown option") ? Texts.get("ai.old", output) : Texts.get("ai.ended", output));
     }
 
     static JsonObject parse(String line) {

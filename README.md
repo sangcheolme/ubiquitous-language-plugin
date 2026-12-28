@@ -32,7 +32,7 @@ The first time you ask for a suggestion, the plugin shows what it will send and 
 
 ## Glossary file
 
-The plugin reads `glossary.md` in the project root or in `docs`. Any Markdown table with columns for the term and its code name works.
+The plugin reads `glossary.md` in the project root or in `docs`. Any Markdown table with columns for the term and its code name works. Titles such as `Term`, `Name`, `Word`, `용어` and `用語` are recognized.
 
 ```markdown
 ## Naming Rules
