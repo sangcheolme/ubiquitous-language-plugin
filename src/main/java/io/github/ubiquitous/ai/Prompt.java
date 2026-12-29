@@ -25,6 +25,15 @@ final class Prompt {
             + "and vary the rest of the name instead of using a synonym of the verb. Otherwise ignore the list and name the method as "
             + "you normally would.";
 
+    /**
+     * Codex uses find even for methods that answer true or false, which Claude does not. Without the part about checking,
+     * it ignores a verb such as check that the team agreed on.
+     */
+    private static final String YES_OR_NO =
+            "A verb for finding or getting something never matches a method that only answers true or false. A verb for checking or "
+            + "confirming does match such a method, and then every name starts with that verb and none with is, has or can. "
+            + "If <verbs> has no verb for checking, name such a method as a yes-or-no question.";
+
     private static final String TEAM_RULES =
             "If <naming-rules> is given, the team wrote them. Every name you list, not only the first, must follow every rule that "
             + "applies to the target, even when it differs from your own habits or the rules here. "
@@ -40,11 +49,11 @@ final class Prompt {
             or attribute a noun.
             - A name is a single identifier in the conventions of the target language, without parentheses, types or arguments.
             - Start a method with a verb that shows its intent, and do not repeat context the class or arguments already give.
-            - {verbs}
+            - {verbs} {yes-or-no}
             - {rules}
             - Never list two names that differ only in a synonymous verb, such as calculate and compute.
             - If the current name is already the best one, recommend it first.
-            """.replace("{verbs}", VERBS).replace("{rules}", TEAM_RULES);
+            """.replace("{verbs}", VERBS).replace("{yes-or-no}", YES_OR_NO).replace("{rules}", TEAM_RULES);
 
     private static final String DETAIL_RULES = """
 
@@ -79,7 +88,7 @@ final class Prompt {
             + " Never list two names that differ only in a synonymous verb, such as calculate and compute. Do not explain. "
             + "Fill only the fields you are asked for: the first request wants only names, the next one reasons and newTerms.";
 
-    /** Gets names, reasons and term suggestions at once. */
+    /** Gets names, reasons and term suggestions at once. Only Codex is asked this way. */
     static String all() {
         return ROLE + NAMING_RULES + localized(DETAIL_RULES);
     }

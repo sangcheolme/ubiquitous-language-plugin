@@ -4,6 +4,7 @@ import junit.framework.TestCase;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class CliTest extends TestCase {
@@ -19,6 +20,15 @@ public class CliTest extends TestCase {
         Map<String, String> empty = new HashMap<>();
         Cli.prepend(empty, "/opt", true);
         assertEquals(Map.of("PATH", "/opt"), empty);
+    }
+
+    public void testLooksInsideTheChatGptAppLast() {
+        String app = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin";
+        List<String> codex = Cli.directories(Provider.CODEX, "/a" + File.pathSeparator + "/b", "/home", true);
+        assertEquals(List.of("/a", "/b", "/opt/homebrew/bin", "/usr/local/bin", "/home/.local/bin", app, "/home" + app), codex);
+        // Only Codex is in that app, and only on macOS is it at that path
+        assertFalse(Cli.directories(Provider.CLAUDE, null, "/home", true).contains(app));
+        assertFalse(Cli.directories(Provider.CODEX, null, "/home", false).contains(app));
     }
 
     public void testReportsAnApiKey() {

@@ -536,6 +536,44 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         }
     }
 
+    /**
+     * Checks for real that Codex does not start a method that answers true or false with find, and still uses a verb for
+     * checking when the team agreed on one.
+     */
+    public void testLiveCodexNamesYesOrNoMethods() throws Exception {
+        if (!"1".equals(System.getenv("LIVE_AI"))) return;
+        AiSettings.getInstance().getState().provider = Provider.CODEX;
+        String table = """
+                | 분류 | 명칭 | 영문명 | 설명 |
+                |---|---|---|---|
+                | 엔티티 | 회원 | Member | 가입한 사람 |
+                | 엔티티 | 수강신청 | Enrollment | 회원이 강좌를 듣겠다고 신청한 것 |
+                | 동사 | 조회 | find | 저장소에서 찾는다 |
+                """;
+        NamingRequest check = new NamingRequest("method", "process", "", "JAVA", "A.java",
+                "class A {\n    // 회원이 이미 수강신청했는지 확인한다\n    boolean process(long memberId) { return repository.exists(memberId); }\n}", "");
+        Glossary find = new Glossary(io.github.ubiquitous.glossary.GlossaryMarkdown.parse(table));
+        Glossary both = new Glossary(io.github.ubiquitous.glossary.GlossaryMarkdown.parse(
+                table + "| 동사 | 확인 | check | 조건이 맞는지 참이나 거짓으로 답한다 |\n"));
+        List<java.util.concurrent.Callable<List<String>>> asks = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) for (Glossary glossary : List.of(find, both)) {
+            asks.add(() -> AiClient.names(check, glossary, METER, new EmptyProgressIndicator()).suggestion()
+                    .names().stream().map(Suggestion.Name::name).toList());
+        }
+        List<List<String>> answers = background(() -> {
+            List<List<String>> all = new java.util.ArrayList<>();
+            try (var pool = java.util.concurrent.Executors.newFixedThreadPool(6)) {
+                for (var answer : pool.invokeAll(asks)) all.add(answer.get());
+            }
+            return all;
+        });
+        System.out.println("LIVE-CODEX " + answers);
+        for (int i = 0; i < answers.size(); i += 2) {
+            assertTrue(answers.toString(), answers.get(i).stream().noneMatch(name -> name.startsWith("find")));
+            assertTrue(answers.toString(), answers.get(i + 1).getFirst().startsWith("check"));
+        }
+    }
+
     /** Checks for real that the glossary is followed with ten thousand terms when only related ones are sent. */
     public void testLiveClaudeWorksWithALargeGlossary() throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;

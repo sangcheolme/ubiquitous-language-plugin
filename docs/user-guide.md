@@ -19,7 +19,7 @@ If the glossary says `Customer = Party`, everyone gets `Party`, not `Client` or 
 **What you need**
 
 - A JetBrains IDE, version 2026.3 or later
-- For AI features, the Claude Code or Codex CLI signed in from your terminal. Requests use your account's allowance. If an API key is set in an environment variable, the CLI may use that key and API charges may apply. The settings page tells you when this is the case.
+- For AI features, the Claude Code or Codex CLI signed in from your terminal. On macOS, the Codex inside the ChatGPT app works too. Requests use your account's allowance. If an API key is set in an environment variable, the CLI may use that key and API charges may apply. The settings page tells you when this is the case.
 
 Managing terms, looking up meanings, finding usages and the glossary names in **Rename** work without AI.
 

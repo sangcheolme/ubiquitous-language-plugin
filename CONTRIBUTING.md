@@ -9,7 +9,7 @@ JDK 25 is required. If the IDE at `localIdePath` in `gradle.properties` exists, 
 ```bash
 ./gradlew runIde                   # run in a sandbox IDE
 ./gradlew test                     # tests
-LIVE_AI=1 ./gradlew test           # also call the signed-in Claude account
+LIVE_AI=1 ./gradlew test           # also call the signed-in Claude and Codex accounts
 ./gradlew buildPlugin verifyPlugin # zip in build/distributions, compatibility check
 ```
 

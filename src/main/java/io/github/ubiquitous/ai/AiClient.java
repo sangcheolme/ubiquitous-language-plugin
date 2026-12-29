@@ -36,8 +36,8 @@ public final class AiClient {
     /** Writes dozens of terms at once, so it takes longer than suggesting names. */
     private static final int DISCOVER_TIMEOUT_MS = 300_000;
 
-    /** What Claude Code adds to every request. Even a two-letter prompt uses about 1,300 tokens. */
-    private static final int CLI_TOKENS = 1_300;
+    /** What the CLI itself adds to every request, measured with a prompt of a few letters. */
+    private static final int CLAUDE_TOKENS = 1_300, CODEX_TOKENS = 12_000;
 
     /**
      * When {@code detailed} is false, {@code suggestion} holds names only; get the reasons and term suggestions with
@@ -150,9 +150,10 @@ public final class AiClient {
         }
     }
 
-    /** Estimates the tokens sent when drafting terms. */
+    /** Estimates the tokens sent when drafting terms with the AI chosen in the settings. */
     public static long estimateDiscover(String prompt) {
-        return CLI_TOKENS + TokenUsage.estimate(Prompt.discover() + Prompt.DISCOVER_SCHEMA + prompt);
+        boolean codex = AiSettings.getInstance().getState().provider == Provider.CODEX;
+        return (codex ? CODEX_TOKENS : CLAUDE_TOKENS) + TokenUsage.estimate(Prompt.discover() + Prompt.DISCOVER_SCHEMA + prompt);
     }
 
     /**

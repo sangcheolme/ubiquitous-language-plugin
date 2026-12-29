@@ -62,18 +62,28 @@ final class Cli {
             if (file.canExecute()) return file.getPath();
             throw new ExecutionException(Texts.get("cli.path", provider, configuredPath));
         }
-        // An IDE started from the Dock may not inherit the shell's PATH, so common install locations are checked too
-        List<String> directories = new ArrayList<>();
-        String path = EnvironmentUtil.getValue("PATH");
-        if (path != null) directories.addAll(List.of(path.split(File.pathSeparator)));
-        directories.addAll(List.of("/opt/homebrew/bin", "/usr/local/bin", System.getProperty("user.home") + "/.local/bin"));
-        for (String directory : directories) {
+        for (String directory : directories(provider, EnvironmentUtil.getValue("PATH"), System.getProperty("user.home"), SystemInfo.isMac)) {
             for (String suffix : SystemInfo.isWindows ? List.of(".exe", ".cmd") : List.of("")) {
                 File file = new File(directory, provider.executable() + suffix);
                 if (file.isFile() && file.canExecute()) return file.getPath();
             }
         }
         throw new ExecutionException(Texts.get("cli.missing", provider, provider.executable()));
+    }
+
+    /**
+     * Where to look for the executable. An IDE started from the Dock may not inherit the shell's PATH, so common install
+     * locations are checked too. The Codex inside the ChatGPT app comes last, so one installed for the terminal is used
+     * first.
+     */
+    static List<String> directories(Provider provider, @Nullable String path, String home, boolean mac) {
+        List<String> directories = new ArrayList<>();
+        if (path != null) directories.addAll(List.of(path.split(File.pathSeparator)));
+        directories.addAll(List.of("/opt/homebrew/bin", "/usr/local/bin", home + "/.local/bin"));
+        if (mac && provider == Provider.CODEX) {
+            for (String root : List.of("", home)) directories.add(root + "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin");
+        }
+        return directories;
     }
 
     static String tail(String output) {

@@ -168,8 +168,17 @@ public class TokenUsageTest extends BasePlatformTestCase {
 
     /** Reads token counts from a real response and checks that the estimate is not far off. */
     public void testLiveClaudeReportsTokens() throws Exception {
+        checkEstimate(Provider.CLAUDE);
+    }
+
+    /** Codex adds far more to a request than Claude Code does. */
+    public void testLiveCodexReportsTokens() throws Exception {
+        checkEstimate(Provider.CODEX);
+    }
+
+    private static void checkEstimate(Provider provider) throws Exception {
         if (!"1".equals(System.getenv("LIVE_AI"))) return;
-        AiSettings.getInstance().getState().provider = Provider.CLAUDE;
+        AiSettings.getInstance().getState().provider = provider;
         StringBuilder candidates = new StringBuilder("<glossary>\n(no terms yet)\n</glossary>\n\n<candidates>\n");
         for (int i = 0; i < 60; i++) candidates.append("- Coupon").append(i).append(" (class, 3 files) : 결제 금액을 할인하는 권리 ").append(i)
             .append('\n');
