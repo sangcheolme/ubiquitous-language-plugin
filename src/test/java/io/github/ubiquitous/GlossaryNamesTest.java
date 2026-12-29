@@ -37,6 +37,19 @@ public class GlossaryNamesTest {
         check(List.of(), "party_role_2", false);
     }
 
+    @Test
+    public void takesOtherFormsOfATermAsKnown() {
+        List<Term> terms = List.of(new Term("수강신청", "Enrollment", ""), new Term("정산", "Settlement", ""), new Term("취소", "Cancellation", ""),
+                new Term("예약", "Reservation", ""), new Term("계약", "Contract", ""), new Term("설정", "Setting", ""));
+        for (String name : List.of("isMemberEnrolled", "findEnrolling", "markSettled", "listCancelled", "isCanceled", "findReserved",
+                "listContracted")) {
+            List<String> unknown = NameTerms.unknown(name, true, terms, word -> word.equals("member"));
+            assertEquals(name, List.of(), unknown);
+        }
+        assertEquals(List.of("Contact"), NameTerms.unknown("findContact", true, terms, word -> false));
+        assertEquals(List.of("Settler"), NameTerms.unknown("findSettler", true, terms, word -> false));
+    }
+
     private static void check(List<String> expected, String name, boolean method) {
         assertEquals(name, expected, NameTerms.unknown(name, method, TERMS,
                 word -> Vocabulary.technical(word) || word.matches("[0-9]+")));

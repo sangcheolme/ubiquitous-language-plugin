@@ -45,6 +45,16 @@ import java.util.function.Consumer;
 @Service(Service.Level.PROJECT)
 public final class RenameNewTerms implements Disposable {
 
+    /**
+     * Common words that rarely need an agreement. Words that are often business terms, such as price or address, are left
+     * out. Find Terms does not use this list, because it would cut names such as PasswordPolicy.
+     */
+    private static final Set<String> COMMON = Set.of(("""
+            email password username nickname phone login logout token session active inactive enabled disabled valid invalid visible
+            hidden selected popular recent latest available empty total average today day days week month year hour minute second
+            image photo video link label same different only already before after between without via per over under above below
+            """).strip().split("\\s+"));
+
     private final Project project;
     /** Words already reported. Each is reported once until the IDE restarts. Used on the EDT only. */
     private final Set<String> told = new HashSet<>();
@@ -101,13 +111,17 @@ public final class RenameNewTerms implements Disposable {
         if (service.findFile() == null) return;
         String kind = target.request().kind().toLowerCase(Locale.ROOT);
         List<String> words = NameTerms.unknown(name, kind.contains("method") || kind.contains("function"), service.terms(),
-                word -> Vocabulary.technical(word) || word.matches("[0-9]+")).stream().filter(this::tell).toList();
+                RenameNewTerms::ordinary).stream().filter(this::tell).toList();
         if (words.isEmpty()) return;
         Notices.create(Texts.get("rename.terms.unknown", String.join(", ", words)), NotificationType.INFORMATION)
                 .addAction(NotificationAction.createSimpleExpiring(Texts.get("rename.terms.draft"),
                         () -> ApplicationManager.getApplication().invokeLater(() -> draft(target, name, words), ModalityState.nonModal(),
                                 project.getDisposed())))
                 .notify(project);
+    }
+
+    static boolean ordinary(String word) {
+        return Vocabulary.technical(word) || COMMON.contains(word) || word.matches("[0-9]+");
     }
 
     private boolean tell(String word) {

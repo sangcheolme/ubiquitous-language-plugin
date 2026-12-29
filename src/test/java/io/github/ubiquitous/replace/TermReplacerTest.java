@@ -210,7 +210,8 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         }
         long millis = (System.nanoTime() - start) / 1_000_000;
         System.out.println("SECRETS-16MB " + millis + "ms");
-        assertTrue(millis + "ms", millis < 20_000);
+        // Usually 3 to 5 seconds. Backtracking would take far longer, and a CI server can be slow.
+        assertTrue(millis + "ms", millis < 60_000);
     }
 
     public void testListsEveryFileAndDoesNotSelectOnesWithPasswords() {

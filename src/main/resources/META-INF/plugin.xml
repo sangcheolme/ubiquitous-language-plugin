@@ -25,6 +25,7 @@
     <p>0.24.0</p>
     <ul>
       <li>Tell you about words missing from the glossary after you pick an AI suggestion in Rename</li>
+      <li>Keep the verb of a suggested method name when the IDE runs in a language other than English</li>
     </ul>
     <p>0.23.2</p>
     <ul>

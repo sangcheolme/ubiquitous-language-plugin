@@ -23,12 +23,19 @@ import io.github.ubiquitous.rename.RecentSuggestions;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Where a suggested name is applied. An existing element is renamed by refactoring; for selected text or an empty spot
  * the name is typed in.
  */
 final class NamingTarget {
+
+    /** Parameters after a name, with type parameters in between in some languages. */
+    private static final Pattern AFTER_METHOD = Pattern.compile("\\s*(?:<[^<>(){};]*>\\s*)?\\(");
+    private static final Pattern TYPE_KEYWORD =
+            Pattern.compile("\\b(?:class|record|struct|interface|object|enum|trait|protocol|type)\\s+$");
 
     private static final int CONTEXT_CHARS = 2000;
 
@@ -110,9 +117,33 @@ final class NamingTarget {
         String code = text.substring(Math.max(0, offset - CONTEXT_CHARS), Math.min(text.length(), offset + CONTEXT_CHARS));
 
         return new NamingRequest(
-                element == null ? "" : UsageViewUtil.getType(element),
+                element == null ? "" : kind(element, text, offset),
                 element == null ? "" : ((PsiNamedElement) element).getName(),
                 intent, contextFile.getLanguage().getDisplayName(), contextFile.getName(), code, focus(text, offset, element));
+    }
+
+    /**
+     * The IDE names the kind in its own language, such as 메서드 with the Korean language pack. The first word of a method
+     * is treated as a verb, so a method is recognized from the code instead.
+     */
+    private static String kind(PsiElement element, String text, int offset) {
+        String type = UsageViewUtil.getType(element), name = ((PsiNamedElement) element).getName();
+        if (type.toLowerCase(Locale.ROOT).matches(".*(method|function).*")) return type;
+        // A constructor is named after its class
+        boolean constructor = element.getParent() instanceof PsiNamedElement parent && name != null && name.equals(parent.getName());
+        return !constructor && name != null && declaresMethod(text, offset, name) ? "method" : type;
+    }
+
+    /** Whether parameters follow the name. Classes with parameters and enum constants with arguments do not count. */
+    static boolean declaresMethod(String text, int offset, String name) {
+        if (!text.startsWith(name, offset) || !AFTER_METHOD.matcher(text).region(offset + name.length(), text.length()).lookingAt()) {
+            return false;
+        }
+        String before = text.substring(Math.max(0, offset - 100), offset);
+        if (TYPE_KEYWORD.matcher(before).find()) return false;
+        if (!Character.isUpperCase(name.charAt(0))) return true;
+        // Go and C# methods can start in uppercase, but like an enum constant only after a type, a keyword or a receiver
+        return !name.equals(name.toUpperCase(Locale.ROOT)) && before.matches("(?s).*[\\w>\\]?*)]\\s+");
     }
 
     /**

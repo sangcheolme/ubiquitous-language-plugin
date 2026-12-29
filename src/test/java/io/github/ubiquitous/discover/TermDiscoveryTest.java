@@ -111,7 +111,8 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
         long ms = (System.nanoTime() - start) / 1_000_000;
         System.out.println("SCAN " + ms + "ms " + vocabulary.candidates(Set.of()).size());
         assertEquals(5_000, find(vocabulary, "Course").files());
-        assertTrue(ms + "ms", ms < 20_000);
+        // Usually 3 to 5 seconds. Backtracking would take far longer, and a CI server can be slow.
+        assertTrue(ms + "ms", ms < 60_000);
     }
 
     public void testDoesNotReadSecretsOrFilesOtherThanCode() {

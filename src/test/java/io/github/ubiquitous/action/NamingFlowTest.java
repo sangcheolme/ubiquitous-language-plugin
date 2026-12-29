@@ -466,6 +466,29 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(1, shown.size());
     }
 
+    public void testCommonWordsAreNotReported() {
+        for (String word : List.of("email", "active", "password", "popular", "2")) assertTrue(word, RenameNewTerms.ordinary(word));
+        for (String word : List.of("coupon", "price", "address", "policy")) assertFalse(word, RenameNewTerms.ordinary(word));
+    }
+
+    /** With a language pack the IDE calls a method 메서드 or メソッド, so the code decides. */
+    public void testRecognizesMethodsFromTheCode() {
+        for (String code : List.of("void <caret>apply() {}", "public <T> List<T> <caret>apply (T t) {}", "fun <caret>apply<T>(t: T) {}",
+                "def <caret>apply(self):", "func (s *Shop) <caret>Apply(id int) {}", "public Task<int> <caret>Apply() {}", "{ <caret>apply() {} }")) {
+            assertTrue(code, declaresMethod(code));
+        }
+        for (String code : List.of("class <caret>Coupon(val id: Int)", "public record <caret>Coupon(int id) {}", "int <caret>coupon = (1);",
+                "class <caret>Coupon {}", "enum A { <caret>ACTIVE(1), B(2) }", "enum class A { <caret>Active(1) }", "String <caret>coupon, b;")) {
+            assertFalse(code, declaresMethod(code));
+        }
+    }
+
+    private static boolean declaresMethod(String code) {
+        int offset = code.indexOf("<caret>");
+        String text = code.replace("<caret>", ""), name = text.substring(offset).split("\\W")[0];
+        return NamingTarget.declaresMethod(text, offset, name);
+    }
+
     public void testRenameReportsNothingWhenTheRenameDidNotHappen() {
         myFixture.addFileToProject("glossary.md", GLOSSARY);
         myFixture.configureByText("A.java", "class A { void pro<caret>cess() {} void other() {} }");

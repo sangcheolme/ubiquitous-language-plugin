@@ -44,12 +44,21 @@ public final class NameTerms {
 
     /**
      * The parts of a name that no glossary term covers, such as Coupon in applyCoupon. Neighboring words are joined.
-     * The first word of a method is a verb and is left out, like the words that {@code ordinary} accepts.
+     * The first word of a method is a verb and is left out, like the words that {@code ordinary} accepts and other forms of a
+     * term, such as Enrolled for Enrollment.
      */
     public static List<String> unknown(String name, boolean method, List<Term> terms, Predicate<String> ordinary) {
         List<String> words = GlossaryNames.words(name);
         Set<Integer> uncovered = new HashSet<>();
         new NameTerms(terms).walk(name, uncovered::add);
+        Set<String> known = new HashSet<>();
+        for (Term term : terms) {
+            for (String text : List.of(term.code(), term.word())) {
+                List<String> parts = GlossaryNames.words(text);
+                if (parts.size() == 1) known.addAll(roots(parts.getFirst()));
+            }
+        }
+        uncovered.removeIf(index -> !Collections.disjoint(roots(words.get(index)), known));
         List<String> found = new ArrayList<>();
         StringBuilder part = new StringBuilder();
         for (int i = method ? 1 : 0; i <= words.size(); i++) {
@@ -61,6 +70,31 @@ public final class NameTerms {
             }
         }
         return found;
+    }
+
+    /**
+     * What may remain of an English word without its ending, so that enrolled and enrollment share a root. Comparing only
+     * the first letters would take contact and contract for the same word.
+     */
+    private static Set<String> roots(String word) {
+        Set<String> forms = new HashSet<>(GlossaryNames.singulars(word));
+        forms.add(word);
+        Set<String> roots = new HashSet<>();
+        for (String form : forms) {
+            roots.add(root(form));
+            for (String ending : List.of("ed", "ing", "ment", "ion", "ation")) {
+                if (form.endsWith(ending) && form.length() - ending.length() >= 3) {
+                    roots.add(root(form.substring(0, form.length() - ending.length())));
+                }
+            }
+            if (form.endsWith("ied")) roots.add(root(form.substring(0, form.length() - 3) + "y"));
+        }
+        return roots;
+    }
+
+    /** Evens out settle and settl, and cancell and cancel. */
+    private static String root(String word) {
+        return word.length() < 4 ? word : word.replaceAll("e$", "").replaceAll("([a-z])\\1$", "$1");
     }
 
     /**

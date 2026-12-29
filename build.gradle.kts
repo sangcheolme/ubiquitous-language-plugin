@@ -79,5 +79,9 @@ tasks.test {
     jvmArgs("-Duser.language=ko")
     // Tests that call a real Claude account run only with LIVE_AI=1
     environment("LIVE_AI", providers.environmentVariable("LIVE_AI").getOrElse(""))
-    testLogging { events("passed", "failed", "skipped"); showStandardStreams = false }
+    testLogging {
+        events("passed", "failed", "skipped")
+        // Shows the message of a failure, such as the time a slow test took
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
