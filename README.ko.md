@@ -6,6 +6,10 @@
 사용자의 컴퓨터에 설치된 Claude Code 또는 Codex CLI를 실행하며, 어떤 계정을 쓸지는 CLI가 정한다. API 키의 환경 변수가 있으면 로그인한 계정 대신 API 요금이 나올 수 있어 설정에서 알린다.
 처음 쓴다면 [사용 안내](docs/user-guide.ko.md)를 먼저 본다. 데이터를 다루는 방식은 [개인정보 처리방침](docs/privacy-policy.ko.md)에, 라이선스는 [Apache 2.0](LICENSE)에 있다.
 
+[![유튜브에서 시연 영상 보기](docs/images/demo-video.png)](https://youtu.be/EeoTczUySaI)
+
+[시연 영상 보기 (1분 46초, 영어 자막)](https://youtu.be/EeoTczUySaI)
+
 ## 사용법
 
 - 이름 위에 커서를 두고 `⌥⇧U`(또는 우클릭 > 용어 사전으로 이름 추천): 고른 이름으로 사용처까지 리팩터링한다.

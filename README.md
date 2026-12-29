@@ -4,6 +4,10 @@
 
 A JetBrains IDE plugin that names code with your team's shared terms. You keep a glossary in the project, and the plugin suggests class, method and variable names that follow it. Concepts missing from the glossary are proposed as new terms.
 
+[![Watch the demo video on YouTube](docs/images/demo-video.png)](https://youtu.be/EeoTczUySaI)
+
+[Watch the demo (1:46)](https://youtu.be/EeoTczUySaI)
+
 ![Name suggestions based on the glossary](docs/images/name-suggestions.png)
 
 - [User guide](docs/user-guide.md)
