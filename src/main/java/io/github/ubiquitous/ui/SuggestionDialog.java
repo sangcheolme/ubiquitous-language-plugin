@@ -441,12 +441,8 @@ public final class SuggestionDialog extends DialogWrapper {
         for (Row row : rowsOf(name)) {
             Term term = term(row);
             if (row.added || term.word().isBlank() || term.code().isBlank()) continue;
-            if (!NameTerms.uses(name.name(), term)) {
-                String common = NameTerms.common(name.name(), term.code());
-                if (common.isEmpty()) continue;
-                term = Term.of(term.get(GlossaryMarkdown.TYPE), term.word(), common, term.description());
-            }
-            result.add(term);
+            Term spelled = NameTerms.spelled(name.name(), term);
+            if (spelled != null) result.add(spelled);
         }
         return result;
     }

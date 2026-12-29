@@ -125,8 +125,24 @@ public final class SuggestNamesAction extends AnAction {
 
     /** Tells the user that a word missing from the glossary went into the code. Does not interrupt the rename. */
     private static void remind(Project project, List<Term> missing) {
-        String words = String.join(", ", missing.stream().map(term -> term.word() + "(" + term.code() + ")").toList());
-        Notices.create(Texts.get("suggest.missing", words), NotificationType.INFORMATION)
+        String words = words(missing);
+        remind(project, missing, Texts.get("suggest.missing", words), words);
+    }
+
+    private static String words(List<Term> terms) {
+        return String.join(", ", terms.stream().map(term -> term.word() + "(" + term.code() + ")").toList());
+    }
+
+    /** Shows the descriptions too, for terms the user has not seen in the suggestion dialog. */
+    static void remindInFull(Project project, List<Term> missing) {
+        String words = words(missing);
+        String lines = String.join("\n", missing.stream().map(term -> term.word() + "(" + term.code() + ")"
+                + (term.description().isEmpty() ? "" : ": " + term.description())).toList());
+        remind(project, missing, Texts.get("rename.terms.found") + "\n" + lines, words);
+    }
+
+    private static void remind(Project project, List<Term> missing, String message, String words) {
+        Notices.create(message, NotificationType.INFORMATION)
                 .addAction(NotificationAction.createSimpleExpiring(Texts.get("dialog.add"),
                         () -> ApplicationManager.getApplication().invokeLater(() -> {
                             try {
@@ -164,7 +180,8 @@ public final class SuggestNamesAction extends AnAction {
         List<Suggestion.Name> all = answer.suggestion().names();
         List<Suggestion.Name> names = ReadAction.computeBlocking(() -> {
             List<Suggestion.Name> accepted = all.stream().filter(name -> target.accepts(name.name())).toList();
-            if (!accepted.isEmpty()) target.remember(accepted.stream().map(Suggestion.Name::name).toList());
+            if (!accepted.isEmpty()) target.remember(accepted.stream().map(Suggestion.Name::name).toList(),
+                    answer.detailed() ? answer.suggestion().newTerms() : null);
             return accepted;
         });
         List<Suggestion.NewTerm> newTerms = answer.suggestion().newTerms();
@@ -180,6 +197,7 @@ public final class SuggestNamesAction extends AnAction {
         if (answer.detailed()) return;
         try {
             Suggestion details = AiClient.details(target.request(), answer, names, glossary, meter, indicator);
+            ReadAction.runBlocking(() -> target.remember(names.stream().map(Suggestion.Name::name).toList(), details.newTerms()));
             onDialog(dialog, () -> {
                 dialog.showUsage(meter.total());
                 dialog.showDetails(details);

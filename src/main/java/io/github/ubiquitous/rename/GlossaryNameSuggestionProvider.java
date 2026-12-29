@@ -1,6 +1,7 @@
 package io.github.ubiquitous.rename;
 
 import io.github.ubiquitous.Texts;
+import io.github.ubiquitous.action.RenameNewTerms;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiNamedElement;
@@ -36,7 +37,9 @@ public final class GlossaryNameSuggestionProvider implements NameSuggestionProvi
         // If the IDE suggests the same name, leave it as the IDE's
         origins.keySet().removeAll(result);
         // Do not ask again when there is a suggestion already
-        recent.offer(origins, origins.containsValue(RenameMarks.ai()) ? null : RenameRecommender.prepare(element));
+        boolean received = origins.containsValue(RenameMarks.ai());
+        recent.offer(origins, received ? null : RenameRecommender.prepare(element),
+                received ? RenameNewTerms.prepare(element) : name -> { });
         if (origins.isEmpty()) {
             // Without any candidate the list does not open, and there is nowhere to show AI suggestions
             if (result.isEmpty() && element instanceof PsiNamedElement named && named.getName() != null

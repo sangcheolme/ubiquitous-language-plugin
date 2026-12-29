@@ -86,14 +86,15 @@ public final class RenameRecommender {
 
     private static void load(Project project, LookupImpl lookup, NamingTarget target, ProgressIndicator indicator) {
         try {
-            List<Suggestion.Name> all = AiClient.names(target.request(), GlossaryService.getInstance(project).glossary(),
-                    new UsageLog.Meter(UsageLog.Feature.RENAME), indicator).suggestion().names();
+            AiClient.Names answer = AiClient.names(target.request(), GlossaryService.getInstance(project).glossary(),
+                    new UsageLog.Meter(UsageLog.Feature.RENAME), indicator);
+            List<Suggestion.Name> all = answer.suggestion().names();
             List<String> names = ReadAction.computeBlocking(() -> {
                 List<String> accepted = all.stream().map(Suggestion.Name::name).filter(target::accepts).toList();
-                if (!accepted.isEmpty()) target.remember(accepted);
+                if (!accepted.isEmpty()) target.remember(accepted, answer.detailed() ? answer.suggestion().newTerms() : null);
                 return accepted;
             });
-            update(lookup, () -> show(lookup, target.request().currentName(), names));
+            update(lookup, () -> show(lookup, target, names));
         } catch (ProcessCanceledException ignored) {
             // The list was closed
         } catch (ExecutionException e) {
@@ -109,10 +110,10 @@ public final class RenameRecommender {
         }
     }
 
-    private static void show(LookupImpl lookup, String currentName, List<String> names) {
+    private static void show(LookupImpl lookup, NamingTarget target, List<String> names) {
         lookup.setCalculating(false);
         Set<String> shown = new HashSet<>(lookup.getItems().stream().map(LookupElement::getLookupString).toList());
-        shown.add(currentName);
+        shown.add(target.request().currentName());
         Set<LookupElement> added = new HashSet<>();
         for (String name : names) {
             if (!shown.add(name)) continue;
@@ -121,7 +122,7 @@ public final class RenameRecommender {
             lookup.addItem(item, new PlainPrefixMatcher(""));
         }
         message(lookup, added.isEmpty() ? Texts.get("rename.empty") : Texts.get("rename.done"));
-        RenameMarks.finishOnSelect(lookup, added);
+        RenameMarks.finishOnSelect(lookup, added, name -> RenameNewTerms.getInstance(lookup.getProject()).chosen(target, name));
         lookup.refreshUi(false, false);
     }
 

@@ -71,6 +71,18 @@ public record Suggestion(List<Name> names, List<NewTerm> newTerms) {
         return check(new Suggestion(raw.reasons, raw.newTerms), glossary);
     }
 
+    /** Reads an answer that has only term suggestions. */
+    static List<NewTerm> parseNewTerms(String json, List<Term> glossary) {
+        Details raw;
+        try {
+            raw = new Gson().fromJson(json, Details.class);
+        } catch (JsonParseException e) {
+            throw new IllegalArgumentException(Texts.get("ai.unreadable"), e);
+        }
+        if (raw == null || raw.newTerms == null) throw new IllegalArgumentException(Texts.get("ai.unreadable"));
+        return check(new Suggestion(List.of(), raw.newTerms), glossary).newTerms();
+    }
+
     /** Reads an AI response and drops duplicates and terms that are already in the glossary. */
     public static Suggestion parse(String json, List<Term> glossary) {
         Suggestion raw;

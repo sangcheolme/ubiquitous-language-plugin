@@ -1,6 +1,8 @@
 package io.github.ubiquitous;
 
+import io.github.ubiquitous.discover.Vocabulary;
 import io.github.ubiquitous.glossary.Glossary;
+import io.github.ubiquitous.glossary.NameTerms;
 import io.github.ubiquitous.glossary.Term;
 import org.junit.Test;
 
@@ -23,6 +25,21 @@ public class GlossaryNamesTest {
 
     private static void check(String name, String... expected) {
         assertEquals(List.of(expected), new Glossary(TERMS).names().suggest(name));
+    }
+
+    @Test
+    public void findsWordsThatNoTermCovers() {
+        check(List.of("Coupon"), "applyCouponToParties", true);
+        check(List.of("NoShowPenalty", "Vet"), "calcNoShowPenaltyByVet", true);
+        check(List.of(), "findPermissionGroupById", true);
+        // Only a method starts with a verb
+        check(List.of("Coupon"), "couponId", false);
+        check(List.of(), "party_role_2", false);
+    }
+
+    private static void check(List<String> expected, String name, boolean method) {
+        assertEquals(name, expected, NameTerms.unknown(name, method, TERMS,
+                word -> Vocabulary.technical(word) || word.matches("[0-9]+")));
     }
 
     @Test

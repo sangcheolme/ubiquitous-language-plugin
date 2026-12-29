@@ -361,6 +361,147 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
                 "class A { String b() { String enroll = null; return enroll; } }");
     }
 
+    private List<com.intellij.notification.Notification> notifications() {
+        List<com.intellij.notification.Notification> shown = new java.util.ArrayList<>();
+        getProject().getMessageBus().connect(getTestRootDisposable()).subscribe(com.intellij.notification.Notifications.TOPIC,
+                new com.intellij.notification.Notifications() {
+                    @Override
+                    public void notify(com.intellij.notification.Notification notification) {
+                        shown.add(notification);
+                    }
+                });
+        return shown;
+    }
+
+    private void press(com.intellij.notification.Notification notification) {
+        ((com.intellij.notification.NotificationAction) notification.getActions().getFirst())
+                .actionPerformed(com.intellij.testFramework.TestActionEvent.createTestEvent(), notification);
+    }
+
+    private void choose(LookupImpl lookup, String name) {
+        waitUntil(() -> !lookup.isCalculating());
+        lookup.setCurrentItem(lookup.getItems().stream().filter(item -> item.getLookupString().equals(name)).findFirst().orElseThrow());
+        untilRenamed(() -> lookup.finishLookup('\n'));
+    }
+
+    /** The text changes while the user picks a name, but the rename itself ends a little later. */
+    private void untilRenamed(Runnable action) {
+        boolean[] done = {false};
+        var connection = getProject().getMessageBus().connect(getTestRootDisposable());
+        connection.subscribe(com.intellij.refactoring.listeners.RefactoringEventListener.REFACTORING_EVENT_TOPIC,
+                new com.intellij.refactoring.listeners.RefactoringEventListener() {
+                    @Override
+                    public void refactoringDone(String id, com.intellij.refactoring.listeners.RefactoringEventData data) {
+                        done[0] = true;
+                    }
+                });
+        action.run();
+        waitUntil(() -> done[0]);
+        connection.disconnect();
+        com.intellij.testFramework.PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+    }
+
+    /** Claude answers with names, and with a term once it is asked about the chosen name. Each request adds a line. */
+    private Path claudeWithTerms() throws Exception {
+        Path asked = Files.createTempFile("asked", "");
+        AiSettings.getInstance().getState().claudePath = script("""
+                read -r line
+                case "$line" in *'Chosen name'*'Coupon'*) echo terms >> %1$s
+                  echo '{"type":"result","structured_output":{"newTerms":[{"type":"","word":"쿠폰","code":"Coupon","description":"할인권","reason":""},{"type":"","word":"환불","code":"Refund","description":"","reason":""}]}}'; exit;; esac
+                echo names >> %1$s
+                echo '{"type":"result","structured_output":{"names":["applyCoupon","enrollMember"]}}'
+                """.formatted(asked));
+        return asked;
+    }
+
+    private LookupImpl openRename(String code) {
+        TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        settings.renameAi = true;
+        settings.agree();
+        myFixture.configureByText("A.java", code);
+        myFixture.performEditorAction("RenameElement");
+        return (LookupImpl) myFixture.getLookup();
+    }
+
+    public void testRenameReportsUnknownWordsAndAsksTheAiOnlyWhenPressed() throws Exception {
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
+        AiSettings.getInstance().getState().provider = Provider.CLAUDE;
+        Path asked = claudeWithTerms();
+        var shown = notifications();
+        choose(openRename("class A { void pro<caret>cess() {} void b() { process(); } }"), "applyCoupon");
+        myFixture.checkResult("class A { void applyCoupon() {} void b() { applyCoupon(); } }");
+        assertEquals(1, shown.size());
+        assertTrue(shown.getFirst().getContent(), shown.getFirst().getContent().endsWith(": Coupon"));
+        assertEquals(List.of("names"), Files.readAllLines(asked));
+
+        press(shown.getFirst());
+        waitUntil(() -> shown.size() == 2);
+        assertEquals(List.of("names", "terms"), Files.readAllLines(asked));
+        // 환불 is not part of the chosen name
+        assertTrue(shown.getLast().getContent(), shown.getLast().getContent().endsWith("쿠폰(Coupon): 할인권"));
+        assertEquals(3, GlossaryService.getInstance(getProject()).terms().size());
+        press(shown.getLast());
+        waitUntil(() -> GlossaryService.getInstance(getProject()).terms().size() == 4);
+        assertEquals("Coupon", GlossaryService.getInstance(getProject()).terms().getLast().code());
+    }
+
+    public void testRenameReportsAWordOnceAndNotForKnownOrTypedNames() throws Exception {
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
+        AiSettings.getInstance().getState().provider = Provider.CLAUDE;
+        claudeWithTerms();
+        var shown = notifications();
+        choose(openRename("class A { void pro<caret>cess() {} }"), "enrollMember");
+        assertEquals("every word is a term or a verb", 0, shown.size());
+
+        // Typed by hand while the suggestions are shown
+        LookupImpl lookup = openRename("class B { void pro<caret>cess() {} }");
+        waitUntil(() -> !lookup.isCalculating());
+        untilRenamed(() -> myFixture.type("applyVoucher\n"));
+        myFixture.checkResult("class B { void applyVoucher() {} }");
+        assertEquals(0, shown.size());
+
+        choose(openRename("class C { void pro<caret>cess() {} }"), "applyCoupon");
+        choose(openRename("class D { void pro<caret>cess() {} }"), "applyCoupon");
+        assertEquals(1, shown.size());
+    }
+
+    public void testRenameReportsNothingWhenTheRenameDidNotHappen() {
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
+        myFixture.configureByText("A.java", "class A { void pro<caret>cess() {} void other() {} }");
+        NamingTarget target = target("");
+        target.remember(List.of("applyRefund"), List.of(new Suggestion.NewTerm("", "환불", "Refund", "", "")));
+        var shown = notifications();
+        // Chosen, but stopped by a conflict or cancelled. Then something else is renamed.
+        RenameNewTerms.getInstance(getProject()).chosen(target, "applyRefund");
+        var other = ((com.intellij.psi.PsiJavaFile) myFixture.getFile()).getClasses()[0].getMethods()[1];
+        untilRenamed(() -> myFixture.renameElement(other, "another"));
+        assertEquals(0, shown.size());
+        // The wait is over, so a later rename by hand to the same name is not reported either
+        var method = ((com.intellij.psi.PsiJavaFile) myFixture.getFile()).getClasses()[0].getMethods()[0];
+        untilRenamed(() -> myFixture.renameElement(method, "applyRefund"));
+        assertEquals(0, shown.size());
+    }
+
+    public void testRenameUsesTermsAlreadyReceived() throws Exception {
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
+        TemplateManagerImpl.setTemplateTesting(getTestRootDisposable());
+        var shown = notifications();
+        int kind = 0;
+        for (String code : List.of("class A { void pro<caret>cess() {} }", "class Mail<caret>Sender {}", "class A { String ti<caret>tle; }",
+                "class A { void b(String ti<caret>tle) {} }", "class A { void b() { String ti<caret>tle = null; } }")) {
+            shown.clear();
+            myFixture.configureByText("A.java", code);
+            String term = "Coupon" + (char) ('A' + kind++);
+            target("").remember(List.of("use" + term), List.of(new Suggestion.NewTerm("", "쿠폰", term, "할인권", ""),
+                    new Suggestion.NewTerm("", "환불", "Refund", "", "")));
+            myFixture.performEditorAction("RenameElement");
+            choose((LookupImpl) myFixture.getLookup(), "use" + term);
+            assertEquals(code, 1, shown.size());
+            assertTrue(shown.getFirst().getContent(), shown.getFirst().getContent().endsWith("쿠폰(" + term + "): 할인권"));
+        }
+    }
+
     /** AI suggestions are filled in, appear at once when opened again, and rename when chosen. */
     private void assertRenameRecommends(String before, String after) throws Exception {
         LookupImpl lookup = renameWithAi(true, before);
@@ -410,6 +551,36 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals("field", target("").request().kind());
         assertTrue(target("").apply("price"));
         myFixture.checkResult("class A { int price; int b() { return price; } }");
+    }
+
+    /** Only with LIVE_AI=1. */
+    public void testLiveClaudeDraftsTheMissingTermOfAChosenName() throws Exception {
+        assertDraftsLive(Provider.CLAUDE);
+    }
+
+    /** Only with LIVE_AI=1. */
+    public void testLiveCodexDraftsTheMissingTermOfAChosenName() throws Exception {
+        assertDraftsLive(Provider.CODEX);
+    }
+
+    private void assertDraftsLive(Provider provider) throws Exception {
+        if (!"1".equals(System.getenv("LIVE_AI"))) return;
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        settings.provider = provider;
+        settings.claudePath = "";
+        settings.codexPath = "";
+        myFixture.addFileToProject("glossary.md", GLOSSARY);
+        assertDrafts("/** 주문 금액에서 쿠폰 할인액을 뺀다 */ int pro<caret>cess(int total, int off) { return total - off; }", "applyCoupon", "Coupon");
+        assertDrafts("int pro<caret>cess(int days) { return days > 3 ? 5000 : 0; }", "calculateNoShowPenalty", "NoShowPenalty");
+    }
+
+    private void assertDrafts(String code, String name, String word) throws Exception {
+        myFixture.configureByText("A.java", "class A { " + code + " }");
+        var meter = new io.github.ubiquitous.ai.UsageLog.Meter(io.github.ubiquitous.ai.UsageLog.Feature.RENAME);
+        var terms = AiClient.newTerms(target("").request(), name, List.of(word), GlossaryService.getInstance(getProject()).glossary(),
+                meter, new com.intellij.openapi.progress.EmptyProgressIndicator());
+        System.out.println("LIVE " + AiSettings.getInstance().getState().provider + " " + meter.total() + " " + terms);
+        assertTrue(terms.toString(), terms.stream().anyMatch(term -> term.code().equals(word)));
     }
 
     /** Calls the signed-in Claude account for real, only with LIVE_AI=1. */
@@ -674,6 +845,7 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         AiSettings.getInstance().loadState(new AiSettings.Data());
         // Tests share the same project
         io.github.ubiquitous.rename.RecentSuggestions.getInstance(getProject()).clear();
+        RenameNewTerms.getInstance(getProject()).clear();
         super.tearDown();
     }
 }

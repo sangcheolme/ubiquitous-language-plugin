@@ -22,6 +22,10 @@
     <p>This is an independent plugin. It is not made or endorsed by Anthropic, OpenAI, Google or Notion.</p>
     ]]></description>
     <change-notes><![CDATA[
+    <p>0.24.0</p>
+    <ul>
+      <li>Tell you about words missing from the glossary after you pick an AI suggestion in Rename</li>
+    </ul>
     <p>0.23.2</p>
     <ul>
       <li>Show glossary terms next to every suggested name that uses them</li>

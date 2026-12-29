@@ -150,6 +150,25 @@ public final class AiClient {
         }
     }
 
+    /**
+     * Drafts the terms of a name already chosen. {@code uncovered} are its words that are not in the glossary.
+     */
+    public static List<Suggestion.NewTerm> newTerms(NamingRequest request, String name, List<String> uncovered, Glossary glossary,
+                                                    UsageLog.Meter meter, ProgressIndicator indicator) throws ExecutionException {
+        AiSettings.Data settings = AiSettings.getInstance().getState();
+        String prompt = Prompt.user(request, glossary.relevant(request), glossary) + Prompt.chosen(name, uncovered);
+        String json = settings.provider == Provider.CODEX
+                ? runCodex(settings, Prompt.newTerms() + "\nAnswer right away without running tools or commands.", Prompt.NEW_TERMS_SCHEMA,
+                        prompt, null, CODEX_TIMEOUT_MS, meter, indicator)
+                : ClaudeSession.start(new ClaudeSession.Spec(Cli.resolve(Provider.CLAUDE, settings.claudePath), settings.claudeModel,
+                        Prompt.newTerms(), Prompt.NEW_TERMS_SCHEMA)).ask(prompt, meter, indicator);
+        try {
+            return Suggestion.parseNewTerms(json, glossary.terms());
+        } catch (IllegalArgumentException e) {
+            throw new ExecutionException(e.getMessage(), e);
+        }
+    }
+
     /** Estimates the tokens sent when drafting terms with the AI chosen in the settings. */
     public static long estimateDiscover(String prompt) {
         boolean codex = AiSettings.getInstance().getState().provider == Provider.CODEX;

@@ -23,8 +23,8 @@ import org.jetbrains.annotations.Nullable;
 import javax.swing.Icon;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /** Adds an icon and the origin to the names this plugin put in the Rename list. */
 public final class RenameMarks implements LookupManagerListener {
@@ -41,7 +41,7 @@ public final class RenameMarks implements LookupManagerListener {
                 || lookup.getEditor().getUserData(InplaceRefactoring.INPLACE_RENAMER) == null) return;
         RecentSuggestions.Offer offer = RecentSuggestions.getInstance(lookup.getProject()).offered();
         if (offer == null) return;
-        if (!offer.origins().isEmpty()) mark(lookup, offer.origins());
+        if (!offer.origins().isEmpty()) mark(lookup, offer);
         if (offer.recommend() != null) offer.recommend().accept(lookup);
     }
 
@@ -49,31 +49,35 @@ public final class RenameMarks implements LookupManagerListener {
      * Candidates can only be passed as strings, so when the list opens its items are added again in the same order,
      * with ours wrapped.
      */
-    private static void mark(LookupImpl lookup, Map<String, String> origins) {
+    private static void mark(LookupImpl lookup, RecentSuggestions.Offer offer) {
         LookupArranger before = lookup.getArranger();
         List<LookupElement> items = before.getMatchingItems();
         lookup.setArranger(new LookupArranger.DefaultArranger());
         Set<LookupElement> marked = new HashSet<>();
         for (LookupElement item : items) {
             PrefixMatcher matcher = before.itemMatcher(item);
-            String origin = origins.get(item.getLookupString());
+            String origin = offer.origins().get(item.getLookupString());
             if (origin != null) marked.add(item = LookupElementDecorator.withRenderer(item, new Marker(origin)));
             lookup.addItem(item, matcher);
         }
-        finishOnSelect(lookup, marked);
+        finishOnSelect(lookup, marked, name -> {
+            if (ai().equals(offer.origins().get(name))) offer.chosen().accept(name);
+        });
         lookup.refreshUi(false, false);
     }
 
     /**
      * The IDE finishes Rename only for the items it was given at first. Items added by this plugin are finished here.
+     * {@code chosen} receives the name before the rename starts.
      */
-    public static void finishOnSelect(LookupImpl lookup, Set<LookupElement> items) {
+    public static void finishOnSelect(LookupImpl lookup, Set<LookupElement> items, Consumer<String> chosen) {
         lookup.addLookupListener(new LookupListener() {
             @Override
             public void itemSelected(@NotNull LookupEvent event) {
                 if (!items.contains(event.getItem())) return;
                 TemplateState state = TemplateManagerImpl.getTemplateState(lookup.getEditor());
                 if (state == null || state.isFinished()) return;
+                chosen.accept(event.getItem().getLookupString());
                 PsiDocumentManager.getInstance(lookup.getProject()).commitAllDocuments();
                 state.considerNextTabOnLookupItemSelected(event.getItem());
             }

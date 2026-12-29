@@ -3,10 +3,14 @@ package io.github.ubiquitous.glossary;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntConsumer;
+import java.util.function.Predicate;
+import org.jetbrains.annotations.Nullable;
 
 /** Finds terms inside names in the code. MemberService contains Member. */
 public final class NameTerms {
@@ -35,6 +39,42 @@ public final class NameTerms {
      * separately. A verb is found only as the first word of a name that starts in lowercase, such as findMember.
      */
     public List<Term> in(String name) {
+        return walk(name, index -> { });
+    }
+
+    /**
+     * The parts of a name that no glossary term covers, such as Coupon in applyCoupon. Neighboring words are joined.
+     * The first word of a method is a verb and is left out, like the words that {@code ordinary} accepts.
+     */
+    public static List<String> unknown(String name, boolean method, List<Term> terms, Predicate<String> ordinary) {
+        List<String> words = GlossaryNames.words(name);
+        Set<Integer> uncovered = new HashSet<>();
+        new NameTerms(terms).walk(name, uncovered::add);
+        List<String> found = new ArrayList<>();
+        StringBuilder part = new StringBuilder();
+        for (int i = method ? 1 : 0; i <= words.size(); i++) {
+            if (i < words.size() && uncovered.contains(i) && !ordinary.test(words.get(i))) {
+                part.append(Character.toUpperCase(words.get(i).charAt(0))).append(words.get(i).substring(1));
+            } else if (!part.isEmpty()) {
+                found.add(part.toString());
+                part.setLength(0);
+            }
+        }
+        return found;
+    }
+
+    /**
+     * The term with its code name spelled as in the name, or null when the name does not use it. For
+     * calculateMarginRate and ProfitMarginRate the code name becomes MarginRate.
+     */
+    public static @Nullable Term spelled(String name, Term term) {
+        if (uses(name, term)) return term;
+        String common = common(name, term.code());
+        return common.isEmpty() ? null : Term.of(term.get(GlossaryMarkdown.TYPE), term.word(), common, term.description());
+    }
+
+    /** Reports the index of each word that no term covers. */
+    private List<Term> walk(String name, IntConsumer uncovered) {
         List<String> words = GlossaryNames.words(name);
         Set<Term> found = new LinkedHashSet<>();
         boolean verb = !name.isEmpty() && Character.isLowerCase(name.charAt(0));
@@ -53,6 +93,7 @@ public final class NameTerms {
                 }
             }
             found.addAll(terms);
+            if (longest == 0) uncovered.accept(i);
             i += Math.max(1, longest);
         }
         return List.copyOf(found);

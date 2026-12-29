@@ -18,6 +18,7 @@ import com.intellij.refactoring.rename.RenameProcessor;
 import com.intellij.refactoring.rename.RenamePsiElementProcessor;
 import com.intellij.usageView.UsageViewUtil;
 import io.github.ubiquitous.ai.NamingRequest;
+import io.github.ubiquitous.ai.Suggestion;
 import io.github.ubiquitous.rename.RecentSuggestions;
 import org.jetbrains.annotations.Nullable;
 
@@ -136,7 +137,17 @@ final class NamingTarget {
 
     /** Keeps the suggestions so that the next Rename can show them again. */
     void remember(List<String> names) {
-        if (place != null) RecentSuggestions.getInstance(project).remember(place, request.currentName(), names);
+        remember(names, null);
+    }
+
+    /** {@code newTerms} is null while the AI has not been asked about terms missing from the glossary. */
+    void remember(List<String> names, @Nullable List<Suggestion.NewTerm> newTerms) {
+        if (place != null) RecentSuggestions.getInstance(project).remember(place, request.currentName(), names, newTerms);
+    }
+
+    /** The missing terms received together with a name, or null when the AI was not asked about them. */
+    @Nullable List<Suggestion.NewTerm> newTerms(String name) {
+        return place == null ? null : RecentSuggestions.getInstance(project).newTerms(place, name);
     }
 
     boolean accepts(String name) {

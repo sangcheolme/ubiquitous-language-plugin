@@ -9,6 +9,7 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiNamedElement;
 import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.SmartPsiElementPointer;
+import io.github.ubiquitous.ai.Suggestion;
 
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.TestOnly;
@@ -51,7 +52,8 @@ public final class RecentSuggestions {
         }
     }
 
-    private record Entry(Place place, String originalName, List<String> names) {
+    /** {@code newTerms} is null while the AI has not been asked about terms missing from the glossary. */
+    private record Entry(Place place, String originalName, List<String> names, @Nullable List<Suggestion.NewTerm> newTerms) {
     }
 
     private final Deque<Entry> entries = new ArrayDeque<>();
@@ -62,11 +64,12 @@ public final class RecentSuggestions {
     }
 
     /** Call this inside a read action. */
-    public synchronized void remember(Place place, String originalName, List<String> names) {
+    public synchronized void remember(Place place, String originalName, List<String> names,
+                                      @Nullable List<Suggestion.NewTerm> newTerms) {
         PsiElement element = place.element.getElement();
         entries.removeIf(entry -> element != null && element.isEquivalentTo(entry.place.element.getElement())
                 || entry.place.path.equals(place.path) && entry.originalName.equals(originalName));
-        entries.addFirst(new Entry(place, originalName, List.copyOf(names)));
+        entries.addFirst(new Entry(place, originalName, List.copyOf(names), newTerms == null ? null : List.copyOf(newTerms)));
         if (entries.size() > LIMIT) entries.removeLast();
     }
 
@@ -79,6 +82,12 @@ public final class RecentSuggestions {
         return List.of();
     }
 
+    /** The missing terms received together with a name, or null when the AI was not asked about them. */
+    public synchronized @Nullable List<Suggestion.NewTerm> newTerms(Place place, String name) {
+        return entries.stream().filter(entry -> entry.place.path.equals(place.path) && entry.names.contains(name))
+                .findFirst().map(Entry::newTerms).orElse(null);
+    }
+
     @TestOnly
     public synchronized void clear() {
         entries.clear();
@@ -86,13 +95,13 @@ public final class RecentSuggestions {
 
     /**
      * Where each name added to the Rename list came from, and the task that adds AI suggestions once the list opens.
-     * {@code recommend} is null when there is nothing to add.
+     * {@code recommend} is null when there is nothing to add. {@code chosen} receives an AI suggestion the user picks.
      */
-    record Offer(Map<String, String> origins, @Nullable Consumer<LookupImpl> recommend) {
+    record Offer(Map<String, String> origins, @Nullable Consumer<LookupImpl> recommend, Consumer<String> chosen) {
     }
 
-    void offer(Map<String, String> origins, @Nullable Consumer<LookupImpl> recommend) {
-        offered = new Offer(Map.copyOf(origins), recommend);
+    void offer(Map<String, String> origins, @Nullable Consumer<LookupImpl> recommend, Consumer<String> chosen) {
+        offered = new Offer(Map.copyOf(origins), recommend, chosen);
     }
 
     @Nullable Offer offered() {

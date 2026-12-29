@@ -61,6 +61,8 @@ Concepts missing from the glossary are listed at the bottom. Edit them if needed
 Run **Rename** (`Shift+F6`) as usual. Names made from the glossary appear below the IDE's suggestions.
 You can also get AI suggestions in this list. The plugin asks the first time, and you can change it later in the settings. When it is on, every **Rename** uses your account's allowance.
 
+If an AI suggestion you pick contains words missing from the glossary, a notification tells you after the rename. Click **Add to Glossary**, or **Draft Terms with AI** if the terms have not been drafted yet. The AI is asked only when you click it. Each word is reported once until you restart the IDE, and names you type yourself are not checked.
+
 ### Look up a term in code
 
 Hover over a name to see the meaning of the terms in it. If the name has a warning or an error, the IDE shows that message instead.

@@ -173,7 +173,8 @@ public final class Vocabulary {
         return words;
     }
 
-    private static boolean technical(String word) {
+    /** Whether a lowercase word is a technical or general one that says nothing about the business. */
+    public static boolean technical(String word) {
         return word.length() < 2 || TECHNICAL.contains(word);
     }
 
