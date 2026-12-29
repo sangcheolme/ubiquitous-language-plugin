@@ -7,6 +7,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.command.undo.GlobalUndoableAction;
+import com.intellij.openapi.command.undo.UndoManager;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
@@ -25,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -186,10 +189,22 @@ public final class ProjectCopy implements AutoCloseable {
 
     /**
      * Call this on the EDT. Applies everything as one undo step and returns the reasons for what could not be applied.
+     * {@code undone} runs with true after the step is undone and with false after it is redone.
      */
-    public static List<String> apply(Project project, List<Change> changes) {
+    public static List<String> apply(Project project, List<Change> changes, Consumer<Boolean> undone) {
         List<String> failed = new ArrayList<>();
         WriteCommandAction.writeCommandAction(project).withName(Texts.get("replace.title")).withGlobalUndo().run(() -> {
+            UndoManager.getInstance(project).undoableActionPerformed(new GlobalUndoableAction() {
+                @Override
+                public void undo() {
+                    undone.accept(true);
+                }
+
+                @Override
+                public void redo() {
+                    undone.accept(false);
+                }
+            });
             for (Change change : changes) {
                 VirtualFile file = change.file;
                 Document document = file.isValid() && file.isWritable()

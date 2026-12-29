@@ -79,6 +79,18 @@ public class SuggestionDialogTest extends BasePlatformTestCase {
         ImageIO.write(image, "png", new File(System.getProperty("java.io.tmpdir"), "suggestion-dialog.png"));
     }
 
+    public void testShowsTermsTheAiListedByCodeName() {
+        dialog.showNames(new Suggestion(List.of(new Suggestion.Name("rescheduleReservation", "", List.of()),
+                        new Suggestion.Name("changeVisit", "", List.of())), List.of()),
+                List.of(new Term("예약 변경", "Reschedule", ""), new Term("예약", "Reservation", "")), true);
+        dialog.showDetails(new Suggestion(List.of(
+                new Suggestion.Name("rescheduleReservation", "", List.of("Reschedule", "reservation", "예약", "Unknown")),
+                new Suggestion.Name("changeVisit", "", List.of("Visit"))),
+                List.of(new Suggestion.NewTerm("", "방문", "Visit", "", ""))));
+        assertEquals("예약 변경, 예약", names.getValueAt(0, 1));
+        assertEquals("+방문", names.getValueAt(1, 1));
+    }
+
     public void testSavesATermOnlyWhenItsButtonIsPressed() throws Exception {
         showAll();
         assertTrue(GlossaryService.getInstance(getProject()).glossary().terms().isEmpty());

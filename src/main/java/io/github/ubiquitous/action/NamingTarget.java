@@ -7,6 +7,7 @@ import com.intellij.lang.LanguageNamesValidation;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.RangeMarker;
+import com.intellij.openapi.fileTypes.PlainTextLanguage;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
@@ -57,6 +58,27 @@ final class NamingTarget {
         if (!(found instanceof PsiNamedElement named) || named.getName() == null) return null;
         String selected = editor.getSelectionModel().getSelectedText();
         return selected == null || selected.strip().equals(named.getName()) ? found : null;
+    }
+
+    /**
+     * Selects the identifier at the caret when the IDE cannot resolve it, such as a method that does not exist yet or
+     * any name in a language without a plugin. Otherwise the new name would be typed into the middle of it.
+     */
+    static void selectWord(Editor editor, PsiFile file) {
+        if (editor.getSelectionModel().hasSelection()) return;
+        CharSequence text = editor.getDocument().getCharsSequence();
+        int start = editor.getCaretModel().getOffset(), end = start;
+        while (start > 0 && Character.isJavaIdentifierPart(text.charAt(start - 1))) start--;
+        while (end < text.length() && Character.isJavaIdentifierPart(text.charAt(end))) end++;
+        if (start == end) return;
+        String word = text.subSequence(start, end).toString();
+        PsiElement leaf = file.findElementAt(start);
+        // Without a parser one element covers much more than a word. In a parsed file that is a comment or a string
+        boolean parsed = !(file.getLanguage() == PlainTextLanguage.INSTANCE || file.getLanguage().getID().equals("textmate"));
+        if (parsed && (leaf == null || !leaf.getText().equals(word))) return;
+        if (LanguageNamesValidation.isIdentifier(file.getLanguage(), word, file.getProject())) {
+            editor.getSelectionModel().setSelection(start, end);
+        }
     }
 
     static NamingTarget of(Project project, Editor editor, PsiFile file, @Nullable PsiElement element, String intent) {

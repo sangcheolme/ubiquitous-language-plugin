@@ -80,6 +80,7 @@ public final class SuggestNamesAction extends AnAction {
         if (!agreed(project)) return;
         String intent = "";
         if (element == null) {
+            NamingTarget.selectWord(editor, file);
             String selected = editor.getSelectionModel().getSelectedText();
             intent = selected != null && !selected.isBlank() ? selected.strip()
                     : Messages.showInputDialog(project, Texts.get("suggest.ask"),

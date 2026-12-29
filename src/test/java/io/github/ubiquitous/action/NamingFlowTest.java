@@ -66,6 +66,28 @@ public class NamingFlowTest extends LightJavaCodeInsightFixtureTestCase {
         myFixture.checkResult("class A { void enroll() {} }");
     }
 
+    public void testReplacesAnUnresolvedWordAtTheCaret() {
+        myFixture.configureByText("report.txt", "def ma<caret>ke(reservations):");
+        NamingTarget.selectWord(myFixture.getEditor(), myFixture.getFile());
+        assertEquals("make", myFixture.getEditor().getSelectionModel().getSelectedText());
+        assertTrue(target("make").apply("countNoShows"));
+        myFixture.checkResult("def countNoShows(reservations):");
+
+        myFixture.configureByText("A.java", "class A { void b() { can<caret>c(1); } }");
+        assertNull(NamingTarget.findElement(myFixture.getEditor()));
+        NamingTarget.selectWord(myFixture.getEditor(), myFixture.getFile());
+        assertEquals("canc", myFixture.getEditor().getSelectionModel().getSelectedText());
+    }
+
+    public void testDoesNotSelectKeywordsCommentsOrEmptySpots() {
+        for (String text : List.of("class A { int b() { ret<caret>urn 1; } }", "class A { // 예<caret>약을 취소한다\n }",
+                "class A { String a = \"he<caret>llo\"; }", "class A { <caret> }")) {
+            myFixture.configureByText("A.java", text);
+            NamingTarget.selectWord(myFixture.getEditor(), myFixture.getFile());
+            assertFalse(text, myFixture.getEditor().getSelectionModel().hasSelection());
+        }
+    }
+
     public void testFindsReadsAndAddsToTheGlossary() throws Exception {
         var file = myFixture.addFileToProject("docs/glossary.md", GLOSSARY).getVirtualFile();
         GlossaryService service = GlossaryService.getInstance(getProject());

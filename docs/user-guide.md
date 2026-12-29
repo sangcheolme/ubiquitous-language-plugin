@@ -49,6 +49,7 @@ The first time, the plugin shows what it sends and to which AI, and asks for you
 | --- | --- |
 | On a name | The name you choose replaces the declaration and all usages. |
 | On selected text such as `cancels an order that has not shipped` | The text is replaced with the name. |
+| On a word the IDE cannot resolve, such as a method you have not written yet | The word is selected and replaced with the name. Other places that use it stay as they are. |
 | On an empty spot | You type a description, and the name is inserted. |
 
 Names appear first. Reasons and proposed terms follow a moment later, and you can choose a name without waiting for them.
@@ -84,7 +85,7 @@ Authors and history come from your commits, so they appear only after you commit
 
 If the old term still appears in the code after you edit a term, the plugin asks whether to update the code with AI.
 
-- **Update with AI:** Choose the files to send. Files that seem to hold a password or key are not selected. Files you leave out keep the old term, and the result lists them. AI edits a temporary copy. Compare the changes and apply them. The project does not change before that.
+- **Update with AI:** Choose the files to send. Files that seem to hold a password or key are not selected. Files you leave out keep the old term, and the result lists them. AI edits a temporary copy. Compare the changes and apply them. The project does not change before that. If you undo the change in the code, a notification offers to change the glossary back too.
 - **Glossary Only:** the code is left as it is.
 
 Before you apply, check the list of places where the old term remains without an explanation. AI may have missed them.

@@ -9,6 +9,7 @@ import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogBuilder;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.util.Key;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
@@ -44,14 +45,23 @@ public final class TermDiscovery {
      */
     private static final int MAX_GLOSSARY = 200;
 
+    /** Set while terms are being looked for, so that the same names are not sent twice. */
+    private static final Key<Boolean> RUNNING = Key.create("UbiquitousLanguage.Discovery");
+
     private TermDiscovery() {
     }
 
     /** Call this on the EDT. Runs {@code added} when terms were added. */
     public static void start(Project project, Runnable added) {
+        if (project.getUserData(RUNNING) != null) {
+            inform(project, Texts.get("discover.already"), NotificationType.INFORMATION);
+            return;
+        }
+        project.putUserData(RUNNING, true);
         new Task.Backgroundable(project, Texts.get("discover.scanning"), true) {
             private Vocabulary vocabulary;
             private List<Term> terms;
+            private boolean drafting;
 
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
@@ -68,8 +78,14 @@ public final class TermDiscovery {
                 }
                 List<Vocabulary.Candidate> candidates = all.subList(0, Math.min(MAX_CANDIDATES, all.size()));
                 String prompt = prompt(candidates, terms);
-                if (confirm(project, vocabulary.files(), all.size(), candidates.size(), prompt))
-                    draft(project, candidates, terms, prompt, added);
+                if (!confirm(project, vocabulary.files(), all.size(), candidates.size(), prompt)) return;
+                drafting = true;
+                draft(project, candidates, terms, prompt, added);
+            }
+
+            @Override
+            public void onFinished() {
+                if (!drafting) project.putUserData(RUNNING, null);
             }
         }.queue();
     }
@@ -141,6 +157,11 @@ public final class TermDiscovery {
                 } else {
                     review(project, drafts, added);
                 }
+            }
+
+            @Override
+            public void onFinished() {
+                project.putUserData(RUNNING, null);
             }
         }.queue();
     }

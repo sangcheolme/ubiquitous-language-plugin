@@ -152,7 +152,7 @@ public final class TermReplacer {
         ReviewDialog dialog = new ReviewDialog(project, result);
         if (!dialog.showAndGet()) return;
         List<ProjectCopy.Change> selected = dialog.selected();
-        List<String> failed = ProjectCopy.apply(project, selected);
+        List<String> failed = ProjectCopy.apply(project, selected, new GlossaryFollowUp(project, change));
         notify(project, (failed.isEmpty() ? Texts.get("replace.done", selected.size())
                         : Texts.get("replace.partial") + "\n" + String.join("\n", failed)) + unsent,
                 failed.isEmpty() && unsent.isEmpty() ? NotificationType.INFORMATION : NotificationType.WARNING);

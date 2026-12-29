@@ -1,16 +1,23 @@
 package io.github.ubiquitous.replace;
 
+import com.intellij.testFramework.PlatformTestUtil;
+import com.intellij.notification.Notifications;
+import com.intellij.notification.Notification;
+import com.intellij.notification.NotificationAction;
+import com.intellij.testFramework.TestActionEvent;
 import com.intellij.openapi.command.undo.UndoManager;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
 import com.intellij.openapi.ui.TestDialog;
 import com.intellij.openapi.ui.TestDialogManager;
+import io.github.ubiquitous.glossary.GlossaryService;
 import io.github.ubiquitous.ProjectFiles;
 import io.github.ubiquitous.ai.Provider;
 import io.github.ubiquitous.glossary.Term;
 import io.github.ubiquitous.settings.AiSettings;
 
+import java.util.ArrayList;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -61,7 +68,7 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(List.of(), result.leftovers());
         assertEquals("Vendor.java", sources.get("app/Vendor.java").file().getName());
 
-        assertEquals(List.of(), ProjectCopy.apply(getProject(), result.changes()));
+        assertEquals(List.of(), ProjectCopy.apply(getProject(), result.changes(), undone -> {}));
         var shop = sources.get("app/Shop.java").file();
         assertEquals("Shop.java", shop.getName());
         assertEquals("package app;\nclass Shop { Party party; }\n", VfsUtilCore.loadText(shop));
@@ -76,6 +83,48 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals("Vendor.java", sources.get("app/Vendor.java").file().getName());
         com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().saveAllDocuments();
         assertEquals("package app;\nclass Shop { Vendor vendor; }\n", VfsUtilCore.loadText(shop));
+    }
+
+    public void testOffersToMatchTheGlossaryAfterUndoAndRedo() throws Exception {
+        myFixture.addFileToProject("glossary.md", "| 한국어 | 영어 |\n|---|---|\n| 협력사 | Party |\n| 행사 | Event |\n");
+        var file = myFixture.addFileToProject("Shop.java", "class Shop { Vendor vendor; }\n").getVirtualFile();
+        TermChange change = new TermChange("Vendor", "Party", "협력사");
+        List<Notification> shown = new ArrayList<>();
+        getProject().getMessageBus().connect(getTestRootDisposable()).subscribe(Notifications.TOPIC, new Notifications() {
+            @Override
+            public void notify(Notification notification) {
+                shown.add(notification);
+            }
+        });
+        GlossaryService glossary = GlossaryService.getInstance(getProject());
+        assertEquals(List.of(), ProjectCopy.apply(getProject(), List.of(new ProjectCopy.Change(file, "Shop.java",
+                "class Shop { Vendor vendor; }\n", "class Shop { Party party; }\n", null)), new GlossaryFollowUp(getProject(), change)));
+        TestDialog old = TestDialogManager.setTestDialog(TestDialog.OK);
+        try {
+            UndoManager.getInstance(getProject()).undo(null);
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+            assertEquals(1, shown.size());
+            // The glossary changes only when the user asks
+            assertEquals("Party", glossary.terms().getFirst().code());
+            press(shown.getFirst());
+            assertEquals(List.of("Vendor", "Event"), glossary.terms().stream().map(Term::code).toList());
+        } finally {
+            TestDialogManager.setTestDialog(old);
+        }
+
+        // Nothing to offer when the glossary already matches the code
+        new GlossaryFollowUp(getProject(), change).accept(true);
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+        assertEquals(1, shown.size());
+        new GlossaryFollowUp(getProject(), change).accept(false);
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+        press(shown.getLast());
+        assertEquals("Party", glossary.terms().getFirst().code());
+    }
+
+    private static void press(Notification notification) {
+        ((NotificationAction) notification.getActions().getFirst()).actionPerformed(TestActionEvent.createTestEvent(), notification);
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
     }
 
     public void testRetriesMissedPlacesAndReportsTheRest() throws Exception {
@@ -205,7 +254,7 @@ public class TermReplacerTest extends LightJavaCodeInsightFixtureTestCase {
     public void testSkipsFilesChangedInTheMeantime() {
         var file = myFixture.addFileToProject("A.java", "class A {}").getVirtualFile();
         var change = new ProjectCopy.Change(file, "A.java", "class Old {}", "class B {}", "B.java");
-        assertEquals(1, ProjectCopy.apply(getProject(), List.of(change)).size());
+        assertEquals(1, ProjectCopy.apply(getProject(), List.of(change), undone -> {}).size());
         assertEquals("A.java", file.getName());
     }
 

@@ -1,5 +1,9 @@
 package io.github.ubiquitous.discover;
 
+import com.intellij.testFramework.PlatformTestUtil;
+import com.intellij.openapi.ui.TestDialogManager;
+import com.intellij.openapi.ui.TestDialog;
+import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
@@ -148,6 +152,26 @@ public class TermDiscoveryTest extends BasePlatformTestCase {
         assertThrows(IOException.class, () -> TermDiscovery.save(getProject(),
                 List.of(new Term("쿠폰", "Coupon", ""), new Term("멤버", "Member", ""))));
         assertEquals(2, glossary.terms().size());
+    }
+
+    public void testDoesNotStartTwiceAtOnce() {
+        int[] shown = {0};
+        TestDialog old = TestDialogManager.setTestDialog(message -> {
+            // Without the check this would open another window each time
+            if (shown[0]++ < 5) TermDiscovery.start(getProject(), () -> {});
+            return Messages.OK;
+        });
+        try {
+            TermDiscovery.start(getProject(), () -> {});
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+            assertEquals(1, shown[0]);
+            // It can be started again after it has finished
+            TermDiscovery.start(getProject(), () -> {});
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+            assertEquals(2, shown[0]);
+        } finally {
+            TestDialogManager.setTestDialog(old);
+        }
     }
 
     public void testSelectsNoDraftsAtFirst() {

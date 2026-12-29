@@ -50,9 +50,9 @@ import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -86,7 +86,8 @@ public final class SuggestionDialog extends DialogWrapper {
     private final GlossaryService glossary;
     private final List<Suggestion.Name> names = new ArrayList<>();
     private final List<Row> rows = new ArrayList<>();
-    private final Set<String> known = new HashSet<>();
+    /** Glossary terms by word, code name and abbreviation in lowercase, because the AI may answer with any of them. */
+    private final Map<String, String> known = new HashMap<>();
     /** The columns of the lower table. The last one is the add button. */
     private final List<String> columns;
     private final NameModel nameModel = new NameModel();
@@ -250,7 +251,12 @@ public final class SuggestionDialog extends DialogWrapper {
     }
 
     public void showNames(Suggestion suggestion, List<Term> glossaryTerms, boolean loadingDetails) {
-        glossaryTerms.forEach(term -> known.add(term.word()));
+        glossaryTerms.forEach(term -> known.put(key(term.word()), term.word()));
+        // A word written the same as another term's code name means the word
+        glossaryTerms.forEach(term -> {
+            known.putIfAbsent(key(term.code()), term.word());
+            if (!term.abbreviation().isEmpty()) known.putIfAbsent(key(term.abbreviation()), term.word());
+        });
         namesPanel.stopLoading();
         names.addAll(suggestion.names());
         nameModel.fireTableDataChanged();
@@ -347,13 +353,24 @@ public final class SuggestionDialog extends DialogWrapper {
     private List<Row> rowsOf(@Nullable Suggestion.Name name) {
         if (name == null) return List.of();
         List<Term> found = NameTerms.in(name.name(), rows.stream().map(this::term).toList());
-        return rows.stream().filter(row -> name.terms().contains(row.proposal.word()) || found.contains(term(row))).toList();
+        return rows.stream().filter(row -> listed(name, row) || found.contains(term(row))).toList();
+    }
+
+    private static boolean listed(Suggestion.Name name, Row row) {
+        return name.terms().stream().anyMatch(word -> word.equals(row.proposal.word()) || word.equalsIgnoreCase(row.proposal.code()));
+    }
+
+    private static String key(String word) {
+        return word.toLowerCase(Locale.ROOT);
     }
 
     /** The words to show for a name: terms in the glossary or in the table below, whether or not the AI listed them. */
     private List<String> wordsOf(Suggestion.Name name) {
-        Set<String> words = new LinkedHashSet<>(name.terms());
-        words.removeIf(word -> !known.contains(word) && proposed(word) == null);
+        Set<String> words = new LinkedHashSet<>();
+        for (String word : name.terms()) {
+            if (proposed(word) != null) words.add(word);
+            else if (known.containsKey(key(word))) words.add(known.get(key(word)));
+        }
         rowsOf(name).forEach(row -> words.add(row.proposal.word()));
         return List.copyOf(words);
     }

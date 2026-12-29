@@ -22,13 +22,14 @@
     <p>This is an independent plugin. It is not made or endorsed by Anthropic, OpenAI, Google or Notion.</p>
     ]]></description>
     <change-notes><![CDATA[
-    <p>First public release.</p>
+    <p>0.23.2</p>
     <ul>
-      <li>Name suggestions based on the project glossary, with proposals for missing terms</li>
-      <li>Glossary window with search, editing, history, usages, and Excel and CSV import and export</li>
-      <li>Drafting a glossary from existing code, and applying changed terms to the project</li>
-      <li>Google Sheets and Notion databases as the glossary source</li>
-      <li>MCP tools for coding agents</li>
+      <li>Show glossary terms next to every suggested name that uses them</li>
+      <li>Offer to match the glossary when a term change is undone in the code</li>
+      <li>Suggest better names with Codex for methods that answer true or false</li>
+      <li>Estimate tokens for Codex more accurately, and find the Codex inside the ChatGPT app on macOS</li>
+      <li>Replace the whole word at the caret in languages the IDE does not support</li>
+      <li>Do not start a second search for terms while one is in progress</li>
     </ul>
     ]]></change-notes>
 
