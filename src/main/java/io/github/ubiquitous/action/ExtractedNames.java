@@ -53,6 +53,8 @@ public final class ExtractedNames implements LookupManagerListener, TemplateMana
     private record Answer(WeakReference<InplaceRefactoring> refactoring, List<String> names, @Nullable List<Suggestion.NewTerm> newTerms) {
     }
 
+    /** Set on a list once names were added to it. */
+    private static final Key<Boolean> FILLED = Key.create("UbiquitousLanguage.extractedNamesFilled");
     private static final Key<Answer> ANSWER = Key.create("UbiquitousLanguage.extractedNames");
 
     /** Whether the IDE is asking for a new name instead of renaming something. */
@@ -61,7 +63,10 @@ public final class ExtractedNames implements LookupManagerListener, TemplateMana
         return refactoring instanceof InplaceVariableIntroducer || !(refactoring instanceof VariableInplaceRenamer);
     }
 
-    /** The IDE opens no list for a method with a single candidate, so open one when there are names to add. */
+    /**
+     * Handles extracted methods. With several candidates the IDE opens the list before it marks the editor, so
+     * {@link #activeLookupChanged} misses it. With a single one it opens no list, so open one when there are names to add.
+     */
     @Override
     public void templateStarted(@NotNull TemplateState state) {
         Project project = state.getProject();
@@ -69,8 +74,11 @@ public final class ExtractedNames implements LookupManagerListener, TemplateMana
         ApplicationManager.getApplication().invokeLater(() -> {
             if (state.isFinished() || !(state.getEditor() instanceof Editor editor)) return;
             InplaceRefactoring refactoring = editor.getUserData(InplaceRefactoring.INPLACE_RENAMER);
-            if (refactoring == null || refactoring instanceof InplaceVariableIntroducer || !isExtracting(refactoring)
-                    || LookupManager.getActiveLookup(editor) != null) return;
+            if (refactoring == null || refactoring instanceof InplaceVariableIntroducer || !isExtracting(refactoring)) return;
+            if (LookupManager.getActiveLookup(editor) instanceof LookupImpl open) {
+                fill(project, open, refactoring, state);
+                return;
+            }
             TextRange range = nameRange(state);
             if (range == null) return;
             String name = range.substring(editor.getDocument().getText());
@@ -103,7 +111,8 @@ public final class ExtractedNames implements LookupManagerListener, TemplateMana
     private static void fill(Project project, LookupImpl lookup, InplaceRefactoring refactoring, TemplateState state) {
         Editor editor = lookup.getEditor();
         TextRange range = nameRange(state);
-        if (range == null) return;
+        if (range == null || lookup.getUserData(FILLED) != null) return;
+        lookup.putUserData(FILLED, true);
         addGlossaryNames(project, lookup);
         if (!isRelevant(project)) return;
         AiSettings.Data settings = AiSettings.getInstance().getState();

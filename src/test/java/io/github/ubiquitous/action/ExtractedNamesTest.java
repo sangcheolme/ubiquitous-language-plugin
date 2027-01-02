@@ -104,6 +104,23 @@ public class ExtractedNamesTest extends LightJavaCodeInsightFixtureTestCase {
                 "class A { int price; int b(int cost) { return margin(cost); } private int margin(int cost) { return price - cost; } }");
     }
 
+    /** The IDE suggests several names when the result goes into a variable, and then it opens the list by itself. */
+    public void testSuggestsAMethodNameWhenTheResultIsKeptInAVariable() throws Exception {
+        assertExtracts("ExtractMethod",
+                "class A { int b(int price, int cost) { <selection>int m = price - cost;</selection> return m; } }", "margin",
+                "class A { int b(int price, int cost) { int m = margin(price, cost); return m; } "
+                        + "private static int margin(int price, int cost) { int m = price - cost; return m; } }");
+    }
+
+    public void testAddsGlossaryNamesToSeveralMethodNamesOfTheIde() throws Exception {
+        AiSettings.getInstance().getState().extractAi = false;
+        LookupImpl lookup = extract("ExtractMethod",
+                "class A { Object b(Object a) { <selection>Object customer = a.toString();</selection> return customer; } }");
+        List<String> names = lookup.getItems().stream().map(item -> item.getLookupString()).toList();
+        assertTrue(names.toString(), names.containsAll(List.of("getCustomer", "getParty")));
+        assertEquals(0, Files.size(asked));
+    }
+
     private void assertExtracts(String action, String before, String name, String after) throws Exception {
         LookupImpl lookup = extract(action, before);
         assertNotNull("the list must open", lookup);
