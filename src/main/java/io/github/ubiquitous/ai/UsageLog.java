@@ -22,7 +22,7 @@ public final class UsageLog implements PersistentStateComponent<UsageLog.Data> {
     public static final int DAYS = 30;
 
     public enum Feature {
-        NAMES, RENAME, DISCOVER, EDIT;
+        NAMES, RENAME, EXTRACT, DISCOVER, EDIT;
 
         @Override
         public String toString() {

@@ -35,7 +35,7 @@ public final class AiConfigurable implements Configurable {
 
     private ComboBox<Language> language;
     private ComboBox<Provider> provider;
-    private JBCheckBox renameAi, standby;
+    private JBCheckBox renameAi, extractAi, standby;
     private TextFieldWithBrowseButton claudePath, codexPath;
     private JBTextField claudeModel, codexModel;
     /** Rows shown only while their AI is selected. */
@@ -58,6 +58,7 @@ public final class AiConfigurable implements Configurable {
                 path -> path);
         codexModel = field(Texts.get("settings.auto.model"));
         renameAi = new JBCheckBox(Texts.get("settings.rename"));
+        extractAi = new JBCheckBox(Texts.get("settings.extract"));
         standby = new JBCheckBox(Texts.get("settings.standby"));
         provider.addActionListener(event -> showProvider());
         rows.clear();
@@ -73,6 +74,8 @@ public final class AiConfigurable implements Configurable {
                 group.row((JLabel) null, SettingsLayout.unit(row ->
                         SettingsLayout.comment(row.cell(renameAi), Texts.get("settings.rename.hint"))))
                         .topGap(TopGap.SMALL);
+                group.row((JLabel) null, SettingsLayout.unit(row ->
+                        SettingsLayout.comment(row.cell(extractAi), Texts.get("settings.extract.hint"))));
             });
             SettingsLayout.group(page, Texts.get("settings.display"), group -> SettingsLayout.row(group, Texts.get("settings.language"),
                     row -> SettingsLayout.comment(row.cell(language), Texts.get("settings.language.hint"))));
@@ -105,7 +108,7 @@ public final class AiConfigurable implements Configurable {
     public boolean isModified() {
         AiSettings.Data data = AiSettings.getInstance().getState();
         return provider.getItem() != data.provider || !language.getItem().code.equals(data.language)
-                || renameAi.isSelected() != data.renameAi
+                || renameAi.isSelected() != data.renameAi || extractAi.isSelected() != data.extractAi
                 || standby.isSelected() != data.standby
                 || !claudePath.getText().equals(data.claudePath) || !claudeModel.getText().equals(data.claudeModel)
                 || !codexPath.getText().equals(data.codexPath) || !codexModel.getText().equals(data.codexModel);
@@ -128,6 +131,11 @@ public final class AiConfigurable implements Configurable {
             if (renameAi.isSelected()) data.agree();
         }
         data.renameAi = renameAi.isSelected();
+        if (data.extractAi != extractAi.isSelected()) {
+            data.extractAiAnswered = true;
+            if (extractAi.isSelected()) data.agree();
+        }
+        data.extractAi = extractAi.isSelected();
         data.claudePath = claudePath.getText();
         data.claudeModel = claudeModel.getText();
         data.codexPath = codexPath.getText();
@@ -143,6 +151,7 @@ public final class AiConfigurable implements Configurable {
             if (language.getItemAt(i).code.equals(data.language)) language.setSelectedIndex(i);
         }
         renameAi.setSelected(data.renameAi);
+        extractAi.setSelected(data.extractAi);
         standby.setSelected(data.standby);
         claudePath.setText(data.claudePath);
         claudeModel.setText(data.claudeModel);

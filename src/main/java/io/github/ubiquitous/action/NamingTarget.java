@@ -9,6 +9,7 @@ import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.RangeMarker;
 import com.intellij.openapi.fileTypes.PlainTextLanguage;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiNamedElement;
@@ -101,6 +102,17 @@ final class NamingTarget {
     static NamingTarget ofRename(PsiNamedElement element) {
         PsiFile file = element.getContainingFile();
         return new NamingTarget(element.getProject(), file, element, null, request(file, element, 0, ""));
+    }
+
+    /**
+     * A name the IDE has just generated and is asking the user to change. {@code element} is null in languages where the
+     * declaration is not found. The IDE changes the name itself, so there is no place to apply it.
+     */
+    static NamingTarget ofExtracted(PsiFile file, @Nullable PsiElement element, TextRange range) {
+        NamingRequest found = request(file, element, range.getStartOffset(), "");
+        String name = element == null ? range.substring(file.getText()) : found.currentName();
+        return new NamingTarget(file.getProject(), file, element, null, new NamingRequest(found.kind(), name, "", found.language(),
+                found.fileName(), found.code(), found.focus(), true));
     }
 
     /** Uses the code around the declaration as context even when invoked on a reference. */

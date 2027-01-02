@@ -2,7 +2,7 @@
 
 [한국어](privacy-policy.ko.md)
 
-Last updated: December 29, 2026
+Last updated: January 2, 2027
 
 This policy describes what the Ubiquitous Language plugin for JetBrains IDEs does with your data.
 
@@ -16,6 +16,7 @@ The plugin runs the Claude Code or Codex CLI that you installed and signed in to
 | --- | --- | --- |
 | Name suggestions | The glossary, your naming rules, the file name, the target's current name or your description, and about 2,000 characters of code on each side of the target | After you agree the first time you use it |
 | AI suggestions in Rename | The same content | Only if you turn it on. It is off by default |
+| AI suggestions when extracting code | The same content | Only if you turn it on. It is off by default |
 | Find Terms in Project | Names and comments collected from the code, and part of the glossary | Each time, after showing you the exact content |
 | Apply a changed term to code | Files that contain the old term | Each time, after you confirm the number of files |
 

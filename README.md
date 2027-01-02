@@ -25,6 +25,7 @@ Managing terms, looking up meanings, finding usages and the glossary names in Re
 
 - **Name suggestions (`Alt+Shift+U`, `⌥⇧U` on macOS):** on a name, applying a suggestion also renames all usages. On a selected description or an empty spot, it inserts the name.
 - **Rename (`Shift+F6`):** names made from the glossary appear below the IDE's own suggestions. AI suggestions there are off until you turn them on.
+- **Extracting code:** the same names appear when you extract a variable, constant, field, parameter or method. AI suggestions there have their own setting, off by default.
 - **Glossary window:** search, edit, import and export terms, see who changed a term and why, and find the code that uses it.
 - **First glossary:** drafts terms from names and comments in the code. You review what is sent and which terms are added.
 - **Changed terms:** AI edits a temporary copy of the affected files. Nothing in the project changes until you apply the result.

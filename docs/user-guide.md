@@ -63,6 +63,12 @@ You can also get AI suggestions in this list. The plugin asks the first time, an
 
 If an AI suggestion you pick contains words missing from the glossary, a notification tells you after the rename. Click **Add to Glossary**, or **Draft Terms with AI** if the terms have not been drafted yet. The AI is asked only when you click it. Each word is reported once until you restart the IDE, and names you type yourself are not checked.
 
+### Choose when extracting code
+
+When you extract a variable, constant, field, parameter or method, the same names appear in the list where you enter the new name. Names made from the glossary need no AI. AI suggestions have their own setting, **Get AI suggestions when extracting code**, because code is extracted far more often than it is renamed. The plugin asks the first time.
+
+Refactorings that ask for a name in a dialog, such as **Extract Interface**, do not show these names. Run **Suggest Names from Glossary** or **Rename** on the result instead.
+
 ### Look up a term in code
 
 Hover over a name to see the meaning of the terms in it. If the name has a warning or an error, the IDE shows that message instead.
@@ -215,7 +221,7 @@ Content is sent only when you use the features below, and only to the AI you sel
 
 | Feature | What is sent |
 | --- | --- |
-| Name suggestions, and **Rename** with AI suggestions on | The glossary, the naming rules, the file name, and about 2,000 characters of code on each side of the target. If the glossary has more than 200 terms, only related ones are sent. |
+| Name suggestions, and **Rename** and extracted code with AI suggestions on | The glossary, the naming rules, the file name, and about 2,000 characters of code on each side of the target. If the glossary has more than 200 terms, only related ones are sent. |
 | Find Terms in Project | Names and comments collected from the code, and part of the glossary. You see all of it first. |
 | Applying a changed term | Files that contain the old term. You see the number of files and an estimate of the tokens first. |
 
@@ -232,7 +238,7 @@ The tokens used appear in the suggestion window and in **Settings > Tools > Ubiq
 | The glossary looks empty | Check that the table has columns for the term and the code name. Tables inside code blocks are ignored. |
 | Notion does not accept the token | Check that the token has not expired, then click **Refresh** and enter a new one. |
 | The Notion database is not found | Check that you can open it. If you use a connection's token, add the connection to the database. |
-| **Rename** has no AI suggestions | Check that they are turned on, and that the project has a glossary file. |
+| **Rename** or extracted code has no AI suggestions | Check that they are turned on, and that the project has a glossary file. |
 | The history is empty | Commit the glossary file, and check out the branch that has the change. |
 | A `claude` process uses memory | It is started ahead of time to make suggestions faster. Turn off **Start Claude Code ahead of time** in the settings. |
 | The plugin is in another language | Change the language in **Settings > Tools > Ubiquitous Language**. |

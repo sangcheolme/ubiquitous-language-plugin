@@ -8,6 +8,7 @@
       <li><b>Name suggestions:</b> press <kbd>Alt+Shift+U</kbd> on a name, or on a description you selected. Each suggestion shows which glossary terms it uses. Applying one renames all usages.</li>
       <li><b>Missing terms:</b> concepts that are not in the glossary are proposed as new terms for you to review.</li>
       <li><b>Rename:</b> names made from the glossary appear in the Rename list without calling AI. AI suggestions there are optional.</li>
+      <li><b>Extracted code:</b> the same suggestions appear when you extract a variable, constant, field, parameter or method.</li>
       <li><b>Glossary window:</b> search and edit terms, import and export Excel or CSV, see who changed a term and why, and find the code that uses it.</li>
       <li><b>First glossary:</b> draft terms from the names and comments already in your code.</li>
       <li><b>Changed terms:</b> review and apply a term change across the project.</li>
@@ -22,6 +23,11 @@
     <p>This is an independent plugin. It is not made or endorsed by Anthropic, OpenAI, Google or Notion.</p>
     ]]></description>
     <change-notes><![CDATA[
+    <p>0.25.0</p>
+    <ul>
+      <li>Suggest names when you extract a variable, constant, field, parameter or method. AI suggestions there have their own setting and are off by default</li>
+      <li>Do not show suggestions from an earlier Rename when you extract a variable</li>
+    </ul>
     <p>0.24.0</p>
     <ul>
       <li>Tell you about words missing from the glossary after you pick an AI suggestion in Rename</li>
@@ -81,6 +87,10 @@
     <projectListeners>
         <listener class="io.github.ubiquitous.rename.RenameMarks"
                   topic="com.intellij.codeInsight.lookup.LookupManagerListener"/>
+        <listener class="io.github.ubiquitous.action.ExtractedNames"
+                  topic="com.intellij.codeInsight.lookup.LookupManagerListener"/>
+        <listener class="io.github.ubiquitous.action.ExtractedNames"
+                  topic="com.intellij.codeInsight.template.TemplateManagerListener"/>
         <listener class="io.github.ubiquitous.usage.TooltipRefresher"
                   topic="com.intellij.openapi.vfs.newvfs.BulkFileListener"/>
     </projectListeners>

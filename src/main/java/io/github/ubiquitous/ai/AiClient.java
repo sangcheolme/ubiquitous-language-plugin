@@ -129,7 +129,8 @@ public final class AiClient {
         String recommended = String.join(", ", names.stream().map(Suggestion.Name::name).toList());
         // Search with the suggested names too, so that the terms used in them can be cited
         NamingRequest search = new NamingRequest(request.kind(), request.currentName(),
-                request.intent() + "\n" + recommended, request.language(), request.fileName(), request.code(), request.focus());
+                request.intent() + "\n" + recommended, request.language(), request.fileName(), request.code(), request.focus(),
+                request.placeholder());
         List<Term> related = glossary.relevant(search);
         String question = Prompt.details(recommended), json = null;
         if (answer.session() != null) {

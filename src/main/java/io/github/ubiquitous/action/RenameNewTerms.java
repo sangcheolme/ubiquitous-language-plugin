@@ -1,5 +1,8 @@
 package io.github.ubiquitous.action;
 
+import com.intellij.codeInsight.template.Template;
+import com.intellij.codeInsight.template.TemplateEditingAdapter;
+import com.intellij.codeInsight.template.impl.TemplateState;
 import com.intellij.execution.ExecutionException;
 import com.intellij.notification.NotificationAction;
 import com.intellij.notification.NotificationType;
@@ -39,8 +42,9 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * After an AI suggestion chosen in the Rename (⇧F6) list is applied, tells the user about terms missing from the
- * glossary. Names typed by hand are not checked, and the AI is asked only when the user presses the button.
+ * After an AI suggestion chosen in the list of Rename (⇧F6) or of an extracted name is applied, tells the user about
+ * terms missing from the glossary. Names typed by hand are not checked, and the AI is asked only when the user presses
+ * the button.
  */
 @Service(Service.Level.PROJECT)
 public final class RenameNewTerms implements Disposable {
@@ -88,7 +92,23 @@ public final class RenameNewTerms implements Disposable {
                 stopWaiting();
                 PsiElement element = afterData == null ? null : afterData.getUserData(RefactoringEventData.PSI_ELEMENT_KEY);
                 if (!(element instanceof PsiNamedElement named) || !name.equals(named.getName())) return;
-                ApplicationManager.getApplication().invokeLater(() -> renamed(target, name), ModalityState.nonModal(),
+                ApplicationManager.getApplication().invokeLater(() -> renamed(target, name, target.newTerms(name)),
+                        ModalityState.nonModal(),
+                        project.getDisposed());
+            }
+        });
+    }
+
+    /**
+     * Call this right before an extracted name is entered. Nothing else is renamed, so it is in use once the template ends.
+     * {@code received} is null when the AI was not asked about missing terms.
+     */
+    void extracted(NamingTarget target, String name, TemplateState state, @Nullable List<Suggestion.NewTerm> received) {
+        state.addTemplateStateListener(new TemplateEditingAdapter() {
+            @Override
+            public void templateFinished(@NotNull Template template, boolean brokenOff) {
+                if (brokenOff) return;
+                ApplicationManager.getApplication().invokeLater(() -> renamed(target, name, received), ModalityState.nonModal(),
                         project.getDisposed());
             }
         });
@@ -99,9 +119,8 @@ public final class RenameNewTerms implements Disposable {
         waiting = null;
     }
 
-    private void renamed(NamingTarget target, String name) {
+    private void renamed(NamingTarget target, String name, @Nullable List<Suggestion.NewTerm> received) {
         GlossaryService service = GlossaryService.getInstance(project);
-        List<Suggestion.NewTerm> received = target.newTerms(name);
         if (received != null) {
             List<Term> missing = missing(name, received, service.terms()).stream().filter(term -> tell(term.code())).toList();
             if (!missing.isEmpty()) SuggestNamesAction.remindInFull(project, missing);

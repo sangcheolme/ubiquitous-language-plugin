@@ -34,6 +34,13 @@ public final class AiSettings implements PersistentStateComponent<AiSettings.Dat
         public boolean renameAi = false;
         /** The user has already decided about {@link #renameAi}. */
         public boolean renameAiAnswered = false;
+        /**
+         * Calls the AI whenever a variable, method and so on is extracted. Separate from {@link #renameAi}, because that
+         * consent was only about renaming and variables are extracted far more often.
+         */
+        public boolean extractAi = false;
+        /** The user has already decided about {@link #extractAi}. */
+        public boolean extractAiAnswered = false;
         /** Starts the AI in advance so that suggestions do not wait for it. */
         public boolean standby = true;
         /** The AIs the user agreed to send code and terms to. */

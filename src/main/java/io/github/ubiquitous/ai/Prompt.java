@@ -260,7 +260,11 @@ final class Prompt {
         }
         if (!all.rules().isEmpty()) prompt.append("<naming-rules>\n").append(all.rules()).append("\n</naming-rules>\n\n");
         line(prompt, "Target kind", request.kind());
-        line(prompt, "Current name", request.currentName());
+        // Otherwise the AI takes a name such as getInt for the best one and recommends it first
+        if (request.placeholder()) {
+            line(prompt, "Placeholder name", request.currentName()
+                    + " (the IDE generated it for code just extracted, so do not recommend it)");
+        } else line(prompt, "Current name", request.currentName());
         line(prompt, "Intent", request.intent());
         line(prompt, "Language", request.language());
         line(prompt, "File", request.fileName());

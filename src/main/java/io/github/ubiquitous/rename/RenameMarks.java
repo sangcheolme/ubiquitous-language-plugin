@@ -1,6 +1,7 @@
 package io.github.ubiquitous.rename;
 
 import io.github.ubiquitous.Texts;
+import io.github.ubiquitous.action.ExtractedNames;
 import com.intellij.codeInsight.completion.PrefixMatcher;
 import com.intellij.codeInsight.lookup.Lookup;
 import com.intellij.codeInsight.lookup.LookupArranger;
@@ -38,7 +39,9 @@ public final class RenameMarks implements LookupManagerListener {
     @Override
     public void activeLookupChanged(@Nullable Lookup oldLookup, @Nullable Lookup newLookup) {
         if (!(newLookup instanceof LookupImpl lookup)
-                || lookup.getEditor().getUserData(InplaceRefactoring.INPLACE_RENAMER) == null) return;
+                || !(lookup.getEditor().getUserData(InplaceRefactoring.INPLACE_RENAMER) instanceof InplaceRefactoring renamer)) return;
+        // Extracting does not ask for our names, so what was offered belongs to an earlier Rename
+        if (ExtractedNames.isExtracting(renamer)) return;
         RecentSuggestions.Offer offer = RecentSuggestions.getInstance(lookup.getProject()).offered();
         if (offer == null) return;
         if (!offer.origins().isEmpty()) mark(lookup, offer);
